@@ -86,7 +86,7 @@ Last updated: 2026-11-23
 | lodoc (doc generator) | ✅ Functional (basic) |
 | lopm (package manager) | ✅ Functional (init, install, publish, list, check, version) |
 | lolsp (language server) | ✅ Functional (JSON-RPC, autocomplete, hover, diagnostics) |
-| runtime | ✅ Functional (panic handler, GC mark-and-sweep, alloc tracker, stack guard, quantum sim) |
+| runtime | Partial (panic handler, GC, alloc tracker, threading via FFI) |
 | backends | Functional (x86_64 native, C, OpenQASM 3.0) |
 | FFI (extern function) | Functional (C + LLVM backends, tested) |
 | linguadb | ✅ Functional (in-memory, ACID transactions) |
@@ -99,7 +99,8 @@ Last updated: 2026-11-23
 | backends (RISC-V) | ⚠️ Stub (QEMU user-mode testing planned) |
 | backends (PowerPC) | ⚠️ Stub (QEMU user-mode testing planned) |
 | backends (x86_64 native) | ✅ Functional (hello world + fibonacci run) |
-| backends (C) | ✅ Functional (x86_64 via clang) |
+| backends (C) | Functional (x86_64 via clang) |
+| threading | Partial (FFI to pthreads/Windows threads) |
 | backends (OpenQASM 3.0) | ✅ Functional (quantum codegen) |
 | AI Engine | 🔄 Planned |
 | Cloud Runtime | 📋 Designed (RFC-0004) |

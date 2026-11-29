@@ -1,0 +1,40 @@
+#lingua: EN
+// std.thread — Threading primitives
+//
+// Part of Lingua Omnibus Standard Library.
+// Delegates to native thread kernels (pthreads / Windows threads).
+
+import std.core
+
+// Extern declarations for thread kernels
+extern function spawn_thread(func: int32, arg: int32) returns int64
+extern function join_thread(handle: int64) returns int32
+extern function create_mutex() returns int64
+extern function lock_mutex(handle: int64) returns Unit
+extern function unlock_mutex(handle: int64) returns Unit
+extern function destroy_mutex(handle: int64) returns Unit
+extern function cpu_count() returns int32
+extern function sleep_ms(ms: int32) returns Unit
+
+// Public API
+pub function get_cpu_count() returns int32:
+    return cpu_count()
+
+pub function msleep(ms: int32) returns Unit:
+    sleep_ms(ms)
+    return ()
+
+pub function new_mutex() returns int64:
+    return create_mutex()
+
+pub function mutex_lock(m: int64) returns Unit:
+    lock_mutex(m)
+    return ()
+
+pub function mutex_unlock(m: int64) returns Unit:
+    unlock_mutex(m)
+    return ()
+
+pub function mutex_destroy(m: int64) returns Unit:
+    destroy_mutex(m)
+    return ()
