@@ -188,53 +188,112 @@ impl Parser {
                 },
                 "KW_INTERFACE" => {
                     self.advance();
-                    // Skip interface name (until colon or newline)
-                    while !matches!(self.peek(), Token::Colon | Token::Newline | Token::Eof | Token::Indent | Token::Dedent) {
+                    // Parse interface name
+                    let name = match self.advance() {
+                        Token::Ident(s) => s,
+                        Token::Keyword(s) => s,
+                        t => return Err(LocError::Internal(format!("expected interface name, got {:?}", t))),
+                    };
+                    // Optional: interface Foo for Bar
+                    // Skip "for" clause if present
+                    if matches!(self.peek(), Token::Keyword(s) if s == "KW_FOR") || matches!(self.peek(), Token::Ident(s) if s.eq_ignore_ascii_case("for")) {
                         self.advance();
+                        // skip target
+                        while !matches!(self.peek(), Token::Colon | Token::Newline | Token::Eof | Token::Indent | Token::Dedent) {
+                            self.advance();
+                        }
                     }
+                    let mut methods = Vec::new();
                     if matches!(self.peek(), Token::Colon) {
                         self.advance();
                         self.eat_newlines();
                         self.skip_indent_tokens();
-                        // Skip the indented body without parsing
-                        let mut depth = 0;
-                        while !self.is_eof() {
-                            if matches!(self.peek(), Token::Indent) { depth += 1; self.advance(); continue; }
-                            if matches!(self.peek(), Token::Dedent) {
-                                if depth == 0 { self.advance(); break; }
-                                depth -= 1; self.advance(); continue;
+                        // Parse methods (function declarations) until dedent
+                        loop {
+                            while matches!(self.peek(), Token::Indent | Token::Newline) {
+                                self.advance();
                             }
-                            self.advance();
+                            if self.is_eof() { break; }
+                            if matches!(self.peek(), Token::Dedent) { self.advance(); break; }
+                            if let Token::Keyword(slot) = self.peek() {
+                                if ["KW_FUNCTION", "KW_STRUCT", "KW_ENUM", "KW_CONST", "KW_VAR", "KW_IMPORT", "KW_INTERFACE", "KW_IMPL"].contains(&slot.as_str()) && *slot != "KW_FUNCTION" {
+                                    break;
+                                }
+                            }
+                            // Parse method as function (may be indented)
+                            if matches!(self.peek(), Token::Keyword(s) if s == "KW_FUNCTION") || matches!(self.peek(), Token::Ident(s) if s.eq_ignore_ascii_case("function")) {
+                                let f = self.parse_function_decl(false)?;
+                                methods.push(f);
+                            } else {
+                                // skip unknown line
+                                self.skip_to_newline();
+                            }
                         }
                     } else {
                         self.eat_newlines();
                     }
-                    Ok(Item::Import(Import { path: String::new(), alias: None, span: Span::default() }))
+                    Ok(Item::InterfaceDecl(InterfaceDecl { name, methods, span: Span::default() }))
                 }
                 "KW_IMPL" => {
                     self.advance();
-                    // Skip impl target (until colon or newline)
-                    while !matches!(self.peek(), Token::Colon | Token::Newline | Token::Eof | Token::Indent | Token::Dedent) {
+                    // Parse target name
+                    let target = match self.advance() {
+                        Token::Ident(s) => s,
+                        Token::Keyword(s) => s,
+                        t => return Err(LocError::Internal(format!("expected impl target, got {:?}", t))),
+                    };
+                    // Optional: impl Target for Interface
+                    let interface = if matches!(self.peek(), Token::Keyword(s) if s == "KW_FOR") || matches!(self.peek(), Token::Ident(s) if s.eq_ignore_ascii_case("for")) {
                         self.advance();
-                    }
+                        match self.advance() {
+                            Token::Ident(s) => Some(s),
+                            Token::Keyword(s) => Some(s),
+                            _ => None,
+                        }
+                    } else if matches!(self.peek(), Token::Ident(s) if s.eq_ignore_ascii_case("for")) {
+                        self.advance();
+                        match self.advance() {
+                            Token::Ident(s) => Some(s),
+                            Token::Keyword(s) => Some(s),
+                            _ => None,
+                        }
+                    } else {
+                        None
+                    };
+                    // Also handle "impl Target: Interface" syntax
+                    let interface = if interface.is_none() && matches!(self.peek(), Token::Colon) {
+                        // no interface specified
+                        None
+                    } else {
+                        interface
+                    };
+                    let mut methods = Vec::new();
                     if matches!(self.peek(), Token::Colon) {
                         self.advance();
                         self.eat_newlines();
                         self.skip_indent_tokens();
-                        // Skip the indented body without parsing
-                        let mut depth = 0;
-                        while !self.is_eof() {
-                            if matches!(self.peek(), Token::Indent) { depth += 1; self.advance(); continue; }
-                            if matches!(self.peek(), Token::Dedent) {
-                                if depth == 0 { self.advance(); break; }
-                                depth -= 1; self.advance(); continue;
+                        loop {
+                            while matches!(self.peek(), Token::Indent | Token::Newline) {
+                                self.advance();
                             }
-                            self.advance();
+                            if self.is_eof() { break; }
+                            if matches!(self.peek(), Token::Dedent) { self.advance(); break; }
+                            if let Token::Keyword(slot) = self.peek() {
+                                if ["KW_FUNCTION", "KW_STRUCT", "KW_ENUM", "KW_CONST", "KW_VAR", "KW_IMPORT", "KW_INTERFACE", "KW_IMPL"].contains(&slot.as_str()) && *slot != "KW_FUNCTION" {
+                                    break;
+                                }
+                            }
+                            if matches!(self.peek(), Token::Keyword(s) if s == "KW_FUNCTION") || matches!(self.peek(), Token::Ident(s) if s.eq_ignore_ascii_case("function")) {
+                                let f = self.parse_function_decl(false)?;
+                                methods.push(f);
+                            } else {
+                                self.skip_to_newline();
+                            }
                         }
                     } else {
                         self.eat_newlines();
                     }
-                    Ok(Item::Import(Import { path: String::new(), alias: None, span: Span::default() }))
+                    Ok(Item::ImplDecl(ImplDecl { target, interface, methods, span: Span::default() }))
                 }
                 "KW_TRY" | "KW_CATCH" => {
                     self.advance();

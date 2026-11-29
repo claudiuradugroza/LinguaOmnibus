@@ -394,6 +394,8 @@ fn dump_item(item: &Item) -> String {
         Item::ConstDecl(c) => format!("{{\"kind\":\"ConstDecl\",\"name\":\"{}\"}}", c.name),
         Item::VarDecl(v) => format!("{{\"kind\":\"VarDecl\",\"name\":\"{}\"}}", v.name),
         Item::Import(im) => format!("{{\"kind\":\"Import\",\"path\":\"{}\"}}", im.path),
+        Item::InterfaceDecl(i) => format!("{{\"kind\":\"InterfaceDecl\",\"name\":\"{}\"}}", i.name),
+        Item::ImplDecl(im) => format!("{{\"kind\":\"ImplDecl\",\"target\":\"{}\"}}", im.target),
     }
 }
 

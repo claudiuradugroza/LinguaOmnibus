@@ -33,6 +33,18 @@ impl LirEmitter {
     fn emit_item(&mut self, item: &Item) {
         match item {
             Item::FunctionDecl(f) => self.emit_function(f),
+            Item::InterfaceDecl(i) => {
+                // Emit interface methods as functions
+                for m in &i.methods {
+                    self.emit_function(m);
+                }
+            }
+            Item::ImplDecl(im) => {
+                // Emit impl methods as functions (prefixed with target name)
+                for m in &im.methods {
+                    self.emit_function(m);
+                }
+            }
             _ => {}
         }
     }

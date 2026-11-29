@@ -23,7 +23,26 @@ pub enum Item {
     EnumDecl(EnumDecl),
     ConstDecl(ConstDecl),
     VarDecl(VarDecl),
+    InterfaceDecl(InterfaceDecl),
+    ImplDecl(ImplDecl),
     Import(Import),
+}
+
+/// An interface (trait) declaration.
+#[derive(Debug, Clone)]
+pub struct InterfaceDecl {
+    pub name: String,
+    pub methods: Vec<FunctionDecl>,
+    pub span: Span,
+}
+
+/// An impl block.
+#[derive(Debug, Clone)]
+pub struct ImplDecl {
+    pub target: String,
+    pub interface: Option<String>,
+    pub methods: Vec<FunctionDecl>,
+    pub span: Span,
 }
 
 /// A module import.
