@@ -100,6 +100,7 @@ Last updated: 2026-11-23
 | backends (PowerPC) | ⚠️ Stub (QEMU user-mode testing planned) |
 | backends (x86_64 native) | ✅ Functional (hello world + fibonacci run) |
 | backends (C) | Functional (x86_64 via clang) |
+| file I/O | Functional (read_file/write_file via FFI to C stdio) |
 | threading | Partial (FFI to pthreads/Windows threads) |
 | backends (OpenQASM 3.0) | ✅ Functional (quantum codegen) |
 | AI Engine | 🔄 Planned |

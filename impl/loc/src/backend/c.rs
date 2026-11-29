@@ -46,12 +46,20 @@ impl CBackend {
         // Collect extern function names (FFI)
         let mut externs: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut extern_decls: Vec<String> = Vec::new();
+        // Track slot variable types for load/store
+        let mut slot_types: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        let mut defined_fns: std::collections::HashSet<String> = std::collections::HashSet::new();
         for line in lir_source.lines() {
             let t = line.trim();
             if t.starts_with("extern fn ") {
                 let rest = &t["extern ".len()..];
                 if let Some(colon) = rest.find(" : ") {
                     externs.insert(rest[3..colon].trim().to_string());
+                }
+            }
+            if t.starts_with("fn ") {
+                if let Some(colon) = t.find(" : ") {
+                    defined_fns.insert(t[3..colon].trim().to_string());
                 }
             }
         }
@@ -241,7 +249,7 @@ impl CBackend {
 
             if in_function {
                 // Emit instruction as C
-                let c_instr = self.emit_instruction(trimmed, &current_func.clone().unwrap_or_default(), &mut string_regs, &externs)?;
+                let c_instr = self.emit_instruction(trimmed, &current_func.clone().unwrap_or_default(), &mut string_regs, &externs, &defined_fns, &mut slot_types)?;
                 if !c_instr.is_empty() {
                     current_body.push_str(&c_instr);
                     current_body.push('\n');
@@ -251,6 +259,9 @@ impl CBackend {
 
         // Build final C source
         let mut result = self.emit_header();
+        // Include real file I/O helpers
+        result.push_str(include_str!("../../../../stdlib/io/io_kernels.c"));
+        result.push('\n');
         for decl in &extern_decls {
             result.push_str(decl);
             result.push('\n');
@@ -275,17 +286,74 @@ impl CBackend {
     }
 
     /// Emit a single LIR instruction as C.
-    fn emit_instruction(&self, instr: &str, func_name: &str, string_regs: &mut std::collections::HashSet<String>, externs: &std::collections::HashSet<String>) -> Result<String, BackendError> {
+    fn emit_instruction(&self, instr: &str, func_name: &str, string_regs: &mut std::collections::HashSet<String>, externs: &std::collections::HashSet<String>, defined_fns: &std::collections::HashSet<String>, slot_types: &mut std::collections::HashMap<String, String>) -> Result<String, BackendError> {
         let parts: Vec<&str> = instr.split_whitespace().collect();
         if parts.is_empty() {
             return Ok(String::new());
         }
-        if parts[0] == "alloca" {
-            // alloca i32  -> declare variable named after lhs
-            // instr format: %var_x = alloca i32
+        // Detect vector ops: %r = vconst/vadd/... ...
+        let op = if parts.len() >= 3 && parts[1] == "=" { parts[2].trim_end_matches(',') } else { "" };
+        if op == "vconst" {
+            // vconst %r1, %r2, %r3, %r4  (4 elements)
+            // instr format: %r = vconst e1, e2, e3, e4
             if let Some(eq) = instr.find('=') {
                 let lhs = instr[..eq].trim().trim_start_matches('%');
-                return Ok(format!("    int64_t {} = 0;", lhs));
+                let rhs = instr[eq+1..].trim();
+                let elems: Vec<&str> = rhs.trim_start_matches("vconst").trim().split(',').collect();
+                if elems.len() == 4 {
+                    let e0 = self.sanitize_reg(elems[0]);
+                    let e1 = self.sanitize_reg(elems[1]);
+                    let e2 = self.sanitize_reg(elems[2]);
+                    let e3 = self.sanitize_reg(elems[3]);
+                    return Ok(format!("    __m128 {} = _mm_set_ps({}, {}, {}, {});", lhs, e3, e2, e1, e0));
+                }
+            }
+            return Ok(String::new());
+        }
+        if op == "vadd" || op == "vsub" || op == "vmul" || op == "vdiv" {
+            if let Some(eq) = instr.find('=') {
+                let lhs = instr[..eq].trim().trim_start_matches('%');
+                let rhs = instr[eq+1..].trim();
+                let opname = rhs.split_whitespace().next().unwrap_or("vadd");
+                let rest = rhs[opname.len()..].trim();
+                let elems: Vec<&str> = rest.split(',').collect();
+                if elems.len() == 2 {
+                    let a = self.sanitize_reg(elems[0]);
+                    let b = self.sanitize_reg(elems[1]);
+                    let fn_name = match opname {
+                        "vadd" => "_mm_add_ps",
+                        "vsub" => "_mm_sub_ps",
+                        "vmul" => "_mm_mul_ps",
+                        "vdiv" => "_mm_div_ps",
+                        _ => "_mm_add_ps",
+                    };
+                    return Ok(format!("    __m128 {} = {}({}, {});", lhs, fn_name, a, b));
+                }
+            }
+            return Ok(String::new());
+        }
+        if parts.len() >= 3 && parts[1] == "=" && parts[2] == "alloca" {
+            // %var_x = alloca <type>
+            if let Some(eq) = instr.find('=') {
+                let lhs = instr[..eq].trim().trim_start_matches('%');
+                let ty = if parts.len() >= 4 { parts[3] } else { "i32" };
+                let c_ty = match ty {
+                    "v4f32" => "__m128",
+                    "v8f32" => "__m256",
+                    "v2f64" => "__m128d",
+                    "v4i32" => "__m128i",
+                    "v8i32" => "__m256i",
+                    "v2i64" => "__m128i",
+                    "f32" => "float",
+                    "f64" => "double",
+                    "i32" | "int32" => "int32_t",
+                    "i64" | "int64" => "int64_t",
+                    "string" | "str" => "const char*",
+                    _ => "int64_t",
+                };
+                slot_types.insert(lhs.to_string(), c_ty.to_string());
+                let init = if c_ty.starts_with("__m") { format!("    {} {} = _mm_setzero_ps();", c_ty, lhs) } else { format!("    {} {} = 0;", c_ty, lhs) };
+                return Ok(init);
             }
             return Ok(String::new());
         }
@@ -310,6 +378,7 @@ impl CBackend {
             } else if parts.len() >= 3 {
                 let slot = self.sanitize_reg(parts[1].trim_end_matches(','));
                 let val = self.sanitize_reg(parts[2]);
+                // If slot is a vector type, cast val appropriately (no-op for __m128)
                 return Ok(format!("    {} = {};", slot, val));
             }
             return Ok(String::new());
@@ -506,14 +575,18 @@ impl CBackend {
                             // Sanitize register references in args (%r1 → r1)
                             let sanitized_args = args_str.replace('%', "");
                             // Map print to printf for C, add newline format
+                            let raw_name = func_name.trim_start_matches('%');
                             let c_func = if func_sanitized == "print" {
                                 "printf".to_string()
                             } else if func_sanitized == "fib" {
                                 "lo_fib".to_string()
-                            } else if externs.contains(func_sanitized.as_str()) || externs.contains(func_name.trim_start_matches('%')) {
+                            } else if externs.contains(raw_name) || externs.contains(func_sanitized.as_str()) {
                                 func_sanitized.clone()
-                            } else {
+                            } else if defined_fns.contains(raw_name) {
                                 format!("lo_{}", func_sanitized)
+                            } else {
+                                // Unknown function: treat as extern (no lo_ prefix)
+                                func_sanitized.clone()
                             };
                             let args_inner = sanitized_args.trim_start_matches('(').trim_end_matches(')');
                             if c_func == "printf" && !args_inner.is_empty() {
@@ -524,7 +597,24 @@ impl CBackend {
                                 let fmt = if is_str { "%s\\n" } else { "%lld\\n" };
                                 return Ok(format!("    int64_t {} = {}(\"{}\", {});", lhs, c_func, fmt, arg_trimmed));
                             }
-                            return Ok(format!("    int64_t {} = {}({});", lhs, c_func, args_inner));
+                            // Determine result type for known string-returning functions
+                            let is_str_result = func_sanitized == "read_file" || func_sanitized == "c_read_file";
+                            eprintln!("DEBUG call: func_sanitized={} raw_name={}", func_sanitized, raw_name);
+                            let is_void = func_sanitized == "write_file" || func_sanitized == "c_write_file" || func_sanitized == "stdout" || func_sanitized == "c_puts";
+                            let res_ty = if is_str_result {
+                                "const char*"
+                            } else if is_void {
+                                "void"
+                            } else {
+                                "int64_t"
+                            };
+                            if is_str_result {
+                                string_regs.insert(lhs.to_string());
+                            }
+                            if is_void {
+                                return Ok(format!("    {}({});", c_func, args_inner));
+                            }
+                            return Ok(format!("    {} {} = {}({});", res_ty, lhs, c_func, args_inner));
                         }
                         return Ok(format!("    /* {} = {} */", lhs, rhs));
                     }
@@ -540,7 +630,11 @@ impl CBackend {
                     "load" => {
                         if rhs_parts.len() >= 2 {
                             let slot = self.sanitize_reg(rhs_parts[1]);
-                            return Ok(format!("    int64_t {} = {};", lhs, slot));
+                            let c_ty = slot_types.get(&slot).cloned().unwrap_or_else(|| "int64_t".to_string());
+                            if c_ty == "const char*" {
+                                string_regs.insert(lhs.to_string());
+                            }
+                            return Ok(format!("    {} {} = {};", c_ty, lhs, slot));
                         }
                         return Ok(format!("    int64_t {} = 0;", lhs));
                     }

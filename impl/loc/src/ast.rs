@@ -232,6 +232,7 @@ pub enum Expr {
     Index { object: Box<Expr>, index: Box<Expr>, span: Span },
     StructLit { path: String, fields: Vec<(String, Expr)>, span: Span },
     ArrayLit { elements: Vec<Expr>, span: Span },
+    VecLit { elements: Vec<Expr>, span: Span },
     TupleLit { elements: Vec<Expr>, span: Span },
     IfExpr { cond: Box<Expr>, then: Box<Expr>, else_: Box<Expr>, span: Span },
     Block(Block),

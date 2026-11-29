@@ -8,6 +8,7 @@ pub struct LirEmitter {
     label_counter: usize,
     /// Map from source variable name to canonical register name.
     var_map: std::collections::HashMap<String, String>,
+    var_types: std::collections::HashMap<String, Type>,
 }
 
 impl LirEmitter {
@@ -17,6 +18,7 @@ impl LirEmitter {
             reg_counter: 0,
             label_counter: 0,
             var_map: std::collections::HashMap::new(),
+            var_types: std::collections::HashMap::new(),
         }
     }
 
@@ -119,19 +121,105 @@ impl LirEmitter {
         match stmt {
             Statement::VarDecl(v) => {
                 let slot = format!("%var_{}", v.name);
-                self.output.push_str(&format!("    {} = alloca i32\n", slot));
+                let ty_name = v.ty.as_ref().map(|t| t.lir_name()).unwrap_or_else(|| {
+                    // infer from value
+                    if let Some(val) = &v.value {
+                        match val {
+                            Expr::VecLit { elements, .. } => {
+                                let n = elements.len();
+                                if n == 4 { "v4f32".to_string() }
+                                else if n == 8 { "v8f32".to_string() }
+                                else if n == 2 { "v2f64".to_string() }
+                                else { "i32".to_string() }
+                            }
+                            Expr::BinaryOp { left, right, .. } => {
+                                // Check if either operand is a vector
+                                let left_vec = if let Expr::Ident(name, _) = left.as_ref() {
+                                    self.var_types.get(name).map(|t| matches!(t, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2)).unwrap_or(false)
+                                } else if matches!(left.as_ref(), Expr::VecLit { .. }) {
+                                    true
+                                } else { false };
+                                let right_vec = if let Expr::Ident(name, _) = right.as_ref() {
+                                    self.var_types.get(name).map(|t| matches!(t, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2)).unwrap_or(false)
+                                } else if matches!(right.as_ref(), Expr::VecLit { .. }) {
+                                    true
+                                } else { false };
+                                if left_vec || right_vec {
+                                    "v4f32".to_string()
+                                } else {
+                                    "i32".to_string()
+                                }
+                            }
+                            Expr::Ident(name, _) => {
+                                self.var_types.get(name).map(|t| t.lir_name()).unwrap_or_else(|| "i32".to_string())
+                            }
+                            Expr::Call { callee, .. } => {
+                                if let Expr::Ident(name, _) = callee.as_ref() {
+                                    match name.as_str() {
+                                        "read_file" | "c_read_file" => "string".to_string(),
+                                        _ => "i32".to_string(),
+                                    }
+                                } else {
+                                    "i32".to_string()
+                                }
+                            }
+                            _ => "i32".to_string(),
+                        }
+                    } else {
+                        "i32".to_string()
+                    }
+                });
+                self.output.push_str(&format!("    {} = alloca {}\n", slot, ty_name));
                 if let Some(val) = &v.value {
                     let val_reg = self.emit_expr(val);
                     self.output.push_str(&format!("    store {}, {}\n", slot, val_reg));
                 }
                 self.var_map.insert(v.name.clone(), slot);
+                let ty = if let Some(ty) = &v.ty {
+                    ty.clone()
+                } else if let Some(val) = &v.value {
+                    match val {
+                        Expr::VecLit { elements, .. } => {
+                            let n = elements.len();
+                            if n == 2 { Type::VecF64x2 }
+                            else if n == 8 { Type::VecF32x8 }
+                            else { Type::VecF32x4 }
+                        }
+                        Expr::BinaryOp { left, right, .. } => {
+                            let left_vec = if let Expr::Ident(name, _) = left.as_ref() {
+                                self.var_types.get(name).map(|t| matches!(t, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2)).unwrap_or(false)
+                            } else if matches!(left.as_ref(), Expr::VecLit { .. }) {
+                                true
+                            } else { false };
+                            let right_vec = if let Expr::Ident(name, _) = right.as_ref() {
+                                self.var_types.get(name).map(|t| matches!(t, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2)).unwrap_or(false)
+                            } else if matches!(right.as_ref(), Expr::VecLit { .. }) {
+                                true
+                            } else { false };
+                            if left_vec || right_vec {
+                                Type::VecF32x4
+                            } else {
+                                Type::Int32
+                            }
+                        }
+                        Expr::Ident(name, _) => {
+                            self.var_types.get(name).cloned().unwrap_or(Type::Int32)
+                        }
+                        _ => Type::Int32,
+                    }
+                } else {
+                    Type::Int32
+                };
+                self.var_types.insert(v.name.clone(), ty);
             }
             Statement::ConstDecl(c) => {
                 let slot = format!("%var_{}", c.name);
-                self.output.push_str(&format!("    {} = alloca i32\n", slot));
+                let ty_name = c.ty.lir_name();
+                self.output.push_str(&format!("    {} = alloca {}\n", slot, ty_name));
                 let val_reg = self.emit_expr(&c.value);
                 self.output.push_str(&format!("    store {}, {}\n", slot, val_reg));
                 self.var_map.insert(c.name.clone(), slot);
+                self.var_types.insert(c.name.clone(), c.ty.clone());
             }
             Statement::ExprStmt(e, _) => {
                 let _ = self.emit_expr(e);
@@ -250,6 +338,12 @@ impl LirEmitter {
                 self.output.push_str(&format!("    {} = const.unit\n", reg));
                 reg
             }
+            Expr::VecLit { elements, .. } => {
+                let reg = self.new_reg();
+                let elems: Vec<String> = elements.iter().map(|e| self.emit_expr(e)).collect();
+                self.output.push_str(&format!("    {} = vconst {}\n", reg, elems.join(", ")));
+                reg
+            }
             Expr::Ident(name, _) => {
                 // Use canonical register from var_map if available
                 if let Some(slot) = self.var_map.get(name).cloned() {
@@ -285,28 +379,41 @@ impl LirEmitter {
                 }
             }
             Expr::BinaryOp { op, left, right, .. } => {
+                let is_vec = matches!(left.as_ref(), Expr::VecLit { .. }) || matches!(right.as_ref(), Expr::VecLit { .. })
+                    || (if let Expr::Ident(name, _) = left.as_ref() { self.var_types.get(name).map(|t| matches!(t, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2)).unwrap_or(false) } else { false })
+                    || (if let Expr::Ident(name, _) = right.as_ref() { self.var_types.get(name).map(|t| matches!(t, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2)).unwrap_or(false) } else { false });
                 let l = self.emit_expr(left);
                 let r = self.emit_expr(right);
                 let reg = self.new_reg();
-                let op_str = match op {
-                    BinaryOp::Add => "add",
-                    BinaryOp::Sub => "sub",
-                    BinaryOp::Mul => "mul",
-                    BinaryOp::Div => "div",
-                    BinaryOp::Rem => "rem",
-                    BinaryOp::Eq => "eq",
-                    BinaryOp::Ne => "ne",
-                    BinaryOp::Lt => "lt",
-                    BinaryOp::Le => "le",
-                    BinaryOp::Gt => "gt",
-                    BinaryOp::Ge => "ge",
-                    BinaryOp::And => "and",
-                    BinaryOp::Or => "or",
-                    BinaryOp::BitAnd => "bitand",
-                    BinaryOp::BitOr => "bitor",
-                    BinaryOp::BitXor => "bitxor",
-                    BinaryOp::Shl => "shl",
-                    BinaryOp::Shr => "shr",
+                let op_str = if is_vec {
+                    match op {
+                        BinaryOp::Add => "vadd",
+                        BinaryOp::Sub => "vsub",
+                        BinaryOp::Mul => "vmul",
+                        BinaryOp::Div => "vdiv",
+                        _ => "add",
+                    }
+                } else {
+                    match op {
+                        BinaryOp::Add => "add",
+                        BinaryOp::Sub => "sub",
+                        BinaryOp::Mul => "mul",
+                        BinaryOp::Div => "div",
+                        BinaryOp::Rem => "rem",
+                        BinaryOp::Eq => "eq",
+                        BinaryOp::Ne => "ne",
+                        BinaryOp::Lt => "lt",
+                        BinaryOp::Le => "le",
+                        BinaryOp::Gt => "gt",
+                        BinaryOp::Ge => "ge",
+                        BinaryOp::And => "and",
+                        BinaryOp::Or => "or",
+                        BinaryOp::BitAnd => "bitand",
+                        BinaryOp::BitOr => "bitor",
+                        BinaryOp::BitXor => "bitxor",
+                        BinaryOp::Shl => "shl",
+                        BinaryOp::Shr => "shr",
+                    }
                 };
                 self.output.push_str(&format!("    {} = {} {}, {}\n", reg, op_str, l, r));
                 reg

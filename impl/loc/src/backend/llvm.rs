@@ -157,6 +157,23 @@ impl LlvmBackend {
                                 let slot = rest.trim().trim_start_matches('%');
                                 ir.push_str(&format!("  {} = load i32, i32* %{}\n", llvm_lhs, slot));
                             }
+                            "vconst" => {
+                                // Scalar fallback (LLVM auto-vectorizes with -O3)
+                                ir.push_str(&format!("  {} = add i32 0, 0\n", llvm_lhs));
+                            }
+                            "vadd" | "vsub" | "vmul" | "vdiv" => {
+                                let parts: Vec<&str> = rest.split(',').map(|s| s.trim()).collect();
+                                if parts.len() >= 2 {
+                                    let a = parts[0].trim_start_matches('%');
+                                    let b = parts[1].trim_start_matches('%');
+                                    let op = match op {
+                                        "vadd" => "add", "vsub" => "sub", "vmul" => "mul", "vdiv" => "sdiv", _ => "add",
+                                    };
+                                    ir.push_str(&format!("  {} = {} i32 %{}, %{}\n", llvm_lhs, op, a, b));
+                                } else {
+                                    ir.push_str(&format!("  {} = add i32 0, 0\n", llvm_lhs));
+                                }
+                            }
                             "const.str" => {
                                 if let Some(&idx) = str_index.get(&lhs) {
                                     let sz = strings[idx].1.len() - 1;

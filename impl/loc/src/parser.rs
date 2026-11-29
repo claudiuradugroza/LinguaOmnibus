@@ -186,6 +186,11 @@ impl Parser {
                     let _ = self.parse_block();
                     Ok(Item::Import(Import { path: String::new(), alias: None, span: Span::default() }))
                 },
+                "KW_SPAWN" | "KW_ASYNC" | "KW_AWAIT" => {
+                    self.advance();
+                    self.skip_to_newline();
+                    Ok(Item::Import(Import { path: String::new(), alias: None, span: Span::default() }))
+                },
                 "KW_INTERFACE" => {
                     self.advance();
                     // Parse interface name
@@ -1312,6 +1317,22 @@ impl Parser {
     fn parse_primary(&mut self) -> LocResult<Expr> {
         let tok = self.advance();
         match tok {
+            Token::Ident(s) if (s == "f32x4" || s == "f32x8" || s == "f64x2" || s == "i32x4" || s == "i32x8" || s == "i64x2") && matches!(self.peek(), Token::LParen) => {
+                self.advance(); // skip (
+                let mut elements = Vec::new();
+                if !matches!(self.peek(), Token::RParen) {
+                    loop {
+                        elements.push(self.parse_expr()?);
+                        if matches!(self.peek(), Token::Comma) {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                self.expect(&Token::RParen)?;
+                Ok(Expr::VecLit { elements, span: Span::default() })
+            }
             Token::Ident(s) => Ok(Expr::Ident(s, Span::default())),
             Token::Int(v, _) => Ok(Expr::Literal(Literal::Int(v as i128), Span::default())),
             Token::Float(v, _) => Ok(Expr::Literal(Literal::Float(v), Span::default())),

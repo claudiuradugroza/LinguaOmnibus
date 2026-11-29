@@ -26,6 +26,21 @@ char* read_file_all(const char* path, int* out_len) {
     return buf;
 }
 
+/* LO-facing: read file to string */
+const char* read_file(const char* path) {
+    int len = 0;
+    char* buf = read_file_all(path, &len);
+    return buf ? buf : "";
+}
+
+/* Forward declaration */
+int write_file_all(const char* path, const char* content);
+
+/* LO-facing: write string to file */
+void write_file(const char* path, const char* content) {
+    write_file_all(path, content);
+}
+
 /* Write a string to file. Returns 0 on success, -1 on error. */
 int write_file_all(const char* path, const char* content) {
     FILE* f = fopen(path, "wb");
