@@ -256,6 +256,13 @@ impl TypeChecker {
                     BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
                     | BinaryOp::And | BinaryOp::Or => Type::Bool,
                     BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
+                        // Vector propagation
+                        if matches!(lt, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2) {
+                            return lt.clone();
+                        }
+                        if matches!(rt, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2) {
+                            return rt.clone();
+                        }
                         // Float propagation
                         if lt == Type::F64 || rt == Type::F64 || lt == Type::F32 || rt == Type::F32 {
                             Type::F64
@@ -326,6 +333,34 @@ impl TypeChecker {
             Expr::FieldAccess { .. } => Type::Int32,
             Expr::Index { .. } => Type::Int32,
             Expr::ArrayLit { .. } => Type::Array(Box::new(Type::Int32)),
+            Expr::VecLit { elements, .. } => {
+                let n = elements.len();
+                // Infer element type from first element
+                let elem_ty = if !elements.is_empty() {
+                    self.infer_expr(&elements[0])
+                } else {
+                    Type::F32
+                };
+                match (elem_ty, n) {
+                    (Type::F64, 2) => Type::VecF64x2,
+                    (Type::F32, 4) | (Type::Int32, 4) => {
+                        if matches!(self.infer_expr(&elements[0]), Type::Int32) {
+                            Type::VecI32x4
+                        } else {
+                            Type::VecF32x4
+                        }
+                    }
+                    (Type::F32, 8) | (Type::Int32, 8) => {
+                        if matches!(self.infer_expr(&elements[0]), Type::Int32) {
+                            Type::VecI32x8
+                        } else {
+                            Type::VecF32x8
+                        }
+                    }
+                    (Type::F64, _) => Type::VecF64x2,
+                    _ => Type::VecF32x4,
+                }
+            },
             Expr::TupleLit { .. } => Type::Tuple(vec![]),
             Expr::StructLit { .. } => Type::Path(String::new()),
             Expr::IfExpr { then, else_, .. } => {
