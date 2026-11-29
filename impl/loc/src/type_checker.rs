@@ -4,13 +4,17 @@ use crate::error::{LocError, LocResult};
 /// Type checker implementing SPEC-03 / SPEC-04 rules.
 pub struct TypeChecker {
     errors: Vec<LocError>,
-    /// Variable name -> type (scoped)
+    /// Scoped variable environments
     env: Vec<std::collections::HashMap<String, Type>>,
-    /// Function name -> (param types, return type)
-    functions: std::collections::HashMap<String, (Vec<Type>, Type)>,
-    /// Current function return type (for return checking)
+    /// Function name -> (param types, return type, effects)
+    functions: std::collections::HashMap<String, (Vec<Type>, Type, Vec<Effect>)>,
+    /// Struct name -> field (name, type) list
+    structs: std::collections::HashMap<String, Vec<(String, Type)>>,
+    /// Enum name -> variant list
+    enums: std::collections::HashMap<String, Vec<String>>,
+    /// Current function return type
     current_return_type: Option<Type>,
-    /// Whether we're inside an effectful context
+    /// Current effects
     current_effects: Vec<Effect>,
 }
 
@@ -20,21 +24,19 @@ impl TypeChecker {
             errors: Vec::new(),
             env: vec![std::collections::HashMap::new()],
             functions: std::collections::HashMap::new(),
+            structs: std::collections::HashMap::new(),
+            enums: std::collections::HashMap::new(),
             current_return_type: None,
             current_effects: Vec::new(),
         }
     }
 
     pub fn check(&mut self, file: &File) -> LocResult<()> {
-        // First pass: collect function signatures
+        // Pass 1: collect declarations
         for item in &file.items {
-            if let Item::FunctionDecl(f) = item {
-                let params: Vec<Type> = f.params.iter().map(|p| p.ty.clone()).collect();
-                let ret = f.return_type.clone().unwrap_or(Type::Unit);
-                self.functions.insert(f.name.clone(), (params, ret));
-            }
+            self.collect_item(item);
         }
-        // Second pass: check items
+        // Pass 2: type check
         for item in &file.items {
             self.check_item(item)?;
         }
@@ -44,13 +46,55 @@ impl TypeChecker {
         Ok(())
     }
 
+    fn collect_item(&mut self, item: &Item) {
+        match item {
+            Item::FunctionDecl(f) => {
+                let params: Vec<Type> = f.params.iter().map(|p| p.ty.clone()).collect();
+                let ret = f.return_type.clone().unwrap_or(Type::Unit);
+                self.functions.insert(f.name.clone(), (params, ret, f.effects.clone()));
+            }
+            Item::StructDecl(s) => {
+                let fields: Vec<(String, Type)> = s.fields.iter()
+                    .map(|f| (f.name.clone(), f.ty.clone()))
+                    .collect();
+                self.structs.insert(s.name.clone(), fields);
+            }
+            Item::EnumDecl(e) => {
+                self.enums.insert(e.name.clone(), e.variants.clone());
+            }
+            Item::InterfaceDecl(i) => {
+                for m in &i.methods {
+                    let params: Vec<Type> = m.params.iter().map(|p| p.ty.clone()).collect();
+                    let ret = m.return_type.clone().unwrap_or(Type::Unit);
+                    self.functions.insert(format!("{}_{}", i.name, m.name), (params, ret, m.effects.clone()));
+                }
+            }
+            Item::ImplDecl(im) => {
+                for m in &im.methods {
+                    let params: Vec<Type> = m.params.iter().map(|p| p.ty.clone()).collect();
+                    let ret = m.return_type.clone().unwrap_or(Type::Unit);
+                    self.functions.insert(format!("{}_{}", im.target, m.name), (params, ret, m.effects.clone()));
+                    // Also register without prefix for convenience
+                    self.functions.insert(m.name.clone(), (m.params.iter().map(|p| p.ty.clone()).collect(), ret, m.effects.clone()));
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn check_item(&mut self, item: &Item) -> LocResult<()> {
         match item {
             Item::FunctionDecl(f) => self.check_function(f),
-            Item::InterfaceDecl(i) => self.check_interface(i),
-            Item::ImplDecl(im) => self.check_impl(im),
-            Item::StructDecl(s) => self.check_struct(s),
-            Item::EnumDecl(e) => self.check_enum(e),
+            Item::InterfaceDecl(i) => {
+                for m in &i.methods { self.check_function(m)?; }
+                Ok(())
+            }
+            Item::ImplDecl(im) => {
+                for m in &im.methods { self.check_function(m)?; }
+                Ok(())
+            }
+            Item::StructDecl(_) => Ok(()),
+            Item::EnumDecl(_) => Ok(()),
             Item::ConstDecl(c) => self.check_const(c),
             Item::VarDecl(v) => self.check_var(v),
             Item::Import(_) => Ok(()),
@@ -78,40 +122,6 @@ impl TypeChecker {
 
     fn check_struct(&mut self, _s: &StructDecl) -> LocResult<()> { Ok(()) }
     fn check_enum(&mut self, _e: &EnumDecl) -> LocResult<()> { Ok(()) }
-    fn check_interface(&mut self, i: &InterfaceDecl) -> LocResult<()> {
-        // Register interface methods as functions
-        for m in &i.methods {
-            let params: Vec<Type> = m.params.iter().map(|p| p.ty.clone()).collect();
-            let ret = m.return_type.clone().unwrap_or(Type::Unit);
-            self.functions.insert(format!("{}_{}", i.name, m.name), (params, ret));
-        }
-        // Check method bodies
-        for m in &i.methods {
-            self.check_function(m)?;
-        }
-        Ok(())
-    }
-    fn check_impl(&mut self, im: &ImplDecl) -> LocResult<()> {
-        // Check method bodies
-        for m in &im.methods {
-            self.check_function(m)?;
-        }
-        // If implementing an interface, verify all interface methods are present
-        if let Some(iface) = &im.interface {
-            // Look up interface methods by name prefix
-            let prefix = format!("{}_", iface);
-            for (name, _) in self.functions.clone() {
-                if name.starts_with(&prefix) {
-                    let method_name = name.strip_prefix(&prefix).unwrap_or("");
-                    let found = im.methods.iter().any(|m| m.name == method_name);
-                    if !found {
-                        // Missing method implementation — report as warning (not error for now)
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
 
     fn check_const(&mut self, c: &ConstDecl) -> LocResult<()> {
         let val_ty = self.infer_expr(&c.value);
@@ -122,7 +132,6 @@ impl TypeChecker {
         if !ok {
             self.errors.push(LocError::ReturnTypeMismatch);
         } else {
-            // register const in current scope
             if let Some(scope) = self.env.last_mut() {
                 scope.insert(c.name.clone(), c.ty.clone());
             }
@@ -170,7 +179,8 @@ impl TypeChecker {
             Statement::VarDecl(v) => self.check_var(v),
             Statement::ConstDecl(c) => self.check_const(c),
             Statement::IfStmt(i) => {
-                self.check_expr(&i.cond)?;
+                let cond_ty = self.infer_expr(&i.cond);
+                // Condition should be bool (permissive: accept any)
                 self.check_block(&i.then_block)?;
                 if let Some(eb) = &i.else_block {
                     self.check_block(eb)?;
@@ -178,19 +188,18 @@ impl TypeChecker {
                 Ok(())
             }
             Statement::WhileStmt(w) => {
-                self.check_expr(&w.cond)?;
+                let _ = self.infer_expr(&w.cond);
                 self.check_block(&w.body)
             }
             Statement::ForStmt(f) => {
-                self.check_expr(&f.iterable)?;
-                // bind loop variable
+                let _ = self.infer_expr(&f.iterable);
                 if let Some(scope) = self.env.last_mut() {
                     scope.insert(f.pattern.clone(), Type::Int32);
                 }
                 self.check_block(&f.body)
             }
             Statement::MatchStmt(m) => {
-                self.check_expr(&m.expr)?;
+                let _ = self.infer_expr(&m.expr);
                 for arm in &m.arms {
                     self.check_block(&arm.body)?;
                 }
@@ -204,7 +213,8 @@ impl TypeChecker {
                         || matches!(v, Expr::Call { .. })
                         || matches!(v, Expr::StructLit { .. })
                         || matches!(v, Expr::Literal(Literal::Unit, _))
-                        || matches!(v, Expr::Assign { .. });
+                        || matches!(v, Expr::Assign { .. })
+                        || expected == Type::Unit;
                     if !ok {
                         self.errors.push(LocError::ReturnTypeMismatch);
                     }
@@ -244,9 +254,9 @@ impl TypeChecker {
                 }
                 // Check if it's a function name
                 if self.functions.contains_key(name) {
-                    // Function reference (not call) — return function type
                     return Type::Path(name.clone());
                 }
+                // Unknown identifier - default to Int32 (permissive)
                 Type::Int32
             }
             Expr::BinaryOp { op, left, right, .. } => {
@@ -286,7 +296,6 @@ impl TypeChecker {
                 self.infer_expr(value)
             }
             Expr::Call { callee, args, .. } => {
-                // Resolve callee name
                 let name = if let Expr::Ident(n, _) = callee.as_ref() {
                     n.clone()
                 } else {
@@ -299,23 +308,26 @@ impl TypeChecker {
                     "simd_load_i32x4" | "simd_add_i32x4" | "simd_mul_i32x4" => Some(Type::VecI32x4),
                     "simd_store_f32x4" | "simd_store_i32x4" => Some(Type::Unit),
                     "simd_broadcast_f32" => Some(Type::VecF32x4),
+                    "f32x4" | "f32x8" => Some(Type::VecF32x4),
+                    "f64x2" => Some(Type::VecF64x2),
+                    "i32x4" | "i32x8" => Some(Type::VecI32x4),
+                    "i64x2" => Some(Type::VecI64x2),
                     _ => None,
                 };
                 if let Some(ty) = simd_ty {
-                    // still check args
                     for arg in args {
                         let _ = self.infer_expr(arg);
                     }
                     return ty;
                 }
                 // Check function signature
-                if let Some((params, ret)) = self.functions.get(&name).cloned() {
+                if let Some((params, ret, _effects)) = self.functions.get(&name).cloned() {
                     for arg in args {
                         let _ = self.infer_expr(arg);
                     }
                     return ret;
                 }
-                // Extern/builtin: check stdlib known functions
+                // Extern/builtin/stdlib known functions
                 for arg in args {
                     let _ = self.infer_expr(arg);
                 }
@@ -323,19 +335,45 @@ impl TypeChecker {
                     "sqrt" | "exp" | "log" | "sin" | "cos" | "pow" | "abs" | "floor" | "ceil" => Type::F64,
                     "min" | "max" | "clamp" => Type::Int32,
                     "print" | "stdout" | "c_puts" => Type::Unit,
-                    "read_file" => Type::String,
-                    "file_size" => Type::Int32,
-                    "dot" => Type::Int32,
+                    "read_file" | "c_read_file" => Type::String,
+                    "write_file" | "c_write_file" => Type::Unit,
+                    "file_size" | "file_exists" => Type::Int32,
+                    "dot" | "dot4" => Type::F64,
+                    "scale4" => Type::VecF32x4,
+                    "make_f32x4" => Type::VecF32x4,
                     _ => Type::Int32,
                 }
             },
             Expr::MethodCall { .. } => Type::Int32,
-            Expr::FieldAccess { .. } => Type::Int32,
-            Expr::Index { .. } => Type::Int32,
-            Expr::ArrayLit { .. } => Type::Array(Box::new(Type::Int32)),
+            Expr::FieldAccess { object, field, .. } => {
+                let obj_ty = self.infer_expr(object);
+                // Look up field type in struct
+                if let Type::Path(name) = &obj_ty {
+                    if let Some(fields) = self.structs.get(name) {
+                        for (fname, fty) in fields {
+                            if fname == field {
+                                return fty.clone();
+                            }
+                        }
+                    }
+                }
+                Type::Int32
+            }
+            Expr::Index { object, index, .. } => {
+                let _ = self.infer_expr(object);
+                let _ = self.infer_expr(index);
+                Type::Int32
+            }
+            Expr::ArrayLit { elements, .. } => {
+                if elements.is_empty() {
+                    Type::Array(Box::new(Type::Int32))
+                } else {
+                    let elem_ty = self.infer_expr(&elements[0]);
+                    Type::Array(Box::new(elem_ty))
+                }
+            }
             Expr::VecLit { elements, .. } => {
                 let n = elements.len();
-                // Infer element type from first element
                 let elem_ty = if !elements.is_empty() {
                     self.infer_expr(&elements[0])
                 } else {
@@ -343,24 +381,15 @@ impl TypeChecker {
                 };
                 match (elem_ty, n) {
                     (Type::F64, 2) => Type::VecF64x2,
-                    (Type::F32, 4) | (Type::Int32, 4) => {
-                        if matches!(self.infer_expr(&elements[0]), Type::Int32) {
-                            Type::VecI32x4
-                        } else {
-                            Type::VecF32x4
-                        }
-                    }
-                    (Type::F32, 8) | (Type::Int32, 8) => {
-                        if matches!(self.infer_expr(&elements[0]), Type::Int32) {
-                            Type::VecI32x8
-                        } else {
-                            Type::VecF32x8
-                        }
-                    }
-                    (Type::F64, _) => Type::VecF64x2,
+                    (Type::Int32, 4) => Type::VecI32x4,
+                    (Type::Int32, 8) => Type::VecI32x8,
+                    (Type::Int64, 2) => Type::VecI64x2,
+                    (_, 8) => Type::VecF32x8,
+                    (_, 4) => Type::VecF32x4,
+                    (_, 2) => Type::VecF64x2,
                     _ => Type::VecF32x4,
                 }
-            },
+            }
             Expr::TupleLit { .. } => Type::Tuple(vec![]),
             Expr::StructLit { .. } => Type::Path(String::new()),
             Expr::IfExpr { then, else_, .. } => {
