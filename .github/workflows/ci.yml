@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install LLVM/clang
+        run: choco install llvm
+      - name: Build loc
+        run: cargo build --release --manifest-path impl/loc/Cargo.toml
+      - name: Build lotest
+        run: cargo build --release --manifest-path impl/lotest/Cargo.toml
+      - name: Run conformance tests
+        run: impl/lotest/target/release/lotest.exe
+      - name: Check examples
+        run: |
+          Get-ChildItem examples -Recurse -Filter *.lo | ForEach-Object {
+            impl/loc/target/release/loc.exe check $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+      - name: Check packages
+        run: |
+          Get-ChildItem packages -Recurse -Filter *.lo | ForEach-Object {
+            impl/loc/target/release/loc.exe check $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }

@@ -1,0 +1,6 @@
+# negative test: undefined variable
+#lingua: EN
+
+function main() returns Unit:
+    var x = y + 1
+    return ()

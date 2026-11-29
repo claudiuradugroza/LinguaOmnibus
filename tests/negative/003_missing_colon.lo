@@ -1,0 +1,6 @@
+# negative test: missing colon
+#lingua: EN
+
+function main() returns Unit
+    var x: int32 = 1
+    return ()

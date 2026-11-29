@@ -1,0 +1,8 @@
+# negative test: inconsistent dedent
+#lingua: EN
+
+function main() returns Unit:
+    if true then:
+        var x: int32 = 1
+      var y: int32 = 2
+    return ()
