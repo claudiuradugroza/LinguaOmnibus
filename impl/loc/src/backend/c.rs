@@ -627,7 +627,7 @@ impl CBackend {
                             }
                             // Determine result type for known string-returning functions
                             let is_str_result = func_sanitized == "read_file" || func_sanitized == "c_read_file";
-                            eprintln!("DEBUG call: func_sanitized={} raw_name={}", func_sanitized, raw_name);
+
                             let is_void = func_sanitized == "write_file" || func_sanitized == "c_write_file" || func_sanitized == "stdout" || func_sanitized == "c_puts";
                             let res_ty = if is_str_result {
                                 "const char*"
@@ -709,7 +709,7 @@ impl Backend for CBackend {
         let mut compiled = false;
         for compiler in &compilers {
             let result = Command::new(compiler)
-                .args(&["-O2", "-std=c99", "-o", temp_bin.to_str().unwrap(), temp_c.to_str().unwrap()])
+                .args(&["-O2", "-std=c99", "-D_CRT_SECURE_NO_WARNINGS", "-o", temp_bin.to_str().unwrap(), temp_c.to_str().unwrap()])
                 .status();
             match result {
                 Ok(status) if status.success() => {
@@ -724,7 +724,7 @@ impl Backend for CBackend {
             // Try with full path to clang
             let clang_path = "C:\\Program Files\\LLVM\\bin\\clang.exe";
             let result = Command::new(clang_path)
-                .args(&["-O2", "-std=c99", "-o", temp_bin.to_str().unwrap(), temp_c.to_str().unwrap()])
+                .args(&["-O2", "-std=c99", "-D_CRT_SECURE_NO_WARNINGS", "-o", temp_bin.to_str().unwrap(), temp_c.to_str().unwrap()])
                 .status();
             match result {
                 Ok(status) if status.success() => {
