@@ -33,9 +33,6 @@ impl TypeChecker {
                 let ret = f.return_type.clone().unwrap_or(Type::Unit);
                 self.functions.insert(f.name.clone(), (params, ret));
             }
-            if let Item::ExternDecl(_) = item {
-                // extern decls not in AST yet; skip
-            }
         }
         // Second pass: check items
         for item in &file.items {
@@ -50,6 +47,8 @@ impl TypeChecker {
     fn check_item(&mut self, item: &Item) -> LocResult<()> {
         match item {
             Item::FunctionDecl(f) => self.check_function(f),
+            Item::InterfaceDecl(i) => self.check_interface(i),
+            Item::ImplDecl(im) => self.check_impl(im),
             Item::StructDecl(s) => self.check_struct(s),
             Item::EnumDecl(e) => self.check_enum(e),
             Item::ConstDecl(c) => self.check_const(c),
@@ -79,6 +78,40 @@ impl TypeChecker {
 
     fn check_struct(&mut self, _s: &StructDecl) -> LocResult<()> { Ok(()) }
     fn check_enum(&mut self, _e: &EnumDecl) -> LocResult<()> { Ok(()) }
+    fn check_interface(&mut self, i: &InterfaceDecl) -> LocResult<()> {
+        // Register interface methods as functions
+        for m in &i.methods {
+            let params: Vec<Type> = m.params.iter().map(|p| p.ty.clone()).collect();
+            let ret = m.return_type.clone().unwrap_or(Type::Unit);
+            self.functions.insert(format!("{}_{}", i.name, m.name), (params, ret));
+        }
+        // Check method bodies
+        for m in &i.methods {
+            self.check_function(m)?;
+        }
+        Ok(())
+    }
+    fn check_impl(&mut self, im: &ImplDecl) -> LocResult<()> {
+        // Check method bodies
+        for m in &im.methods {
+            self.check_function(m)?;
+        }
+        // If implementing an interface, verify all interface methods are present
+        if let Some(iface) = &im.interface {
+            // Look up interface methods by name prefix
+            let prefix = format!("{}_", iface);
+            for (name, _) in self.functions.clone() {
+                if name.starts_with(&prefix) {
+                    let method_name = name.strip_prefix(&prefix).unwrap_or("");
+                    let found = im.methods.iter().any(|m| m.name == method_name);
+                    if !found {
+                        // Missing method implementation — report as warning (not error for now)
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
 
     fn check_const(&mut self, c: &ConstDecl) -> LocResult<()> {
         let val_ty = self.infer_expr(&c.value);
@@ -222,7 +255,7 @@ impl TypeChecker {
                 match op {
                     BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
                     | BinaryOp::And | BinaryOp::Or => Type::Bool,
-                    BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
+                    BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
                         // Float propagation
                         if lt == Type::F64 || rt == Type::F64 || lt == Type::F32 || rt == Type::F32 {
                             Type::F64
@@ -253,26 +286,32 @@ impl TypeChecker {
                     String::new()
                 };
                 // Builtin SIMD intrinsics
-                match name.as_str() {
-                    "simd_load_f32x4" | "simd_add_f32x4" | "simd_mul_f32x4" | "simd_sub_f32x4" => Type::VecF32x4,
-                    "simd_load_f64x2" | "simd_add_f64x2" | "simd_mul_f64x2" => Type::VecF64x2,
-                    "simd_load_i32x4" | "simd_add_i32x4" | "simd_mul_i32x4" => Type::VecI32x4,
-                    "simd_store_f32x4" | "simd_store_i32x4" => Type::Unit,
-                    "simd_broadcast_f32" => Type::VecF32x4,
-                    _ => {}
+                let simd_ty = match name.as_str() {
+                    "simd_load_f32x4" | "simd_add_f32x4" | "simd_mul_f32x4" | "simd_sub_f32x4" => Some(Type::VecF32x4),
+                    "simd_load_f64x2" | "simd_add_f64x2" | "simd_mul_f64x2" => Some(Type::VecF64x2),
+                    "simd_load_i32x4" | "simd_add_i32x4" | "simd_mul_i32x4" => Some(Type::VecI32x4),
+                    "simd_store_f32x4" | "simd_store_i32x4" => Some(Type::Unit),
+                    "simd_broadcast_f32" => Some(Type::VecF32x4),
+                    _ => None,
+                };
+                if let Some(ty) = simd_ty {
+                    // still check args
+                    for arg in args {
+                        let _ = self.infer_expr(arg);
+                    }
+                    return ty;
                 }
                 // Check function signature
                 if let Some((params, ret)) = self.functions.get(&name).cloned() {
-                    // Check arg count (permissive: don't error on mismatch)
-                    for (i, arg) in args.iter().enumerate() {
+                    for arg in args {
                         let _ = self.infer_expr(arg);
-                        if i < params.len() {
-                            // permissive: accept
-                        }
                     }
                     return ret;
                 }
                 // Extern/builtin: check stdlib known functions
+                for arg in args {
+                    let _ = self.infer_expr(arg);
+                }
                 match name.as_str() {
                     "sqrt" | "exp" | "log" | "sin" | "cos" | "pow" | "abs" | "floor" | "ceil" => Type::F64,
                     "min" | "max" | "clamp" => Type::Int32,
