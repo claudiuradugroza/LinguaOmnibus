@@ -434,6 +434,34 @@ impl CBackend {
             }
         }
 
+        // Handle call without assignment (void functions)
+        if parts[0] == "call" {
+            // call %func(%arg1, ...)
+            let call_str = instr.trim_start_matches("call ").trim();
+            if let Some(paren_start) = call_str.find('(') {
+                let func_name = &call_str[..paren_start];
+                let args_str = &call_str[paren_start..];
+                let func_sanitized = self.sanitize_ident(func_name.trim_start_matches('%'));
+                let c_func = if func_sanitized == "print" {
+                    "printf".to_string()
+                } else if func_sanitized == "fib" {
+                    "lo_fib".to_string()
+                } else {
+                    format!("lo_{}", func_sanitized)
+                };
+                let sanitized_args = args_str.replace('%', "");
+                let args_inner = sanitized_args.trim_start_matches('(').trim_end_matches(')');
+                if c_func == "printf" && !args_inner.is_empty() {
+                    let arg_trimmed = args_inner.trim();
+                    let is_str = string_regs.contains(arg_trimmed);
+                    let fmt = if is_str { "%s\\n" } else { "%lld\\n" };
+                    return Ok(format!("    {}(\"{}\", {});", c_func, fmt, arg_trimmed));
+                }
+                return Ok(format!("    {}({});", c_func, args_inner));
+            }
+            return Ok(String::new());
+        }
+
         // Handle ret
         if parts[0] == "ret" {
             if parts.len() >= 2 {

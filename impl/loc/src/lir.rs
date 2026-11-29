@@ -9,6 +9,7 @@ pub struct LirEmitter {
     /// Map from source variable name to canonical register name.
     var_map: std::collections::HashMap<String, String>,
     var_types: std::collections::HashMap<String, Type>,
+    fn_returns: std::collections::HashMap<String, String>,
 }
 
 impl LirEmitter {
@@ -19,10 +20,27 @@ impl LirEmitter {
             label_counter: 0,
             var_map: std::collections::HashMap::new(),
             var_types: std::collections::HashMap::new(),
+            fn_returns: std::collections::HashMap::new(),
         }
     }
 
     pub fn emit(&mut self, file: &File) -> String {
+        // Collect function return types
+        for item in &file.items {
+            match item {
+                Item::FunctionDecl(f) => {
+                    let ret = f.return_type.as_ref().map(|t| t.lir_name()).unwrap_or_else(|| "unit".into());
+                    self.fn_returns.insert(f.name.clone(), ret);
+                }
+                Item::ImplDecl(im) => {
+                    for m in &im.methods {
+                        let ret = m.return_type.as_ref().map(|t| t.lir_name()).unwrap_or_else(|| "unit".into());
+                        self.fn_returns.insert(m.name.clone(), ret);
+                    }
+                }
+                _ => {}
+            }
+        }
         self.output.push_str("lir 1.2.0\n");
         self.output.push_str(&format!("module {}\n", "main"));
         for item in &file.items {
@@ -35,14 +53,11 @@ impl LirEmitter {
     fn emit_item(&mut self, item: &Item) {
         match item {
             Item::FunctionDecl(f) => self.emit_function(f),
-            Item::InterfaceDecl(i) => {
-                // Emit interface methods as functions
-                for m in &i.methods {
-                    self.emit_function(m);
-                }
+            Item::InterfaceDecl(_i) => {
+                // Interface is a declaration only; no codegen
             }
             Item::ImplDecl(im) => {
-                // Emit impl methods as functions (prefixed with target name)
+                // Emit impl methods as functions (use original name for call resolution)
                 for m in &im.methods {
                     self.emit_function(m);
                 }
@@ -72,6 +87,37 @@ impl LirEmitter {
             .unwrap_or_else(|| "unit".into());
 
         self.output.push_str(&format!("  fn {} : ({}) -> {}\n", f.name, params_str, ret_str));
+        self.output.push_str("  entry:\n");
+        let has_return = self.block_has_return(&f.body);
+        self.emit_block(&f.body);
+        if !has_return {
+            self.output.push_str("    ret unit\n");
+        }
+        self.output.push_str("  }\n");
+    }
+
+    fn emit_function_prefixed(&mut self, f: &FunctionDecl, prefix: &str) {
+        let name = format!("{}_{}", prefix, f.name);
+        if f.is_extern {
+            let params_str = f.params.iter()
+                .map(|p| format!("{} {}", p.ty.lir_name(), p.name))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let ret_str = f.return_type.as_ref()
+                .map(|t| t.lir_name())
+                .unwrap_or_else(|| "unit".into());
+            self.output.push_str(&format!("  extern fn {} : ({}) -> {}\n", name, params_str, ret_str));
+            return;
+        }
+        let params_str = f.params.iter()
+            .map(|p| format!("{} {}", p.ty.lir_name(), p.name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let ret_str = f.return_type.as_ref()
+            .map(|t| t.lir_name())
+            .unwrap_or_else(|| "unit".into());
+
+        self.output.push_str(&format!("  fn {} : ({}) -> {}\n", name, params_str, ret_str));
         self.output.push_str("  entry:\n");
         let has_return = self.block_has_return(&f.body);
         self.emit_block(&f.body);
@@ -430,11 +476,21 @@ impl LirEmitter {
                 reg
             }
             Expr::Call { callee, args, .. } => {
+                let callee_name = if let Expr::Ident(n, _) = callee.as_ref() { n.clone() } else { String::new() };
                 let callee_str = self.emit_expr(callee);
                 let arg_strs: Vec<String> = args.iter().map(|a| self.emit_expr(a)).collect();
-                let reg = self.new_reg();
-                self.output.push_str(&format!("    {} = call {}({})\n", reg, callee_str, arg_strs.join(", ")));
-                reg
+                let is_void = self.fn_returns.get(&callee_name).map(|r| r == "unit").unwrap_or(false);
+                if is_void {
+                    self.output.push_str(&format!("    call {}({})\n", callee_str, arg_strs.join(", ")));
+                    // Return a dummy register
+                    let reg = self.new_reg();
+                    self.output.push_str(&format!("    {} = const.int 0\n", reg));
+                    reg
+                } else {
+                    let reg = self.new_reg();
+                    self.output.push_str(&format!("    {} = call {}({})\n", reg, callee_str, arg_strs.join(", ")));
+                    reg
+                }
             }
             Expr::FieldAccess { object, field, .. } => {
                 let obj = self.emit_expr(object);

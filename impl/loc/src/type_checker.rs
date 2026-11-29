@@ -60,7 +60,7 @@ impl TypeChecker {
                 self.structs.insert(s.name.clone(), fields);
             }
             Item::EnumDecl(e) => {
-                self.enums.insert(e.name.clone(), e.variants.clone());
+                self.enums.insert(e.name.clone(), e.variants.iter().map(|v| v.name.clone()).collect());
             }
             Item::InterfaceDecl(i) => {
                 for m in &i.methods {
@@ -73,7 +73,7 @@ impl TypeChecker {
                 for m in &im.methods {
                     let params: Vec<Type> = m.params.iter().map(|p| p.ty.clone()).collect();
                     let ret = m.return_type.clone().unwrap_or(Type::Unit);
-                    self.functions.insert(format!("{}_{}", im.target, m.name), (params, ret, m.effects.clone()));
+                    self.functions.insert(format!("{}_{}", im.target, m.name), (params.clone(), ret.clone(), m.effects.clone()));
                     // Also register without prefix for convenience
                     self.functions.insert(m.name.clone(), (m.params.iter().map(|p| p.ty.clone()).collect(), ret, m.effects.clone()));
                 }
