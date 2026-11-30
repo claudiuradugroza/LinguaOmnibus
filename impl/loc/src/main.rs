@@ -314,7 +314,7 @@ fn scan_lingua_code(source: &str) -> Option<String> {
         let trimmed = line.trim();
         if trimmed.starts_with("#lingua:") {
             let rest = trimmed.trim_start_matches("#lingua:").trim();
-            return Some(rest.to_string());
+            return Some(rest.to_lowercase());
         }
         // Stop at first non-comment, non-directive line
         if !trimmed.is_empty() && !trimmed.starts_with("//") && !trimmed.starts_with("#!") && !trimmed.starts_with("#") {
@@ -401,7 +401,7 @@ fn dump_item(item: &Item) -> String {
 
 fn dump_params(params: &[Param]) -> String {
     if params.is_empty() {
-        "\"kind\":\"Params\",\"children\":[]".to_string()
+        "{\"kind\":\"Params\",\"children\":[]}".to_string()
     } else {
         let parts: Vec<String> = params.iter().map(|p| {
             format!("{{\"kind\":\"Param\",\"name\":\"{}\",\"type\":\"{}\"}}", p.name, p.ty.lir_name())
@@ -412,7 +412,7 @@ fn dump_params(params: &[Param]) -> String {
 
 fn dump_block(block: &Block) -> String {
     if block.statements.is_empty() {
-        "\"kind\":\"Block\",\"children\":[]".to_string()
+        "{\"kind\":\"Block\",\"children\":[]}".to_string()
     } else {
         let parts: Vec<String> = block.statements.iter().map(|s| dump_stmt(s)).collect();
         format!("{{\"kind\":\"Block\",\"children\":[{}]}}", parts.join(","))

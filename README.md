@@ -54,9 +54,9 @@ funcție fib(n: Întreg) returnează Întreg:
 
 </td> </tr> </table>
 
-$ loc build fib-en.lo --target=x86_64 -o fib-en
-$ loc build fib-ro.lo --target=x86_64 -o fib-ro
-$ cmp fib-en fib-ro
+$ loc build fib-en.lo
+$ loc build fib-ro.lo
+$ cmp fib-en.bin fib-ro.bin
 ✓ Binaries are byte-identical.
 
 $ ./fib-en && ./fib-ro
@@ -114,9 +114,9 @@ function main() returns Unit:
     print("Hello, world!")
 EOF
 
-# Compile and run
-./target/release/loc build hello.lo --target=x86_64 -o hello
-./hello
+# Compile and run (produces hello.bin in the same directory)
+./target/release/loc build hello.lo
+./hello.bin
 # → Hello, world!
 
 Try it in your language. Change #lingua: EN to #lingua: RO, translate the keywords, run again. The AST will be byte-identical (GRAM-053). See docs/tutorials/getting-started.md for a full 16-chapter walkthrough.

@@ -6,11 +6,33 @@ set -euo pipefail
 
 echo "=== Lingua Omnibus Conformance Gate ==="
 
-declare -A PREFIXES=(["conv"]="pass" ["lex"]="pass" ["gram"]="pass" ["type"]="pass" ["lir"]="pass")
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+LOC="$REPO_ROOT/impl/loc/target/release/loc"
 
-for prefix in "${!PREFIXES[@]}"; do
-  echo "Running conformance tests for prefix: $prefix"
-  # loc check conformance/$prefix/
+if [ ! -x "$LOC" ]; then
+    echo "Building loc..."
+    (cd "$REPO_ROOT/impl/loc" && cargo build --release)
+fi
+
+FAIL=0
+for f in $(find "$REPO_ROOT/tests/conformance" -name '*.lo' | sort); do
+    if ! "$LOC" check "$f" >/dev/null 2>&1; then
+        echo "FAIL: $f"
+        FAIL=1
+    fi
 done
+
+# Negative tests: must fail
+for f in $(find "$REPO_ROOT/tests/negative" -name '*.lo' 2>/dev/null | sort); do
+    if "$LOC" check "$f" >/dev/null 2>&1; then
+        echo "UNEXPECTED PASS: $f"
+        FAIL=1
+    fi
+done
+
+if [ "$FAIL" -ne 0 ]; then
+    echo "=== Conformance gate FAILED ==="
+    exit 1
+fi
 
 echo "=== Conformance gate complete ==="

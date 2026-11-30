@@ -8,7 +8,8 @@
   "version": "2026-11-20",
   "keywords": {
     "KW_FUNCTION": ["funcție", "functie"],
-    "KW_RETURN": ["returnează", "returneaza", "return"],
+    "KW_RETURN": ["return", "RETURN"],
+    "KW_RETURNS": ["returnează", "returneaza", "RETURN"],
     "KW_VAR": ["variabilă", "variabila"],
     "KW_CONST": ["constantă", "constanta"],
     "KW_IF": ["dacă", "daca"],

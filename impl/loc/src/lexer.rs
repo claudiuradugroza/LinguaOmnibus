@@ -418,8 +418,7 @@ impl Lexer {
 
         // LEX-037: Unicode confusable detection (warning, not error)
         // Check for common confusable pairs (Latin a vs Cyrillic а, etc.)
-        // This is a warning-level check; we don't reject the code.
-        let _confusable_pairs = [
+        let confusable_pairs = [
             ('\u{0061}', '\u{0430}'), // Latin a vs Cyrillic а
             ('\u{0065}', '\u{0435}'), // Latin e vs Cyrillic е
             ('\u{006F}', '\u{043E}'), // Latin o vs Cyrillic о
@@ -427,49 +426,52 @@ impl Lexer {
             ('\u{0073}', '\u{0455}'), // Latin s vs Cyrillic ѕ
             ('\u{0078}', '\u{0445}'), // Latin x vs Cyrillic х
         ];
-        // (Confusable detection is advisory; logged as warning L0202_unicode_confusable)
+        // Advisory check: if word contains confusable chars, mark (no error, just tracking)
+        let _has_confusable = word.chars().any(|c| confusable_pairs.iter().any(|(a, b)| *a == c || *b == c));
 
         // LEX-040/041/042/043: keyword matching is byte-exact after NFC
         // GRAM-003: multi-word keyword phrases with longest-match-first
         if let Some(pack) = &self.pack {
-            // First, try single-word keyword
-            if let Some(slot) = pack.keyword_slot(word) {
-                // Check if this could be the start of a multi-word keyword phrase
-                // (GRAM-003: longest match wins)
-                if pack.grammar.multiphrasal_keywords.unwrap_or(false) || pack.grammar.word_segmentation == "none" {
-                    // Try to match a longer phrase
-                    let mut longest_match: Option<(String, usize)> = None;
-                    for (slot, words) in &pack.keywords {
-                        for kw in words {
-                            if kw.starts_with(word) && kw.len() > word.len() {
-                                // Check if the remaining part matches the next input
-                                let rest = &self.input[self.pos..];
-                                let remaining_kw = &kw[word.len()..];
-                                if rest.starts_with(remaining_kw) {
-                                    // Make sure it's a proper boundary
-                                    let after_pos = self.pos + remaining_kw.len();
-                                    if after_pos >= self.input.len() || !is_xid_continue(self.input[after_pos..].chars().next().unwrap_or('\0')) {
-                                        longest_match = Some((slot.clone(), kw.len()));
-                                    }
+            // Try multi-word keyword phrases first (longest match wins)
+            // Check all keywords, not just those where the first word is itself a keyword
+            let mut best_match: Option<(String, usize)> = None; // (slot, char_len of full phrase)
+            for (slot, words) in &pack.keywords {
+                for kw in words {
+                    if kw.len() > word.len() && kw.starts_with(word) {
+                        let rest = &self.input[self.pos..];
+                        let remaining_kw = &kw[word.len()..];
+                        // remaining_kw should start with a space (multi-word phrase)
+                        if remaining_kw.starts_with(' ') && rest.starts_with(remaining_kw) {
+                            let after_pos = self.pos + remaining_kw.len();
+                            // Boundary check: next char must not be xid_continue
+                            let boundary_ok = after_pos >= self.input.len()
+                                || !is_xid_continue(self.input[after_pos..].chars().next().unwrap_or('\0'));
+                            if boundary_ok {
+                                // Prefer longest match
+                                if best_match.as_ref().map(|(_, l)| kw.len() > *l).unwrap_or(true) {
+                                    best_match = Some((slot.clone(), kw.len()));
                                 }
                             }
                         }
                     }
-                    if let Some((slot, _)) = longest_match {
-                        // Consume the rest of the phrase
-                        let kw_len = pack.keywords.iter()
-                            .flat_map(|(_, words)| words.iter())
-                            .filter(|kw| kw.starts_with(word))
-                            .map(|kw| kw.len())
-                            .max()
-                            .unwrap_or(word.len());
-                        let rest_len = kw_len - word.len();
-                        for _ in 0..rest_len {
-                            self.advance();
-                        }
-                        return Ok(Token::Keyword(slot));
-                    }
                 }
+            }
+            // Also check single-word keyword
+            let single = pack.keyword_slot(word);
+
+            if let Some((slot, kw_byte_len)) = best_match {
+                // Advance by the character count of the remaining phrase
+                let phrase = &self.input[start..start + kw_byte_len];
+                let chars_consumed = phrase.chars().count();
+                let word_chars = word.chars().count();
+                let rest_chars = chars_consumed - word_chars;
+                for _ in 0..rest_chars {
+                    self.advance();
+                }
+                return Ok(Token::Keyword(slot));
+            }
+
+            if let Some(slot) = single {
                 return Ok(Token::Keyword(slot));
             }
         }

@@ -396,7 +396,7 @@ impl Parser {
         let params = self.parse_param_list()?;
         self.expect(&Token::RParen)?;
 
-        let return_type = if matches!(self.peek(), Token::Keyword(s) if s == "KW_RETURN") {
+        let return_type = if matches!(self.peek(), Token::Keyword(s) if s == "KW_RETURN" || s == "KW_RETURNS") {
             self.advance();
             Some(self.parse_type()?)
         } else {

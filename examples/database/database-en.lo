@@ -1,5 +1,5 @@
 #lingua: EN
 function main() returns Unit with [DATABASE]:
     var res = 1
-    print(result)
+    print(res)
     return ()
