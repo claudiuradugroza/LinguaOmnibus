@@ -57,6 +57,7 @@ pub struct Import {
 #[derive(Debug, Clone)]
 pub struct FunctionDecl {
     pub name: String,
+    pub type_params: Vec<String>,
     pub params: Vec<Param>,
     pub return_type: Option<Type>,
     pub effects: Vec<Effect>,
@@ -88,6 +89,7 @@ pub enum Effect {
 #[derive(Debug, Clone)]
 pub struct StructDecl {
     pub name: String,
+    pub type_params: Vec<String>,
     pub fields: Vec<Field>,
     pub span: Span,
 }
@@ -285,6 +287,7 @@ pub enum Type {
     Tuple(Vec<Type>),
     Function(Vec<Type>, Box<Type>),
     Path(String),
+    Generic(String),
 }
 
 impl Type {
@@ -330,6 +333,7 @@ impl Type {
             Type::Tuple(ts) => format!("({})", ts.iter().map(|t| t.lir_name()).collect::<Vec<_>>().join(", ")),
             Type::Function(args, ret) => format!("fn({}) -> {}", args.iter().map(|a| a.lir_name()).collect::<Vec<_>>().join(", "), ret.lir_name()),
             Type::Path(p) => p.clone(),
+            Type::Generic(g) => g.clone(),
         }
     }
 }

@@ -392,6 +392,25 @@ impl Parser {
             Token::Ident(s) => s,
             t => return Err(LocError::Internal(format!("expected function name, got {:?}", t))),
         };
+        // Optional generic type params: function foo<T, U>(...)
+        let mut type_params = Vec::new();
+        if matches!(self.peek(), Token::Lt) {
+            self.advance(); // skip <
+            loop {
+                let tp = match self.advance() {
+                    Token::Ident(s) => s,
+                    Token::Keyword(s) => s,
+                    t => return Err(LocError::Internal(format!("expected type param, got {:?}", t))),
+                };
+                type_params.push(tp);
+                if matches!(self.peek(), Token::Comma) {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+            self.expect(&Token::Gt)?;
+        }
         self.expect(&Token::LParen)?;
         let params = self.parse_param_list()?;
         self.expect(&Token::RParen)?;
@@ -424,6 +443,7 @@ impl Parser {
 
         Ok(FunctionDecl {
             name,
+            type_params,
             params,
             return_type,
             effects,
@@ -507,6 +527,24 @@ impl Parser {
             Token::Ident(s) => s,
             t => return Err(LocError::Internal(format!("expected struct name, got {:?}", t))),
         };
+        let mut type_params = Vec::new();
+        if matches!(self.peek(), Token::Lt) {
+            self.advance(); // skip <
+            loop {
+                let tp = match self.advance() {
+                    Token::Ident(s) => s,
+                    Token::Keyword(s) => s,
+                    t => return Err(LocError::Internal(format!("expected type param, got {:?}", t))),
+                };
+                type_params.push(tp);
+                if matches!(self.peek(), Token::Comma) {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+            self.expect(&Token::Gt)?;
+        }
         let mut fields = Vec::new();
         if matches!(self.peek(), Token::LBrace) {
             self.advance(); // skip {
@@ -566,7 +604,7 @@ impl Parser {
             }
         }
         self.eat_newlines();
-        Ok(StructDecl { name, fields, span: Span::default() })
+        Ok(StructDecl { name, type_params, fields, span: Span::default() })
     }
 
     // ---------- enum ----------
@@ -722,6 +760,8 @@ impl Parser {
                     "string" => Type::String,
                     "String" => Type::String,
                     "qubit" => Type::Qubit,
+                    // Generic type parameters: single uppercase letter
+                    s if s.len() == 1 && s.chars().next().unwrap().is_uppercase() => Type::Generic(s.to_string()),
                     "Result" => Type::Result(Box::new(Type::Int32), Box::new(Type::Int32)),
                     _ => {
                         // Check for generic type like QReg<5>, Option<Integer>
