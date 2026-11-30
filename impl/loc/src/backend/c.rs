@@ -262,6 +262,16 @@ impl CBackend {
         // Include real file I/O helpers
         result.push_str(include_str!("../../../../stdlib/io/io_kernels.c"));
         result.push('\n');
+        // Include LLM engine (engine.c + engine_wrapper.c)
+        result.push_str(include_str!("../../../../packages/llm/src/engine.c"));
+        result.push('\n');
+        result.push_str(include_str!("../../../../packages/llm/src/engine_wrapper.c"));
+        // Remove the #include "engine.c" line from engine_wrapper since we already included it
+        result = result.replace("#include \"engine.c\"  /* include engine implementation */\n", "");
+        result.push('\n');
+        // Include LLM engine helpers (if available)
+        // result.push_str(include_str!("../../../../packages/llm/src/engine_wrapper.c"));
+        // result.push('\n');
         for decl in &extern_decls {
             result.push_str(decl);
             result.push('\n');
@@ -438,6 +448,7 @@ impl CBackend {
         if parts[0] == "call" {
             // call %func(%arg1, ...)
             let call_str = instr.trim_start_matches("call ").trim();
+
             if let Some(paren_start) = call_str.find('(') {
                 let func_name = &call_str[..paren_start];
                 let args_str = &call_str[paren_start..];
@@ -446,6 +457,8 @@ impl CBackend {
                     "printf".to_string()
                 } else if func_sanitized == "fib" {
                     "lo_fib".to_string()
+                } else if externs.contains(func_sanitized.as_str()) || func_sanitized == "train_model" || func_sanitized == "generate_text" || func_sanitized == "get_vocab_size" || func_sanitized == "reset_model" || func_sanitized == "train_from_file" {
+                    func_sanitized.clone()
                 } else {
                     format!("lo_{}", func_sanitized)
                 };
@@ -604,11 +617,14 @@ impl CBackend {
                             let sanitized_args = args_str.replace('%', "");
                             // Map print to printf for C, add newline format
                             let raw_name = func_name.trim_start_matches('%');
+
                             let c_func = if func_sanitized == "print" {
                                 "printf".to_string()
                             } else if func_sanitized == "fib" {
                                 "lo_fib".to_string()
-                            } else if externs.contains(raw_name) || externs.contains(func_sanitized.as_str()) {
+                            } else if externs.contains(raw_name) || externs.contains(func_sanitized.as_str())
+                                || raw_name == "train_model" || raw_name == "generate_text" || raw_name == "get_vocab_size"
+                                || raw_name == "reset_model" || raw_name == "train_from_file" {
                                 func_sanitized.clone()
                             } else if defined_fns.contains(raw_name) {
                                 format!("lo_{}", func_sanitized)
@@ -626,9 +642,8 @@ impl CBackend {
                                 return Ok(format!("    int64_t {} = {}(\"{}\", {});", lhs, c_func, fmt, arg_trimmed));
                             }
                             // Determine result type for known string-returning functions
-                            let is_str_result = func_sanitized == "read_file" || func_sanitized == "c_read_file";
-
-                            let is_void = func_sanitized == "write_file" || func_sanitized == "c_write_file" || func_sanitized == "stdout" || func_sanitized == "c_puts";
+                            let is_str_result = func_sanitized == "read_file" || func_sanitized == "c_read_file" || func_sanitized == "generate_text" || func_sanitized == "generate";
+                            let is_void = func_sanitized == "write_file" || func_sanitized == "c_write_file" || func_sanitized == "stdout" || func_sanitized == "c_puts" || func_sanitized == "train_model" || func_sanitized == "train_from_file" || func_sanitized == "reset_model";
                             let res_ty = if is_str_result {
                                 "const char*"
                             } else if is_void {

@@ -104,7 +104,8 @@ Last updated: 2026-11-23
 | threading | Partial (FFI to pthreads/Windows threads) |
 | backends (OpenQASM 3.0) | ✅ Functional (quantum codegen) |
 | AI Engine | 🔄 Planned |
-| Cloud Runtime | 📋 Designed (RFC-0004) |
+| Cloud Runtime | Designed (RFC-0004) |
+| LLM Engine | Functional (char-level bigram, file I/O, generation) |
 | Hybrid Quantum Runtime | ✅ Functional (state vector simulator, H/X/Y/Z/CNOT gates, measurement) |
 
 ## Known Issues
