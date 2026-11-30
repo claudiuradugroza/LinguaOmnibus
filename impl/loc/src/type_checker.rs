@@ -277,7 +277,7 @@ impl TypeChecker {
                     if let Some((ty, ownership)) = scope.get(name) {
                         // Ownership: report use of moved variables
                         if *ownership == Ownership::Moved {
-                            self.errors.push(LocError::ReturnTypeMismatch);
+                            self.errors.push(LocError::UseAfterMove { binding: name.clone() });
                         }
                         return ty.clone();
                     }
@@ -287,7 +287,7 @@ impl TypeChecker {
                     return Type::Path(name.clone());
                 }
                 // Unknown identifier - report error
-                self.errors.push(LocError::ReturnTypeMismatch);
+                self.errors.push(LocError::InferenceFailed);
                 Type::Int32
             }
             Expr::BinaryOp { op, left, right, .. } => {
@@ -366,7 +366,7 @@ impl TypeChecker {
                     // Effect checking: verify caller declares required effects
                     for eff in &effects {
                         if !self.current_effects.contains(eff) {
-                            self.errors.push(LocError::ReturnTypeMismatch);
+                            self.errors.push(LocError::UnhandledEffect);
                         }
                     }
                     // Check args and ownership
@@ -500,7 +500,7 @@ fn is_copy_type(ty: &Type) -> bool {
         | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128
         | Type::F32 | Type::F64
         | Type::Bool | Type::Char | Type::Byte | Type::Unit
-        | Type::String => true,
+        | Type::String => false, // String is non-Copy (move-only) per spec
         Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2 => true,
         _ => false,
     }
