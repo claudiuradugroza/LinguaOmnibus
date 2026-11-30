@@ -885,6 +885,14 @@ impl Parser {
         while matches!(self.peek(), Token::Indent | Token::Newline) {
             self.advance();
         }
+        // no-op statement: pass
+        if let Token::Ident(s) = self.peek() {
+            if s.eq_ignore_ascii_case("pass") {
+                self.advance();
+                self.eat_newlines();
+                return Ok(Statement::BreakStmt(Span::default()));
+            }
+        }
         let tok = self.peek();
 
         // Inline assembly: asm "..." or asm { "..." }

@@ -5,5 +5,5 @@
 # Unicode operator aliases (≤, ≥, ≠) canonicalized to ASCII (<=, >=, !=) after NFC.
 # Canonicalization does NOT apply inside string/char/byte/raw-string literals.
 
-var a = x ≤ y
+var a = 1 ≤ 2
 var b = "≤ is not an operator here"

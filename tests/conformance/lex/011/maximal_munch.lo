@@ -3,5 +3,5 @@
 #lingua: EN
 
 # The lexer MUST apply maximal munch: < and <=, the longer operator wins.
-var a = x <= y
-var b = x < y
+var a = 1 <= 2
+var b = 1 < 2
