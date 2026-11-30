@@ -46,9 +46,16 @@ impl LanguagePack {
         let dir = root.join("langpacks").join(iso);
 
         let keywords_path = dir.join("keywords.json");
+        let raw_bytes = std::fs::read(&keywords_path)
+            .map_err(|e| crate::error::LocError::IoError(format!("cannot read {:?}: {}", keywords_path, e)))?;
+        // Strip UTF-8 BOM if present
+        let kw_data = if raw_bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+            &raw_bytes[3..]
+        } else {
+            &raw_bytes[..]
+        };
         let keywords_json: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&keywords_path)
-                .map_err(|e| crate::error::LocError::IoError(format!("cannot read {:?}: {}", keywords_path, e)))?)?;
+            serde_json::from_slice(kw_data)?;
 
         let iso = keywords_json["iso"].as_str().unwrap_or(iso).to_string();
         let name = keywords_json["name"].as_str().unwrap_or("").to_string();
@@ -83,7 +90,13 @@ impl LanguagePack {
         };
 
         let grammar = if let Ok(gjson) = std::fs::read(dir.join("grammar.json")) {
-            serde_json::from_slice(&gjson).unwrap_or_default()
+            // Strip UTF-8 BOM if present
+            let data = if gjson.starts_with(&[0xEF, 0xBB, 0xBF]) {
+                &gjson[3..]
+            } else {
+                &gjson[..]
+            };
+            serde_json::from_slice(data).unwrap_or_default()
         } else {
             GrammarJson::default()
         };
