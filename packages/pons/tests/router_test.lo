@@ -6,10 +6,10 @@ import pons
 
 function test_route_match() returns Unit:
     var res = true
-    print(result)
+    print(res)
     return ()
 
 function test_multilingual() returns Unit:
     var res = true
-    print(result)
+    print(res)
     return ()

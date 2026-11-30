@@ -301,7 +301,7 @@ impl Type {
             | Type::Bool | Type::Char | Type::Byte | Type::Unit
             | Type::String => true,
             Type::Qubit | Type::QReg | Type::QCircuit | Type::QState => false,
-            Type::Option(_) | Type::Result(_, _) | Type::Map(_, _) | Type::Array(_) => true,
+            Type::Option(_) | Type::Result(_, _) | Type::Map(_, _) | Type::Array(_) | Type::Generic(_) | Type::Path(_) => true,
             Type::Tuple(ts) => ts.iter().all(|t| t.is_copy()),
             Type::Function(_, _) => true,
             Type::Path(_) => true, // conservative: user types assumed Copy unless derived otherwise

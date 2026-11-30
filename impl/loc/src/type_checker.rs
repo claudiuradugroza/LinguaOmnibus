@@ -287,7 +287,8 @@ impl TypeChecker {
                 if self.functions.contains_key(name) {
                     return Type::Path(name.clone());
                 }
-                // Unknown identifier - default to Int32 (permissive)
+                // Unknown identifier - report error
+                self.errors.push(LocError::ReturnTypeMismatch);
                 Type::Int32
             }
             Expr::BinaryOp { op, left, right, .. } => {
