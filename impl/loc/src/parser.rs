@@ -926,7 +926,7 @@ impl Parser {
                 "KW_WHILE" => Ok(Statement::WhileStmt(self.parse_while_stmt()?)),
                 "KW_FOR" => Ok(Statement::ForStmt(self.parse_for_stmt()?)),
                 "KW_MATCH" => Ok(Statement::MatchStmt(self.parse_match_stmt()?)),
-                "KW_RETURN" => Ok(Statement::ReturnStmt(self.parse_return_stmt()?)),
+                "KW_RETURN" | "KW_RETURNS" => Ok(Statement::ReturnStmt(self.parse_return_stmt()?)),
                 "KW_BREAK" => {
                     self.advance();
                     self.eat_newlines();
@@ -1033,7 +1033,11 @@ impl Parser {
     }
 
     fn parse_return_stmt(&mut self) -> LocResult<ReturnStmt> {
-        self.expect_keyword("KW_RETURN")?;
+        if matches!(self.peek(), Token::Keyword(s) if s == "KW_RETURN" || s == "KW_RETURNS") {
+            self.advance();
+        } else {
+            return Err(LocError::Internal("expected return keyword".into()));
+        }
         let value = if self.is_expr_start() {
             Some(self.parse_expr()?)
         } else {
