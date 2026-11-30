@@ -77,6 +77,39 @@ fn run_tests(loc_bin: &Path, repo_root: &Path) {
         }
     }
 
+    // Negative tests: expect failure
+    let negative_dir = conformance_dir.parent().unwrap_or(&conformance_dir).join("negative");
+    if negative_dir.exists() {
+        let mut neg_files: Vec<PathBuf> = Vec::new();
+        collect_lo_files(&negative_dir, &mut neg_files);
+        neg_files.sort();
+        for tf in &neg_files {
+            total += 1;
+            let relative = tf.strip_prefix(repo_root).unwrap_or(tf).to_string_lossy().to_string();
+            let output = Command::new(loc_bin)
+                .arg("check")
+                .arg(tf)
+                .output();
+            match output {
+                Ok(out) => {
+                    if !out.status.success() {
+                        passed += 1;
+                        println!("PASS (negative): {}", relative);
+                    } else {
+                        failed += 1;
+                        failures.push(format!("UNEXPECTED PASS: {}", relative));
+                        println!("UNEXPECTED PASS: {}", relative);
+                    }
+                }
+                Err(e) => {
+                    failed += 1;
+                    failures.push(format!("ERROR: {} - {}", relative, e));
+                    println!("ERROR: {} - {}", relative, e);
+                }
+            }
+        }
+    }
+
     println!("\n==============================");
     println!("Total: {}, Passed: {}, Failed: {}", total, passed, failed);
     if failed > 0 {

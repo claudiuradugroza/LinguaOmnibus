@@ -262,16 +262,9 @@ impl CBackend {
         // Include real file I/O helpers
         result.push_str(include_str!("../../../../stdlib/io/io_kernels.c"));
         result.push('\n');
-        // Include LLM engine (engine.c + engine_wrapper.c)
-        result.push_str(include_str!("../../../../packages/llm/src/engine.c"));
+        // Include threading helpers
+        result.push_str(include_str!("../../../../stdlib/thread/thread_kernels.c"));
         result.push('\n');
-        result.push_str(include_str!("../../../../packages/llm/src/engine_wrapper.c"));
-        // Remove the #include "engine.c" line from engine_wrapper since we already included it
-        result = result.replace("#include \"engine.c\"  /* include engine implementation */\n", "");
-        result.push('\n');
-        // Include LLM engine helpers (if available)
-        // result.push_str(include_str!("../../../../packages/llm/src/engine_wrapper.c"));
-        // result.push('\n');
         for decl in &extern_decls {
             result.push_str(decl);
             result.push('\n');
