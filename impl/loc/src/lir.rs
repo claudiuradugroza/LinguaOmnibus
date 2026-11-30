@@ -202,7 +202,9 @@ impl LirEmitter {
                             Expr::Call { callee, .. } => {
                                 if let Expr::Ident(name, _) = callee.as_ref() {
                                     match name.as_str() {
-                                        "read_file" | "c_read_file" => "string".to_string(),
+                                        "read_file" | "c_read_file" | "generate" | "generate_text" => "string".to_string(),
+                                        "create_mutex" | "new_mutex" => "i64".to_string(),
+                                        "cpu_count" => "i32".to_string(),
                                         _ => "i32".to_string(),
                                     }
                                 } else {
@@ -250,6 +252,17 @@ impl LirEmitter {
                         }
                         Expr::Ident(name, _) => {
                             self.var_types.get(name).cloned().unwrap_or(Type::Int32)
+                        }
+                        Expr::Call { callee, .. } => {
+                            if let Expr::Ident(name, _) = callee.as_ref() {
+                                match name.as_str() {
+                                    "create_mutex" | "new_mutex" => Type::Int64,
+                                    "read_file" | "c_read_file" | "generate" | "generate_text" => Type::String,
+                                    _ => Type::Int32,
+                                }
+                            } else {
+                                Type::Int32
+                            }
                         }
                         _ => Type::Int32,
                     }
@@ -487,7 +500,8 @@ impl LirEmitter {
                 let callee_name = if let Expr::Ident(n, _) = callee.as_ref() { n.clone() } else { String::new() };
                 let callee_str = self.emit_expr(callee);
                 let arg_strs: Vec<String> = args.iter().map(|a| self.emit_expr(a)).collect();
-                let is_void = self.fn_returns.get(&callee_name).map(|r| r == "unit").unwrap_or(false);
+                let is_void = self.fn_returns.get(&callee_name).map(|r| r == "unit").unwrap_or(false)
+                    || matches!(callee_name.as_str(), "train_model" | "train_from_file" | "write_file" | "c_write_file" | "stdout" | "c_puts" | "reset_model");
                 if is_void {
                     self.output.push_str(&format!("    call {}({})\n", callee_str, arg_strs.join(", ")));
                     // Return a dummy register

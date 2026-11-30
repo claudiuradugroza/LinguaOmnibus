@@ -101,7 +101,7 @@ Last updated: 2026-11-23
 | backends (x86_64 native) | ✅ Functional (hello world + fibonacci run) |
 | backends (C) | Functional (x86_64 via clang) |
 | file I/O | Functional (read_file/write_file via FFI to C stdio, loc build works) |
-| threading | Partial (FFI to pthreads/Windows threads) |
+| threading | Functional (FFI to pthreads/Windows threads, tested) |
 | backends (OpenQASM 3.0) | ✅ Functional (quantum codegen) |
 | AI Engine | 🔄 Planned |
 | Cloud Runtime | Designed (RFC-0004) |

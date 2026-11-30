@@ -6,17 +6,15 @@
 
 import std.core
 
-// Extern declarations for thread kernels
-extern function spawn_thread(func: int32, arg: int32) returns int64
-extern function join_thread(handle: int64) returns int32
+// Direct extern declarations (C function names from thread_kernels.c)
+extern function cpu_count() returns int32
+extern function sleep_ms(ms: int32) returns Unit
 extern function create_mutex() returns int64
 extern function lock_mutex(handle: int64) returns Unit
 extern function unlock_mutex(handle: int64) returns Unit
 extern function destroy_mutex(handle: int64) returns Unit
-extern function cpu_count() returns int32
-extern function sleep_ms(ms: int32) returns Unit
 
-// Public API
+// Public API aliases (same as extern — works because C backend treats unknown as extern)
 pub function get_cpu_count() returns int32:
     return cpu_count()
 
