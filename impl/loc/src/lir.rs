@@ -475,6 +475,14 @@ impl LirEmitter {
                 self.output.push_str(&format!("    {} = {} {}\n", reg, op_str, o));
                 reg
             }
+            Expr::MethodCall { object, method, args, .. } => {
+                // Resolve to function call: method(args...) or obj_method(obj, args...)
+                let _ = self.emit_expr(object);
+                let arg_strs: Vec<String> = args.iter().map(|a| self.emit_expr(a)).collect();
+                let reg = self.new_reg();
+                self.output.push_str(&format!("    {} = call %{}({})\n", reg, method, arg_strs.join(", ")));
+                reg
+            }
             Expr::Call { callee, args, .. } => {
                 let callee_name = if let Expr::Ident(n, _) = callee.as_ref() { n.clone() } else { String::new() };
                 let callee_str = self.emit_expr(callee);

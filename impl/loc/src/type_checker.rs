@@ -410,9 +410,20 @@ impl TypeChecker {
                 }
             },
             Expr::MethodCall { object, method, args, .. } => {
-                let _ = self.infer_expr(object);
+                let obj_ty = self.infer_expr(object);
                 for arg in args {
                     let _ = self.infer_expr(arg);
+                }
+                let type_name = match &obj_ty {
+                    Type::Path(n) => n.clone(),
+                    _ => String::new(),
+                };
+                let prefixed = format!("{}_{}", type_name, method);
+                if let Some((_, ret, _)) = self.functions.get(&prefixed) {
+                    return ret.clone();
+                }
+                if let Some((_, ret, _)) = self.functions.get(method) {
+                    return ret.clone();
                 }
                 Type::Int32
             }
