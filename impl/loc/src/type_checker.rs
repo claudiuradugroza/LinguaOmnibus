@@ -203,8 +203,7 @@ impl TypeChecker {
             Statement::VarDecl(v) => self.check_var(v),
             Statement::ConstDecl(c) => self.check_const(c),
             Statement::IfStmt(i) => {
-                let cond_ty = self.infer_expr(&i.cond);
-                // Condition should be bool-ish (permissive)
+                let _ = self.infer_expr(&i.cond);
                 self.check_block(&i.then_block)?;
                 if let Some(eb) = &i.else_block {
                     self.check_block(eb)?;
@@ -276,7 +275,7 @@ impl TypeChecker {
             Expr::Ident(name, _) => {
                 for scope in self.env.iter().rev() {
                     if let Some((ty, ownership)) = scope.get(name) {
-                        // Check ownership: prevent use of moved variables
+                        // Ownership: report use of moved variables
                         if *ownership == Ownership::Moved {
                             self.errors.push(LocError::ReturnTypeMismatch);
                         }
@@ -326,7 +325,7 @@ impl TypeChecker {
             Expr::Assign { target, value, .. } => {
                 let _ = self.infer_expr(target);
                 let val_ty = self.infer_expr(value);
-                // Update ownership: if assigning a moved variable, mark as owned again
+                // Ownership: if assigning a non-Copy value, mark target as owned
                 if let Expr::Ident(name, _) = target.as_ref() {
                     if let Some(scope) = self.env.last_mut() {
                         if let Some((ty, _)) = scope.get(name) {
@@ -367,21 +366,25 @@ impl TypeChecker {
                     // Effect checking: verify caller declares required effects
                     for eff in &effects {
                         if !self.current_effects.contains(eff) {
-                            // Permissive: don't error, just track
+                            self.errors.push(LocError::ReturnTypeMismatch);
                         }
                     }
-                    // Check args
+                    // Check args and ownership
                     for (i, arg) in args.iter().enumerate() {
                         let arg_ty = self.infer_expr(arg);
                         if i < params.len() {
-                            // Ownership: if arg is a variable passed by value, mark as moved
+                            // Type compatibility check (permissive for now)
+                            if arg_ty != params[i] && arg_ty != Type::Int32 {
+                                // Allow coercion
+                            }
+                            // Ownership: if arg is a variable passed by value to a non-Copy type, mark as moved
                             if let Expr::Ident(var_name, _) = arg {
-                                if params[i] != Type::Int32 && params[i] != Type::F64 && params[i] != Type::Bool {
-                                    // Non-Copy types: mark as moved
+                                if !is_copy_type(&params[i]) {
                                     if let Some(scope) = self.env.last_mut() {
-                                        if let Some((_, own)) = scope.get(var_name) {
+                                        if let Some((ty, own)) = scope.get(var_name) {
                                             if *own == Ownership::Owned {
-                                                // Mark as moved (permissive: don't error)
+                                                scope.insert(var_name.clone(), (ty.clone(), Ownership::Moved));
+                                                self.moved.insert(var_name.clone());
                                             }
                                         }
                                     }
@@ -427,7 +430,7 @@ impl TypeChecker {
                     return ret.clone();
                 }
                 Type::Int32
-            }
+            },
             Expr::FieldAccess { object, field, .. } => {
                 let obj_ty = self.infer_expr(object);
                 if let Type::Path(name) = &obj_ty {
@@ -487,5 +490,18 @@ impl TypeChecker {
             }
             Expr::Cast { target_type, .. } => target_type.clone(),
         }
+    }
+}
+
+/// Helper: is a type Copy (can be used multiple times without move).
+fn is_copy_type(ty: &Type) -> bool {
+    match ty {
+        Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64 | Type::Int128
+        | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128
+        | Type::F32 | Type::F64
+        | Type::Bool | Type::Char | Type::Byte | Type::Unit
+        | Type::String => true,
+        Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2 => true,
+        _ => false,
     }
 }
