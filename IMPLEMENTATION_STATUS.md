@@ -105,7 +105,7 @@ Last updated: 2026-11-23
 | backends (OpenQASM 3.0) | ✅ Functional (quantum codegen) |
 | AI Engine | 🔄 Planned |
 | Cloud Runtime | Designed (RFC-0004) |
-| LLM Engine | Functional (char-level bigram, file I/O, generation) |
+| LLM Engine | Prototype (char-level bigram, file I/O, generation) - NOT a real transformer LLM |
 | Hybrid Quantum Runtime | ✅ Functional (state vector simulator, H/X/Y/Z/CNOT gates, measurement) |
 
 ## Known Issues

@@ -35,7 +35,7 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 - **Interfaces/traits** — parsed, type-checked, and compiled (methods run correctly)
 - **Generics** — basic type params on functions and structs
 - **Assignment & loops** — memory slots (alloca/load/store) work in C and LLVM backends
-- **LLM demo** — char-level bigram model: train on file, generate text (end-to-end tested)
+- **LLM demo** - char-level bigram model: train on file, generate text (end-to-end tested). NOT a real transformer LLM.
 - **Web framework** — pons (RFC-0002) package with 12 modules, 4 tests, 6 locales
 
 ### Quick demo
@@ -251,7 +251,9 @@ All examples pass `loc check`.
 
 ### llm (LLM demo)
 
-`packages/llm/` — char-level language model package. Includes:
+`packages/llm/` - char-level language model package. **Not a real transformer LLM.**
+
+Includes:
 - Tensor helpers with native SIMD vector types
 - Model config and param counting
 - Character-level tokenizer + argmax
@@ -260,6 +262,8 @@ All examples pass `loc check`.
 - Real SIMD kernels in C (simd_kernels.c)
 - LLM engine (engine.c): char-level bigram model, train on file, generate text
 - End-to-end demo: `generate_text.lo` trains on Shakespeare and generates text
+
+Honest assessment: this is an educational prototype. It demonstrates FFI, file I/O, and text generation, but cannot run modern models (Qwen, Llama, etc.). A real LLM runtime requires: BPE tokenizer, transformer architecture, weight loading, and threading.
 
 ---
 
