@@ -1,0 +1,10 @@
+#lingua: EN
+// Closure example: capture by move
+// Demonstrates: move capture, closure invocation, NLL
+
+function main() returns Unit:
+    var base = 10
+    var add_base = move |n| { base + n }
+    var out_val = add_base(5)
+    print(out_val)
+    return ()

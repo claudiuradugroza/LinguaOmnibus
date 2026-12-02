@@ -1,0 +1,10 @@
+#lingua: RO
+// Exemplu closure: captură prin mutare
+// Demonstrează: captură prin mutare, invocare closură, NLL
+
+funcție main() returnează Unit:
+    variabilă baza = 10
+    variabilă adauga_baza = move |n| { baza + n }
+    variabilă val_rez = adauga_baza(5)
+    print(val_rez)
+    returnează ()

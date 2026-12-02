@@ -343,6 +343,25 @@ impl TypeChecker {
                             }
                         }
                     }
+                    // Case 3: return closure that captures local borrows
+                    if let Expr::Closure { captured_vars, .. } = v {
+                        for var_name in captured_vars {
+                            if !self.current_params.iter().any(|p| p == var_name) {
+                                // Check if var_name is borrowed (has Ref/MutRef type)
+                                for scope in self.env.iter().rev() {
+                                    if let Some((ty, _)) = scope.get(var_name.as_str()) {
+                                        match ty {
+                                            Type::Ref(_) | Type::MutRef(_) => {
+                                                self.errors.push(LocError::ReturnLocalRef);
+                                            }
+                                            _ => {}
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
                     let vt = self.infer_expr(v);
                     let expected = self.current_return_type.clone().unwrap_or(Type::Unit);
                     let ok = vt == expected || expected == Type::Unit;
@@ -815,6 +834,28 @@ impl TypeChecker {
                 }
             }
             Expr::Cast { target_type, .. } => target_type.clone(),
+            Expr::Closure { params: _, captured_vars, .. } => {
+                // Closure type inference:
+                // - Check that captured variables exist and are not moved
+                for var_name in captured_vars {
+                    let mut found = false;
+                    for scope in self.env.iter().rev() {
+                        if let Some((_, own)) = scope.get(var_name) {
+                            found = true;
+                            if *own == Ownership::Moved {
+                                self.errors.push(LocError::UseAfterMove { binding: var_name.clone() });
+                            }
+                            break;
+                        }
+                    }
+                    if !found {
+                        self.errors.push(LocError::InferenceFailed);
+                    }
+                }
+                // Closure type: for now, return Path("closure"). 
+                // Full function type inference (Fn/FnMut/FnOnce) is Faza 2+.
+                Type::Path("closure".into())
+            }
         }
     }
 }

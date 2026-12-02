@@ -1293,8 +1293,101 @@ impl Parser {
                 let operand = self.parse_unary()?;
                 Ok(Expr::Borrow { mutable, operand: Box::new(operand), span: Span::default() })
             }
+            // Closure: move |params| { body }  or  |params| { body }
+            Token::Ident(s) if s.eq_ignore_ascii_case("move") => {
+                let saved = self.pos;
+                self.advance(); // consume 'move'
+                if matches!(self.peek(), Token::BitOr) {
+                    self.advance(); // consume '|'
+                    return self.parse_closure(CaptureMode::Move);
+                }
+                // Not a closure: restore and let 'move' be parsed as identifier
+                self.pos = saved;
+                self.parse_postfix()
+            }
+            Token::BitOr => {
+                self.advance(); // consume '|'
+                self.parse_closure(CaptureMode::Shared)
+            }
             _ => self.parse_postfix(),
         }
+    }
+
+    /// Parse a closure expression: |params| { body } with optional capture spec.
+    /// Caller has already consumed the leading '|' (and optionally 'move').
+    fn parse_closure(&mut self, capture_mode: CaptureMode) -> LocResult<Expr> {
+        // Parse parameters: x, y, z
+        let mut params: Vec<Param> = Vec::new();
+        loop {
+            if matches!(self.peek(), Token::BitOr) {
+                self.advance(); // consume closing '|'
+                break;
+            }
+            let name = match self.advance() {
+                Token::Ident(s) => s,
+                Token::Keyword(s) => s,
+                t => return Err(LocError::Internal(format!("expected closure parameter name, got {:?}", t))),
+            };
+            let ty = if matches!(self.peek(), Token::Colon) {
+                self.advance(); // consume ':'
+                self.parse_type()?
+            } else {
+                Type::Int32 // default type for closure params
+            };
+            params.push(Param { name: name.clone(), ty, span: Span::default() });
+            if matches!(self.peek(), Token::Comma) {
+                self.advance(); // consume ','
+            }
+        }
+
+        // Parse optional capture spec: capture(s by ref) or capture(s by mut)
+        let mut captured_vars: Vec<String> = Vec::new();
+        if matches!(self.peek(), Token::Ident(s) if s == "capture") {
+            self.advance(); // consume 'capture'
+            self.expect(&Token::LParen)?; // consume '('
+            loop {
+                let var_name = match self.advance() {
+                    Token::Ident(s) => s,
+                    t => return Err(LocError::Internal(format!("expected capture variable name, got {:?}", t))),
+                };
+                // consume 'by'
+                if let Token::Ident(s) = self.peek() {
+                    if s.eq_ignore_ascii_case("by") {
+                        self.advance();
+                    } else {
+                        return Err(LocError::Internal(format!("expected 'by', got {:?}", self.peek())));
+                    }
+                } else {
+                    return Err(LocError::Internal("expected 'by'".into()));
+                }
+                let cap_mode = match self.advance() {
+                    Token::Ident(s) if s == "ref" => CaptureMode::Shared,
+                    Token::Ident(s) if s == "mut" => CaptureMode::Mutable,
+                    t => return Err(LocError::Internal(format!("expected 'ref' or 'mut' after 'by', got {:?}", t))),
+                };
+                captured_vars.push(var_name.clone());
+                // Store per-variable capture mode — for now we use the closure-level mode
+                // but track which vars are captured
+                let _ = cap_mode;
+                if matches!(self.peek(), Token::Comma) {
+                    self.advance(); // consume ','
+                } else {
+                    break;
+                }
+            }
+            self.expect(&Token::RParen)?; // consume ')'
+        }
+
+        // Parse body: block
+        let body = self.parse_block()?;
+
+        Ok(Expr::Closure {
+            capture_mode,
+            params,
+            captured_vars,
+            body,
+            span: Span::default(),
+        })
     }
 
     fn parse_postfix(&mut self) -> LocResult<Expr> {

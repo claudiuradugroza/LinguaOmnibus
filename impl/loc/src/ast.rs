@@ -240,6 +240,26 @@ pub enum Expr {
     IfExpr { cond: Box<Expr>, then: Box<Expr>, else_: Box<Expr>, span: Span },
     Block(Block),
     Cast { expr: Box<Expr>, target_type: Type, span: Span },
+    /// Closure expression: capture mode + params + body + captured variables
+    /// SPEC-04: Closure capture modes — by move (default non-Copy), by shared ref, by mut ref
+    Closure {
+        capture_mode: CaptureMode,
+        params: Vec<Param>,
+        captured_vars: Vec<String>,
+        body: Block,
+        span: Span,
+    },
+}
+
+/// Capture mode for closures (SPEC-04).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CaptureMode {
+    /// Capture by move — takes ownership (default for non-Copy types).
+    Move,
+    /// Capture by shared reference — &T.
+    Shared,
+    /// Capture by mutable reference — &mut T.
+    Mutable,
 }
 
 /// A literal value.

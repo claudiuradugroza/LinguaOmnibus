@@ -531,6 +531,38 @@ impl LirEmitter {
                 self.output.push_str(&format!("    {} = cast {} as {}\n", reg, e, target_type.lir_name()));
                 reg
             }
+            Expr::Closure { capture_mode, params, captured_vars, body, .. } => {
+                // Emit closure as an anonymous function with captured environment
+                let closure_reg = self.new_reg();
+                let cap_str = match capture_mode {
+                    CaptureMode::Move => "move",
+                    CaptureMode::Shared => "ref",
+                    CaptureMode::Mutable => "mut",
+                };
+                self.output.push_str(&format!(
+                    "    {} = closure {} ({}) {{\n",
+                    closure_reg, cap_str, params.len()
+                ));
+                // Emit captured variables
+                for var in captured_vars {
+                    let e = if let Some(slot) = self.var_map.get(var) {
+                        format!("load {}", slot)
+                    } else {
+                        format!("%{}", var)
+                    };
+                    self.output.push_str(&format!("      capture {} as {}\n", var, e));
+                }
+                // Emit body (save current output, emit body, restore)
+                let saved_output = self.output.clone();
+                self.output = String::new();
+                self.output.push_str("      body:\n");
+                self.emit_block(&body);
+                let body_lir = self.output.clone();
+                self.output = saved_output;
+                self.output.push_str(&body_lir);
+                self.output.push_str("    }\n");
+                closure_reg
+            }
             _ => {
                 let reg = self.new_reg();
                 self.output.push_str(&format!("    {} = const.unit\n", reg));
