@@ -1,14 +1,19 @@
 use crate::ast::*;
 use crate::error::{LocError, LocResult};
 
-/// Type checker implementing SPEC-03 / SPEC-04 rules.
+/// Type checker implementing SPEC-03 / SPEC-04 rules with NLL (Non-Lexical Lifetimes).
 pub struct TypeChecker {
     errors: Vec<LocError>,
     /// Scoped variable environments: name -> (type, ownership state)
     env: Vec<std::collections::HashMap<String, (Type, Ownership)>>,
-    /// Active borrows per scope: name -> BorrowKind.
-    /// Borrows are released automatically when their scope is popped.
-    borrow_stack: Vec<std::collections::HashMap<String, BorrowKind>>,
+    /// Active borrows per scope: borrow_var_name -> BorrowEntry.
+    /// Borrow entries are keyed by the borrow variable (e.g. r1 in `var r1 = &x`).
+    /// Borrows are released at their last use (NLL) or at scope end (safety net).
+    borrow_stack: Vec<std::collections::HashMap<String, BorrowEntry>>,
+    /// Last-use statement index per variable, per scope level.
+    last_use_stack: Vec<std::collections::HashMap<String, usize>>,
+    /// Current statement index within the innermost block.
+    stmt_idx: usize,
     /// Function name -> (param types, return type, effects)
     functions: std::collections::HashMap<String, (Vec<Type>, Type, Vec<Effect>)>,
     /// Struct name -> field (name, type) list
@@ -32,6 +37,14 @@ enum BorrowKind {
     Mutable,
 }
 
+/// An active borrow with NLL tracking information.
+/// Keyed by borrow variable name; tracks which variable is borrowed.
+#[derive(Debug, Clone, PartialEq)]
+struct BorrowEntry {
+    borrowed_var: String,
+    kind: BorrowKind,
+}
+
 /// Ownership state of a variable.
 #[derive(Debug, Clone, PartialEq)]
 enum Ownership {
@@ -50,6 +63,8 @@ impl TypeChecker {
             errors: Vec::new(),
             env: vec![std::collections::HashMap::new()],
             borrow_stack: vec![std::collections::HashMap::new()],
+            last_use_stack: vec![std::collections::HashMap::new()],
+            stmt_idx: 0,
             functions: std::collections::HashMap::new(),
             structs: std::collections::HashMap::new(),
             enums: std::collections::HashMap::new(),
@@ -149,8 +164,18 @@ impl TypeChecker {
         let prev_effects = self.current_effects.clone();
         self.current_effects = f.effects.clone();
 
+        // Pre-compute last-use indices for NLL across the whole function body.
+        let mut last_use: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        let mut idx = 0usize;
+        for stmt in &f.body.statements {
+            self.collect_stmt_uses(stmt, &mut last_use, idx);
+            idx += 1;
+        }
+
         self.env.push(std::collections::HashMap::new());
         self.borrow_stack.push(std::collections::HashMap::new());
+        self.last_use_stack.push(last_use);
+        self.stmt_idx = 0;
         let prev_params = std::mem::take(&mut self.current_params);
         for p in &f.params {
             self.env.last_mut().unwrap().insert(p.name.clone(), (p.ty.clone(), Ownership::Owned));
@@ -161,6 +186,7 @@ impl TypeChecker {
 
         self.env.pop();
         self.borrow_stack.pop();
+        self.last_use_stack.pop();
         self.current_return_type = prev_return;
         self.current_effects = prev_effects;
         self.current_params = prev_params;
@@ -197,6 +223,25 @@ impl TypeChecker {
                 if let Some(scope) = self.env.last_mut() {
                     scope.insert(v.name.clone(), (declared, Ownership::Owned));
                 }
+                // NLL: Register this borrow in borrow_stack keyed by borrow variable name.
+                // This allows tracking the borrow variable's lifetime for early release.
+                if let Expr::Borrow { mutable, operand, .. } = val {
+                    if let Expr::Ident(borrowed_var, _) = &**operand {
+                        if let Some(current) = self.borrow_stack.last_mut() {
+                            current.insert(
+                                v.name.clone(),
+                                BorrowEntry {
+                                    borrowed_var: borrowed_var.clone(),
+                                    kind: if *mutable {
+                                        BorrowKind::Mutable
+                                    } else {
+                                        BorrowKind::Shared
+                                    },
+                                },
+                            );
+                        }
+                    }
+                }
             }
         } else if let Some(ref ty) = v.ty {
             if let Some(scope) = self.env.last_mut() {
@@ -209,11 +254,26 @@ impl TypeChecker {
     fn check_block(&mut self, block: &Block) -> LocResult<()> {
         self.env.push(std::collections::HashMap::new());
         self.borrow_stack.push(std::collections::HashMap::new());
+
+        // Pre-compute last-use indices for NLL within this block.
+        let mut last_use: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        let mut idx = 0usize;
+        for stmt in &block.statements {
+            self.collect_stmt_uses(stmt, &mut last_use, idx);
+            idx += 1;
+        }
+        self.last_use_stack.push(last_use);
+        self.stmt_idx = 0;
+
         for stmt in &block.statements {
             self.check_statement(stmt)?;
+            self.release_expired_borrows();
+            self.stmt_idx += 1;
         }
+
         self.env.pop();
         self.borrow_stack.pop();
+        self.last_use_stack.pop();
         Ok(())
     }
 
@@ -237,12 +297,15 @@ impl TypeChecker {
                 let _ = self.infer_expr(&f.iterable);
                 self.env.push(std::collections::HashMap::new());
                 self.borrow_stack.push(std::collections::HashMap::new());
+                self.last_use_stack.push(std::collections::HashMap::new());
+                self.stmt_idx = 0;
                 if let Some(scope) = self.env.last_mut() {
                     scope.insert(f.pattern.clone(), (Type::Int32, Ownership::Owned));
                 }
                 self.check_block(&f.body)?;
                 self.env.pop();
                 self.borrow_stack.pop();
+                self.last_use_stack.pop();
                 Ok(())
             }
             Statement::MatchStmt(m) => {
@@ -278,6 +341,163 @@ impl TypeChecker {
                 let _ = self.check_expr(e);
                 Ok(())
             }
+        }
+    }
+
+    /// Release borrows in the current scope whose variable's last use has passed.
+    /// This is the core NLL rule: a borrow dies at its last use, not at scope end.
+    fn release_expired_borrows(&mut self) {
+        let current_idx = self.stmt_idx;
+        let last_use = match self.last_use_stack.last() {
+            Some(l) => l,
+            None => return,
+        };
+        if let Some(current) = self.borrow_stack.last_mut() {
+            let to_release: Vec<String> = current
+                .iter()
+                .filter(|(name, _)| {
+                    last_use.get(name.as_str()).map_or(false, |&lu| current_idx >= lu)
+                })
+                .map(|(name, _)| name.clone())
+                .collect();
+            for name in to_release {
+                current.remove(&name);
+            }
+        }
+    }
+
+    /// Walk a statement and record the statement index of every variable use.
+    fn collect_stmt_uses(
+        &self,
+        stmt: &Statement,
+        uses: &mut std::collections::HashMap<String, usize>,
+        idx: usize,
+    ) {
+        match stmt {
+            Statement::VarDecl(v) => {
+                if let Some(val) = &v.value {
+                    self.collect_var_uses(val, uses, idx);
+                }
+            }
+            Statement::ConstDecl(c) => {
+                self.collect_var_uses(&c.value, uses, idx);
+            }
+            Statement::IfStmt(i) => {
+                self.collect_var_uses(&i.cond, uses, idx);
+                for s in &i.then_block.statements {
+                    self.collect_stmt_uses(s, uses, idx);
+                }
+                if let Some(eb) = &i.else_block {
+                    for s in &eb.statements {
+                        self.collect_stmt_uses(s, uses, idx);
+                    }
+                }
+            }
+            Statement::WhileStmt(w) => {
+                self.collect_var_uses(&w.cond, uses, idx);
+                for s in &w.body.statements {
+                    self.collect_stmt_uses(s, uses, idx);
+                }
+            }
+            Statement::ForStmt(f) => {
+                self.collect_var_uses(&f.iterable, uses, idx);
+                for s in &f.body.statements {
+                    self.collect_stmt_uses(s, uses, idx);
+                }
+            }
+            Statement::MatchStmt(m) => {
+                self.collect_var_uses(&m.expr, uses, idx);
+                for arm in &m.arms {
+                    for s in &arm.body.statements {
+                        self.collect_stmt_uses(s, uses, idx);
+                    }
+                }
+            }
+            Statement::ReturnStmt(r) => {
+                if let Some(v) = &r.value {
+                    self.collect_var_uses(v, uses, idx);
+                }
+            }
+            Statement::ExprStmt(e, _) => {
+                self.collect_var_uses(e, uses, idx);
+            }
+            _ => {}
+        }
+    }
+
+    /// Walk an expression and record the statement index of every variable use.
+    fn collect_var_uses(
+        &self,
+        e: &Expr,
+        uses: &mut std::collections::HashMap<String, usize>,
+        idx: usize,
+    ) {
+        match e {
+            Expr::Ident(name, _) => {
+                let entry = uses.entry(name.clone()).or_insert(idx);
+                *entry = (*entry).max(idx);
+            }
+            Expr::BinaryOp { left, right, .. } => {
+                self.collect_var_uses(left, uses, idx);
+                self.collect_var_uses(right, uses, idx);
+            }
+            Expr::UnaryOp { operand, .. } => {
+                self.collect_var_uses(operand, uses, idx);
+            }
+            Expr::Borrow { operand, .. } => {
+                self.collect_var_uses(operand, uses, idx);
+            }
+            Expr::Assign { target, value, .. } => {
+                self.collect_var_uses(target, uses, idx);
+                self.collect_var_uses(value, uses, idx);
+            }
+            Expr::Call { callee, args, .. } => {
+                self.collect_var_uses(callee, uses, idx);
+                for arg in args {
+                    self.collect_var_uses(arg, uses, idx);
+                }
+            }
+            Expr::MethodCall { object, args, .. } => {
+                self.collect_var_uses(object, uses, idx);
+                for arg in args {
+                    self.collect_var_uses(arg, uses, idx);
+                }
+            }
+            Expr::FieldAccess { object, .. } => {
+                self.collect_var_uses(object, uses, idx);
+            }
+            Expr::Index { object, index, .. } => {
+                self.collect_var_uses(object, uses, idx);
+                self.collect_var_uses(index, uses, idx);
+            }
+            Expr::ArrayLit { elements, .. } => {
+                for elem in elements {
+                    self.collect_var_uses(elem, uses, idx);
+                }
+            }
+            Expr::VecLit { elements, .. } => {
+                for elem in elements {
+                    self.collect_var_uses(elem, uses, idx);
+                }
+            }
+            Expr::StructLit { fields, .. } => {
+                for (_, val) in fields {
+                    self.collect_var_uses(val, uses, idx);
+                }
+            }
+            Expr::IfExpr { then, else_, .. } => {
+                self.collect_var_uses(then, uses, idx);
+                self.collect_var_uses(else_, uses, idx);
+            }
+            Expr::Block(b) => {
+                for s in &b.statements {
+                    self.collect_stmt_uses(s, uses, idx);
+                }
+            }
+            Expr::Cast { expr, .. } => {
+                self.collect_var_uses(expr, uses, idx);
+            }
+            _ => {}
         }
     }
 
@@ -349,54 +569,32 @@ impl TypeChecker {
             Expr::Borrow { mutable, operand, .. } => {
                 let ot = self.infer_expr(operand);
                 // Determine borrowed variable name
-                let var_name = if let Expr::Ident(n, _) = operand.as_ref() { Some(n.clone()) } else { None };
-
-                if let Some(name) = var_name {
-                    // 1. Check if the variable itself has been moved (use-after-move)
-                    let mut moved_found = false;
+                if let Expr::Ident(name, _) = &**operand {
+                    // 1. Check if the borrowed variable itself has been moved (use-after-move)
                     for scope in self.env.iter().rev() {
-                        if let Some((_, own)) = scope.get(&name) {
+                        if let Some((_, own)) = scope.get(name) {
                             if *own == Ownership::Moved {
                                 self.errors.push(LocError::UseAfterMove { binding: name.clone() });
-                                moved_found = true;
                             }
                             break;
                         }
                     }
-                    if moved_found {
-                        // Still return a type so compilation can continue, but error is reported
-                        if *mutable {
-                            return Type::MutRef(Box::new(ot));
-                        } else {
-                            return Type::Ref(Box::new(ot));
-                        }
-                    }
-
-                    // 2. Check aliasing rules against ALL active borrows (scope-based)
-                    // Walk borrow scopes from innermost to outermost
-                    for borrow_scope in self.borrow_stack.iter().rev() {
-                        if let Some(kind) = borrow_scope.get(&name) {
-                            if *mutable {
-                                // &mut requires exclusive access: conflicts with ANY existing borrow
-                                self.errors.push(LocError::BorrowConflict);
-                            } else {
-                                // & conflicts only with an active &mut
-                                if matches!(kind, BorrowKind::Mutable) {
+                    // 2. Check aliasing rules against ALL active borrows (NLL-aware)
+                    // Walk borrow scopes from innermost to outermost, looking for any
+                    // borrow whose borrowed_var matches `name`.
+                    for borrow_scope in self.borrow_stack.iter() {
+                        for entry in borrow_scope.values() {
+                            if entry.borrowed_var == *name {
+                                if *mutable {
+                                    // &mut requires exclusive access: conflicts with ANY existing borrow
                                     self.errors.push(LocError::BorrowConflict);
+                                } else {
+                                    // & conflicts only with an active &mut
+                                    if matches!(entry.kind, BorrowKind::Mutable) {
+                                        self.errors.push(LocError::BorrowConflict);
+                                    }
                                 }
                             }
-                        }
-                    }
-
-                    // 3. Record this borrow in the current (innermost) scope
-                    // It will be released automatically when this scope is popped.
-                    if let Some(current) = self.borrow_stack.last_mut() {
-                        if *mutable {
-                            current.insert(name, BorrowKind::Mutable);
-                        } else {
-                            // Multiple shared borrows are allowed; track count implicitly
-                            // by allowing multiple Shared entries (we just mark presence)
-                            current.insert(name, BorrowKind::Shared);
                         }
                     }
                 }
@@ -411,16 +609,18 @@ impl TypeChecker {
                 let _ = self.infer_expr(target);
                 let val_ty = self.infer_expr(value);
                 // Check if target variable is actively borrowed (can't assign through borrow)
-                if let Expr::Ident(name, _) = target.as_ref() {
+                if let Expr::Ident(name, _) = &**target {
                     for borrow_scope in self.borrow_stack.iter() {
-                        if borrow_scope.contains_key(name) {
-                            self.errors.push(LocError::BorrowConflict);
-                            break;
+                        for entry in borrow_scope.values() {
+                            if entry.borrowed_var == *name {
+                                self.errors.push(LocError::BorrowConflict);
+                                break;
+                            }
                         }
                     }
                 }
                 // Ownership: if assigning a non-Copy value, mark target as owned
-                if let Expr::Ident(name, _) = target.as_ref() {
+                if let Expr::Ident(name, _) = &**target {
                     if let Some(scope) = self.env.last_mut() {
                         if let Some((ty, _)) = scope.get(name) {
                             let ty = ty.clone();
@@ -477,8 +677,10 @@ impl TypeChecker {
                                 if !is_copy_type(&params[i]) {
                                     // Can't move a borrowed value
                                     for borrow_scope in self.borrow_stack.iter() {
-                                        if borrow_scope.contains_key(var_name) {
-                                            self.errors.push(LocError::BorrowConflict);
+                                        for entry in borrow_scope.values() {
+                                            if entry.borrowed_var == *var_name {
+                                                self.errors.push(LocError::BorrowConflict);
+                                            }
                                         }
                                     }
                                     if let Some(scope) = self.env.last_mut() {
