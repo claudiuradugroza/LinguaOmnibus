@@ -1,0 +1,7 @@
+# Negative test: return r where r holds a borrow → M0204_return_local_ref
+#lingua: EN
+
+function main() returns Unit:
+    var x = 42
+    var r = &x
+    return r

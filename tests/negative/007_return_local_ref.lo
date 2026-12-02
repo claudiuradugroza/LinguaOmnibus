@@ -1,0 +1,6 @@
+# Negative test: return &x where x is local → M0204_return_local_ref
+#lingua: EN
+
+function main() returns Unit:
+    var x = 42
+    return &x

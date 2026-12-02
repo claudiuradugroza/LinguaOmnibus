@@ -318,10 +318,28 @@ impl TypeChecker {
             Statement::ReturnStmt(r) => {
                 if let Some(v) = &r.value {
                     // MEM-015: returning a borrow of a local stack value is dangling.
+                    // Case 1: direct return &x or return &mut x
                     if let Expr::Borrow { operand, .. } = v {
                         if let Expr::Ident(name, _) = operand.as_ref() {
                             if !self.current_params.contains(name) {
                                 self.errors.push(LocError::ReturnLocalRef);
+                            }
+                        }
+                    }
+                    // Case 2: return r where r holds a borrow type (Ref or MutRef)
+                    if let Expr::Ident(name, _) = v {
+                        if !self.current_params.contains(name) {
+                            for scope in self.env.iter().rev() {
+                                if let Some((ty, _)) = scope.get(name.as_str()) {
+                                    match ty {
+                                        Type::Ref(_) | Type::MutRef(_) => {
+                                            self.errors.push(LocError::ReturnLocalRef);
+                                            break;
+                                        }
+                                        _ => {}
+                                    }
+                                    break;
+                                }
                             }
                         }
                     }
