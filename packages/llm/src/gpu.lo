@@ -1,0 +1,14 @@
+#lingua: EN
+// gpu.lo - GPU backend FFI declarations (OpenCL, with CPU fallback)
+
+import std.io
+
+extern function gpu_init() returns int32
+extern function gpu_available_check() returns int32
+extern function gpu_available_status() returns int32
+
+pub function gpu_setup() returns int32:
+    return gpu_init()
+
+pub function gpu_is_available() returns int32:
+    return gpu_available_check()

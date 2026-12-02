@@ -43,8 +43,8 @@ pub struct ValidationError:
 // ─────────────────────────────────────────────────────────────
 
 /// Create a new pons application.
-pub function new_app() returns int32:
-    return 0
+pub function new_app() returns App:
+    return App { routes: "", default_lang: "en" }
 
 /// Render HTML response.
 pub function html(content: String) returns Response:

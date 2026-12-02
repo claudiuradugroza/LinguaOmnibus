@@ -143,7 +143,7 @@ fn run_command(cmd: Commands) -> LocResult<()> {
                         let _ = std::fs::write(&c_path, &c_source);
                         eprintln!("C source written to: {}", c_path.display());
                     }
-                    Ok(())
+                    Err(error::LocError::Internal(e.to_string()))
                 }
             }
         }

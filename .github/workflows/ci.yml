@@ -33,3 +33,5 @@ jobs:
             impl/loc/target/release/loc.exe check $_.FullName
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
+      - name: Validate keyword collisions
+        run: python ci/keyword_collision_check.py

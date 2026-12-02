@@ -18,6 +18,8 @@ pub struct TypeChecker {
     current_effects: Vec<Effect>,
     /// Moved variables tracking
     moved: std::collections::HashSet<String>,
+    /// Current function parameter names (for return-local-ref check)
+    current_params: Vec<String>,
 }
 
 /// Ownership state of a variable.
@@ -25,7 +27,10 @@ pub struct TypeChecker {
 enum Ownership {
     Owned,
     Moved,
-    Borrowed,
+    /// Shared borrow(s) active; count tracks number of live shared borrows
+    /// (SPEC-04 MEM-010: multiple shared borrows may coexist).
+    Borrowed(usize),
+    /// Mutable borrow active (SPEC-04 MEM-011: exclusive).
     MutBorrowed,
 }
 
@@ -40,6 +45,7 @@ impl TypeChecker {
             current_return_type: None,
             current_effects: Vec::new(),
             moved: std::collections::HashSet::new(),
+            current_params: Vec::new(),
         }
     }
 
@@ -85,8 +91,9 @@ impl TypeChecker {
                 for m in &im.methods {
                     let params: Vec<Type> = m.params.iter().map(|p| p.ty.clone()).collect();
                     let ret = m.return_type.clone().unwrap_or(Type::Unit);
-                    self.functions.insert(format!("{}_{}", im.target, m.name), (params.clone(), ret.clone(), m.effects.clone()));
-                    self.functions.insert(m.name.clone(), (m.params.iter().map(|p| p.ty.clone()).collect(), ret, m.effects.clone()));
+                    // Register only under the prefixed name to avoid collisions
+                    // between impl blocks for different types that share method names.
+                    self.functions.insert(format!("{}_{}", im.target, m.name), (params, ret, m.effects.clone()));
                 }
             }
             _ => {}
@@ -132,8 +139,10 @@ impl TypeChecker {
         self.current_effects = f.effects.clone();
 
         self.env.push(std::collections::HashMap::new());
+        let prev_params = std::mem::take(&mut self.current_params);
         for p in &f.params {
             self.env.last_mut().unwrap().insert(p.name.clone(), (p.ty.clone(), Ownership::Owned));
+            self.current_params.push(p.name.clone());
         }
 
         self.check_block(&f.body)?;
@@ -141,6 +150,7 @@ impl TypeChecker {
         self.env.pop();
         self.current_return_type = prev_return;
         self.current_effects = prev_effects;
+        self.current_params = prev_params;
         Ok(())
     }
 
@@ -149,10 +159,7 @@ impl TypeChecker {
 
     fn check_const(&mut self, c: &ConstDecl) -> LocResult<()> {
         let val_ty = self.infer_expr(&c.value);
-        let ok = val_ty == c.ty
-            || matches!(c.value, Expr::Call { .. })
-            || matches!(c.value, Expr::StructLit { .. })
-            || matches!(c.value, Expr::Assign { .. });
+        let ok = val_ty == c.ty;
         if !ok {
             self.errors.push(LocError::ReturnTypeMismatch);
         } else {
@@ -170,10 +177,7 @@ impl TypeChecker {
             let ok = declared == val_ty
                 || (matches!(declared, Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64 | Type::Int128 | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128) && matches!(val_ty, Type::Int32))
                 || (matches!(declared, Type::F32 | Type::F64) && matches!(val_ty, Type::F64))
-                || (matches!(declared, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2) && matches!(val_ty, Type::Int32))
-                || matches!(val, Expr::Call { .. })
-                || matches!(val, Expr::StructLit { .. })
-                || matches!(val, Expr::Assign { .. });
+                || (matches!(declared, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2) && matches!(val_ty, Type::Int32));
             if !ok && v.ty.is_some() {
                 self.errors.push(LocError::ReturnTypeMismatch);
             } else {
@@ -233,14 +237,17 @@ impl TypeChecker {
             }
             Statement::ReturnStmt(r) => {
                 if let Some(v) = &r.value {
+                    // MEM-015: returning a borrow of a local stack value is dangling.
+                    if let Expr::Borrow { operand, .. } = v {
+                        if let Expr::Ident(name, _) = operand.as_ref() {
+                            if !self.current_params.contains(name) {
+                                self.errors.push(LocError::ReturnLocalRef);
+                            }
+                        }
+                    }
                     let vt = self.infer_expr(v);
                     let expected = self.current_return_type.clone().unwrap_or(Type::Unit);
-                    let ok = vt == expected
-                        || matches!(v, Expr::Call { .. })
-                        || matches!(v, Expr::StructLit { .. })
-                        || matches!(v, Expr::Literal(Literal::Unit, _))
-                        || matches!(v, Expr::Assign { .. })
-                        || expected == Type::Unit;
+                    let ok = vt == expected || expected == Type::Unit;
                     if !ok {
                         self.errors.push(LocError::ReturnTypeMismatch);
                     }
@@ -322,6 +329,59 @@ impl TypeChecker {
                     _ => Type::Int32,
                 }
             }
+            Expr::Borrow { mutable, operand, .. } => {
+                let ot = self.infer_expr(operand);
+                // Determine borrowed variable name
+                let var_name = if let Expr::Ident(n, _) = operand.as_ref() { Some(n.clone()) } else { None };
+
+                if let Some(name) = var_name {
+                    // Find the variable's scope and apply aliasing rules
+                    // Walk scopes from innermost to outermost
+                    let mut found = false;
+                    for scope in self.env.iter_mut().rev() {
+                        let entry = scope.get(&name).cloned();
+                        if let Some((ty, own)) = entry {
+                            found = true;
+                            if own == Ownership::Moved {
+                                self.errors.push(LocError::UseAfterMove { binding: name.clone() });
+                            } else if *mutable {
+                                // Mutable borrow requires exclusive access
+                                match own {
+                                    Ownership::Borrowed(_) | Ownership::MutBorrowed => {
+                                        self.errors.push(LocError::BorrowConflict);
+                                    }
+                                    _ => {}
+                                }
+                                // Mark as mutably borrowed
+                                scope.insert(name.clone(), (ty, Ownership::MutBorrowed));
+                            } else {
+                                // Shared borrow
+                                match own {
+                                    Ownership::MutBorrowed => {
+                                        self.errors.push(LocError::BorrowConflict);
+                                    }
+                                    Ownership::Borrowed(n) => {
+                                        scope.insert(name.clone(), (ty, Ownership::Borrowed(n + 1)));
+                                    }
+                                    _ => {
+                                        scope.insert(name.clone(), (ty, Ownership::Borrowed(1)));
+                                    }
+                                }
+                            }
+                            break;
+                        }
+                    }
+                    if !found {
+                        self.errors.push(LocError::InferenceFailed);
+                    }
+                }
+
+                if *mutable {
+                    Type::MutRef(Box::new(ot))
+                } else {
+                    Type::Ref(Box::new(ot))
+                }
+            }
             Expr::Assign { target, value, .. } => {
                 let _ = self.infer_expr(target);
                 let val_ty = self.infer_expr(value);
@@ -342,6 +402,7 @@ impl TypeChecker {
                 } else {
                     String::new()
                 };
+
                 // Builtin SIMD intrinsics
                 let simd_ty = match name.as_str() {
                     "simd_load_f32x4" | "simd_add_f32x4" | "simd_mul_f32x4" | "simd_sub_f32x4" => Some(Type::VecF32x4),
@@ -476,7 +537,12 @@ impl TypeChecker {
                 }
             }
             Expr::TupleLit { .. } => Type::Tuple(vec![]),
-            Expr::StructLit { .. } => Type::Path(String::new()),
+            Expr::StructLit { path, fields, .. } => {
+                for (_, val) in fields {
+                    let _ = self.infer_expr(val);
+                }
+                Type::Path(path.clone())
+            },
             Expr::IfExpr { then, else_, .. } => {
                 let _ = self.infer_expr(then);
                 self.infer_expr(else_)

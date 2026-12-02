@@ -1,0 +1,10 @@
+#lingua: EN
+function fib(n: int32) returns int32:
+    if n <= 1 then:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+function main() returns int32:
+    var fib_val: int32 = fib(30)
+    print(fib_val)
+    return fib_val

@@ -1,4 +1,3 @@
-use crate::error::LocResult;
 
 /// Source location for error reporting.
 #[derive(Debug, Clone, Default)]
@@ -227,6 +226,8 @@ pub enum Expr {
     Literal(Literal, Span),
     BinaryOp { op: BinaryOp, left: Box<Expr>, right: Box<Expr>, span: Span },
     UnaryOp { op: UnaryOp, operand: Box<Expr>, span: Span },
+    /// Borrow: &expr (shared) or &mut expr (mutable) — SPEC-04 MEM-010/011
+    Borrow { mutable: bool, operand: Box<Expr>, span: Span },
     Assign { target: Box<Expr>, value: Box<Expr>, span: Span },
     Call { callee: Box<Expr>, args: Vec<Expr>, span: Span },
     MethodCall { object: Box<Expr>, method: String, args: Vec<Expr>, span: Span },
@@ -288,6 +289,10 @@ pub enum Type {
     Function(Vec<Type>, Box<Type>),
     Path(String),
     Generic(String),
+    /// Shared reference &T (SPEC-04 MEM-010)
+    Ref(Box<Type>),
+    /// Mutable reference &mut T (SPEC-04 MEM-011)
+    MutRef(Box<Type>),
 }
 
 impl Type {
@@ -302,6 +307,7 @@ impl Type {
             | Type::String => true,
             Type::Qubit | Type::QReg | Type::QCircuit | Type::QState => false,
             Type::Option(_) | Type::Result(_, _) | Type::Map(_, _) | Type::Array(_) | Type::Generic(_) | Type::Path(_) => true,
+            Type::Ref(_) | Type::MutRef(_) => true,
             Type::Tuple(ts) => ts.iter().all(|t| t.is_copy()),
             Type::Function(_, _) => true,
             Type::Path(_) => true, // conservative: user types assumed Copy unless derived otherwise
@@ -334,6 +340,8 @@ impl Type {
             Type::Function(args, ret) => format!("fn({}) -> {}", args.iter().map(|a| a.lir_name()).collect::<Vec<_>>().join(", "), ret.lir_name()),
             Type::Path(p) => p.clone(),
             Type::Generic(g) => g.clone(),
+            Type::Ref(t) => format!("&{}", t.lir_name()),
+            Type::MutRef(t) => format!("&mut {}", t.lir_name()),
         }
     }
 }

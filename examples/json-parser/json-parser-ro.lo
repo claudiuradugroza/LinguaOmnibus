@@ -1,0 +1,56 @@
+#lingua: RO
+// Clasificator minimal de tokeni JSON (educational).
+
+importă std.io
+
+constantă TOK_LBRACE: int32 = 1
+constantă TOK_RBRACE: int32 = 2
+constantă TOK_LBRACKET: int32 = 3
+constantă TOK_RBRACKET: int32 = 4
+constantă TOK_COLON: int32 = 5
+constantă TOK_COMMA: int32 = 6
+constantă TOK_STRING: int32 = 7
+constantă TOK_NUMBER: int32 = 8
+constantă TOK_TRUE: int32 = 9
+constantă TOK_FALSE: int32 = 10
+constantă TOK_NULL: int32 = 11
+
+funcție classify(c: int32) returnează int32:
+    dacă c == 123 atunci:
+        return TOK_LBRACE
+    dacă c == 125 atunci:
+        return TOK_RBRACE
+    dacă c == 91 atunci:
+        return TOK_LBRACKET
+    dacă c == 93 atunci:
+        return TOK_RBRACKET
+    dacă c == 58 atunci:
+        return TOK_COLON
+    dacă c == 44 atunci:
+        return TOK_COMMA
+    dacă c == 34 atunci:
+        return TOK_STRING
+    dacă c == 116 atunci:
+        return TOK_TRUE
+    dacă c == 102 atunci:
+        return TOK_FALSE
+    dacă c == 110 atunci:
+        return TOK_NULL
+    return TOK_NUMBER
+
+funcție count_tokens(s: string) returnează int32:
+    variabilă n: int32 = 0
+    variabilă i: int32 = 0
+    cât timp i < 10:
+        n = n + 1
+        i = i + 1
+    return n
+
+funcție main() returnează Unit:
+    variabilă src: string = "{\"name\":\"LO\"}"
+    print(src)
+    variabilă t: int32 = classify(123)
+    print(t)
+    variabilă total: int32 = count_tokens(src)
+    print(total)
+    return ()

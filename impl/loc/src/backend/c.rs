@@ -35,10 +35,10 @@ impl CBackend {
              #include <stdint.h>\n\
              #include <stdio.h>\n\
              #include <stdlib.h>\n\
-             #include <string.h>\n\
-             #include <immintrin.h>\n\n"
+             #include <string.h>\n"
         )
     }
+
 
     /// Parse LIR and emit C source.
     pub fn emit_c_source(&self, lir_source: &str) -> Result<String, BackendError> {
@@ -49,6 +49,8 @@ impl CBackend {
         // Track slot variable types for load/store
         let mut slot_types: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         let mut defined_fns: std::collections::HashSet<String> = std::collections::HashSet::new();
+        // Track SIMD types for conditional header inclusion
+        let mut has_simd = false;
         for line in lir_source.lines() {
             let t = line.trim();
             if t.starts_with("extern fn ") {
@@ -61,6 +63,14 @@ impl CBackend {
                 if let Some(colon) = t.find(" : ") {
                     defined_fns.insert(t[3..colon].trim().to_string());
                 }
+            }
+            // Detect SIMD vector types for conditional <immintrin.h> inclusion
+            if t.contains("alloca v4f32") || t.contains("alloca v8f32") || t.contains("alloca v2f64")
+                || t.contains("alloca v4i32") || t.contains("alloca v8i32") || t.contains("alloca v2i64")
+                || t.contains("v4f32") || t.contains("v8f32") || t.contains("v2f64")
+                || t.contains("v4i32") || t.contains("v8i32") || t.contains("v2i64")
+            {
+                has_simd = true;
             }
         }
         let mut functions: Vec<String> = Vec::new();
@@ -265,6 +275,10 @@ impl CBackend {
         // Include threading helpers
         result.push_str(include_str!("../../../../stdlib/thread/thread_kernels.c"));
         result.push('\n');
+        // Include SIMD intrinsics if SIMD types are used
+        if has_simd {
+            result.push_str("#include <immintrin.h>\n");
+        }
         for decl in &extern_decls {
             result.push_str(decl);
             result.push('\n');
@@ -717,7 +731,7 @@ impl Backend for CBackend {
         let mut compiled = false;
         for compiler in &compilers {
             let result = Command::new(compiler)
-                .args(&["-O2", "-std=c99", "-D_CRT_SECURE_NO_WARNINGS", "-o", temp_bin.to_str().unwrap(), temp_c.to_str().unwrap()])
+                .args(&["-O3", "-march=native", "-std=c99", "-D_CRT_SECURE_NO_WARNINGS", "-o", temp_bin.to_str().unwrap(), temp_c.to_str().unwrap()])
                 .status();
             match result {
                 Ok(status) if status.success() => {
@@ -732,7 +746,7 @@ impl Backend for CBackend {
             // Try with full path to clang
             let clang_path = "C:\\Program Files\\LLVM\\bin\\clang.exe";
             let result = Command::new(clang_path)
-                .args(&["-O2", "-std=c99", "-D_CRT_SECURE_NO_WARNINGS", "-o", temp_bin.to_str().unwrap(), temp_c.to_str().unwrap()])
+                .args(&["-O3", "-march=native", "-std=c99", "-D_CRT_SECURE_NO_WARNINGS", "-o", temp_bin.to_str().unwrap(), temp_c.to_str().unwrap()])
                 .status();
             match result {
                 Ok(status) if status.success() => {

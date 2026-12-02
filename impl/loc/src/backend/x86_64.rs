@@ -271,7 +271,7 @@ impl X86_64Backend {
                                             asm.push_str("    call printf\n");
                                             asm.push_str(&format!("    mov [rbp + {}], rax\n", lhs_slot));
                                         } else if func_sanitized == "alloc_qubit" {
-                                            asm.push_str("    call lo_alloc_qubit\n");
+                                            asm.push_str("    call lo_qubit_alloc\n");
                                             asm.push_str(&format!("    mov [rbp + {}], rax\n", lhs_slot));
                                         } else if func_sanitized == "measure" || func_sanitized == "KW_MEASURE" {
                                             let arg = args_inner.replace('%', "");
@@ -350,9 +350,30 @@ impl Backend for X86_64Backend {
         fs::write(&temp_asm, &asm_source)
             .map_err(|e| BackendError::IoError(e))?;
 
-        let clang_path = "C:\\Program Files\\LLVM\\bin\\clang.exe";
+        // Resolve clang: prefer PATH, fall back to common install locations
+        let clang_candidates = [
+            "clang",
+            "C:\\Program Files\\LLVM\\bin\\clang.exe",
+            "C:\\Program Files (x86)\\LLVM\\bin\\clang.exe",
+        ];
+        let mut clang_path = None;
+        for c in &clang_candidates {
+            if Command::new(c).arg("--version").output().is_ok() {
+                clang_path = Some(*c);
+                break;
+            }
+        }
+        let clang_path = clang_path.unwrap_or("clang");
+        let mut args = Vec::new();
+        #[cfg(target_os = "windows")]
+        args.push("-Wl,/SUBSYSTEM:CONSOLE");
+        args.push("-O3");
+        args.push("-march=native");
+        args.push("-o");
+        args.push(temp_bin.to_str().unwrap());
+        args.push(temp_asm.to_str().unwrap());
         let status = Command::new(clang_path)
-            .args(&["-Wl,/SUBSYSTEM:CONSOLE", "-o", temp_bin.to_str().unwrap(), temp_asm.to_str().unwrap()])
+            .args(&args)
             .status()
             .map_err(|e| BackendError::IoError(e))?;
 

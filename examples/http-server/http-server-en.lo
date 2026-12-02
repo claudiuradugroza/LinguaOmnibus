@@ -1,0 +1,34 @@
+#lingua: EN
+// Minimal HTTP server skeleton.
+// Demonstrates: extern FFI for sockets, loops, concurrency intent.
+
+import std.io
+import std.thread
+
+// Extern declarations for socket kernels (C side)
+extern function sock_listen(port: int32) returns int32
+extern function sock_accept(listener: int32) returns int32
+extern function sock_read(fd: int32) returns string
+extern function sock_write(fd: int32, msg: string) returns int32
+extern function sock_close(fd: int32) returns Unit
+
+function handle_request(fd: int32) returns Unit:
+    var req: string = sock_read(fd)
+    var resp: string = "HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nHello, world!"
+    var n: int32 = sock_write(fd, resp)
+    sock_close(fd)
+    return ()
+
+function server_loop(port: int32) returns Unit:
+    var listener: int32 = sock_listen(port)
+    var running: bool = true
+    while running:
+        var client: int32 = sock_accept(listener)
+        if client >= 0 then:
+            handle_request(client)
+    return ()
+
+function main() returns Unit:
+    print("Starting server on port 8080")
+    server_loop(8080)
+    return ()

@@ -350,7 +350,7 @@ impl Backend for LlvmBackend {
         let mut compiled = false;
         for compiler in ["clang", "C:\\Program Files\\LLVM\\bin\\clang.exe"] {
             let result = Command::new(compiler)
-                .args(["-x", "ir", ll_path.to_str().unwrap(), "-o", bin_path.to_str().unwrap(), "-O2"])
+                .args(["-x", "ir", ll_path.to_str().unwrap(), "-o", bin_path.to_str().unwrap(), "-O3", "-march=native"])
                 .status();
             match result {
                 Ok(s) if s.success() => { compiled = true; break; }

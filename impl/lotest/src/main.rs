@@ -3,10 +3,13 @@ use std::process::Command;
 
 fn main() {
     let repo_root = find_repo_root();
-    let loc_bin = repo_root.join("impl/loc/target/release/loc.exe");
+    // Prefer the workspace build output, fall back to per-crate target.
+    let ws_bin = repo_root.join("impl/target/release/loc.exe");
+    let loc_bin = if ws_bin.exists() { ws_bin } else { repo_root.join("impl/loc/target/release/loc.exe") };
     if !loc_bin.exists() {
         // Try unix name
-        let loc_bin2 = repo_root.join("impl/loc/target/release/loc");
+        let loc_bin2 = repo_root.join("impl/target/release/loc");
+        let loc_bin2 = if loc_bin2.exists() { loc_bin2 } else { repo_root.join("impl/loc/target/release/loc") };
         if loc_bin2.exists() {
             run_tests(&loc_bin2, &repo_root);
         } else {

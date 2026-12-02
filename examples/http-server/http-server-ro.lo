@@ -1,0 +1,32 @@
+#lingua: RO
+// Scelet de server HTTP minimal.
+
+importa std.io
+importa std.thread
+
+extern function sock_listen(port: int32) returneaza int32
+extern function sock_accept(listener: int32) returneaza int32
+extern function sock_read(fd: int32) returneaza string
+extern function sock_write(fd: int32, msg: string) returneaza int32
+extern function sock_close(fd: int32) returneaza Unit
+
+functie handle_request(fd: int32) returneaza Unit:
+    variabila req: string = sock_read(fd)
+    variabila resp: string = "HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nHello, world!"
+    variabila n: int32 = sock_write(fd, resp)
+    sock_close(fd)
+    return ()
+
+functie server_loop(port: int32) returneaza Unit:
+    variabila listener: int32 = sock_listen(port)
+    variabila running: bool = adevar
+    cat timp running:
+        variabila client: int32 = sock_accept(listener)
+        daca client >= 0 atunci:
+            handle_request(client)
+    return ()
+
+functie main() returneaza Unit:
+    print("Pornesc serverul pe portul 8080")
+    server_loop(8080)
+    return ()

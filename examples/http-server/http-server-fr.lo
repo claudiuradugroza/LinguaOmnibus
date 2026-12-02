@@ -1,0 +1,32 @@
+#lingua: FR
+// Squelette de serveur HTTP minimal.
+
+importer std.io
+importer std.thread
+
+extern function sock_listen(port: int32) returns int32
+extern function sock_accept(listener: int32) returns int32
+extern function sock_read(fd: int32) returns string
+extern function sock_write(fd: int32, msg: string) returns int32
+extern function sock_close(fd: int32) returns Unit
+
+fonction handle_request(fd: int32) returns Unit:
+    var req: string = sock_read(fd)
+    var resp: string = "HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nHello, world!"
+    var n: int32 = sock_write(fd, resp)
+    sock_close(fd)
+    retourne ()
+
+fonction server_loop(port: int32) returns Unit:
+    var listener: int32 = sock_listen(port)
+    var running: bool = vrai
+    tant que running:
+        var client: int32 = sock_accept(listener)
+        si client >= 0 then:
+            handle_request(client)
+    retourne ()
+
+fonction main() returns Unit:
+    print("Demarrage du serveur sur le port 8080")
+    server_loop(8080)
+    retourne ()

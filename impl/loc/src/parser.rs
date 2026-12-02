@@ -1099,7 +1099,8 @@ impl Parser {
         matches!(self.peek(),
             Token::Ident(_) | Token::Int(_,_) | Token::Float(_,_) | Token::Str(_) |
             Token::Char(_) | Token::Byte(_) | Token::Keyword(_) | Token::LParen |
-            Token::LBracket | Token::LBrace | Token::Not | Token::Minus | Token::Tilde
+            Token::LBracket | Token::LBrace | Token::Not | Token::Minus | Token::Tilde |
+            Token::BitAnd
         )
     }
 
@@ -1278,8 +1279,19 @@ impl Parser {
             }
             Token::BitAnd => {
                 self.advance();
+                // &mut expr  => mutable borrow
+                let mutable = if let Token::Ident(s) = self.peek() {
+                    if s == "mut" {
+                        self.advance();
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
                 let operand = self.parse_unary()?;
-                Ok(Expr::UnaryOp { op: UnaryOp::Neg, operand: Box::new(operand), span: Span::default() }) // placeholder for reference
+                Ok(Expr::Borrow { mutable, operand: Box::new(operand), span: Span::default() })
             }
             _ => self.parse_postfix(),
         }
@@ -1339,6 +1351,12 @@ impl Parser {
                 }
                 Token::LBrace => {
                     // Struct literal: Path { field: value, ... }
+                    // Capture the path (identifier before {)
+                    let path = if let Expr::Ident(name, _) = &expr {
+                        name.clone()
+                    } else {
+                        String::new()
+                    };
                     self.advance(); // skip {
                     let mut fields = Vec::new();
                     if !matches!(self.peek(), Token::RBrace) {
@@ -1358,7 +1376,7 @@ impl Parser {
                         }
                     }
                     self.expect(&Token::RBrace)?;
-                    expr = Expr::StructLit { path: String::new(), fields, span: Span::default() };
+                    expr = Expr::StructLit { path, fields, span: Span::default() };
                 }
                 _ => break,
             }

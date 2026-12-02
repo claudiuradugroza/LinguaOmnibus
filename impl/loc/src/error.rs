@@ -139,6 +139,70 @@ impl fmt::Display for LocError {
     }
 }
 
+impl LocError {
+    /// Short stable error code (e.g. "T0204", "L0001", "G0003").
+    /// Returns "E0000" for errors without a dedicated code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            LocError::BomForbidden { .. } => "L0001",
+            LocError::InvalidUtf8 { .. } => "L0002",
+            LocError::NulByte { .. } => "L0003",
+            LocError::ShebangOnlyFirstLine => "L0004",
+            LocError::BidiInIdentifier { .. } => "L0200",
+            LocError::BadDigitSeparator { .. } => "L0310",
+            LocError::IntegerOverflow { .. } => "L0311",
+            LocError::BadEscape { .. } => "L0400",
+            LocError::InvalidUtf8InString { .. } => "L0401",
+            LocError::UnterminatedComment { .. } => "L0500",
+            LocError::CommentNestingLimit => "L0501",
+            LocError::UnknownLangpack { .. } => "L0600",
+            LocError::BadDirective { .. } => "L0602",
+            LocError::MissingPragmaArg => "L0603",
+            LocError::AmbiguousLingua { .. } => "L0700",
+            LocError::TabOrUnicodeIndent { .. } => "L0510",
+            LocError::UnexpectedIndent { .. } => "L0511",
+            LocError::InconsistentDedent { .. } => "L0512",
+            LocError::ChainedComparison => "L0520",
+            LocError::MisplacedTry => "L0521",
+            LocError::MissingThen => "L0530",
+            LocError::OnelineBlock => "L0531",
+            LocError::EffectsPosition => "L0532",
+            LocError::BadGrammarJson { .. } => "G0002",
+            LocError::KeywordPrefixConflict { .. } => "G0003",
+            LocError::MultiphraseNotDeclared => "G0004",
+            LocError::UseAfterMove { .. } => "M0101",
+            LocError::PartialMoveCopy => "M0102",
+            LocError::BorrowConflict => "M0201",
+            LocError::DanglingReference => "M0203",
+            LocError::ReturnLocalRef => "M0204",
+            LocError::LifetimeMismatch => "M0301",
+            LocError::LifetimeTransitivity => "M0302",
+            LocError::StackOverflow => "M0304",
+            LocError::DoubleDrop => "M0401",
+            LocError::PanicInDrop => "M0402",
+            LocError::QubitNotReleased => "M0601",
+            LocError::QubitAlias => "M0602",
+            LocError::QubitConsumedByMeasure => "M0603",
+            LocError::CannotInferGeneric => "T0201",
+            LocError::BoundNotSatisfied => "T0202",
+            LocError::InferenceFailed => "T0203",
+            LocError::ReturnTypeMismatch => "T0204",
+            LocError::LiteralTypeMismatch => "T0205",
+            LocError::NegateUnsigned => "T0206",
+            LocError::NullOnNonOption => "T0401",
+            LocError::UnhandledEffect => "E0501",
+            LocError::EffectMismatch => "E0101",
+            LocError::InvalidCast => "T0601",
+            _ => "E0000",
+        }
+    }
+
+    /// Documentation URL for this error code.
+    pub fn docs_url(&self) -> String {
+        format!("https://lingua-omnibus.dev/errors/{}", self.code())
+    }
+}
+
 impl std::error::Error for LocError {}
 
 impl From<std::io::Error> for LocError {

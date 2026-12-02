@@ -1,0 +1,56 @@
+#lingua: FR
+// Classificateur minimal de tokeni JSON (educational).
+
+importer std.io
+
+const TOK_LBRACE: int32 = 1
+const TOK_RBRACE: int32 = 2
+const TOK_LBRACKET: int32 = 3
+const TOK_RBRACKET: int32 = 4
+const TOK_COLON: int32 = 5
+const TOK_COMMA: int32 = 6
+const TOK_STRING: int32 = 7
+const TOK_NUMBER: int32 = 8
+const TOK_TRUE: int32 = 9
+const TOK_FALSE: int32 = 10
+const TOK_NULL: int32 = 11
+
+fonction classify(c: int32) returns int32:
+    si c == 123 then:
+        retourne TOK_LBRACE
+    si c == 125 then:
+        retourne TOK_RBRACE
+    si c == 91 then:
+        retourne TOK_LBRACKET
+    si c == 93 then:
+        retourne TOK_RBRACKET
+    si c == 58 then:
+        retourne TOK_COLON
+    si c == 44 then:
+        retourne TOK_COMMA
+    si c == 34 then:
+        retourne TOK_STRING
+    si c == 116 then:
+        retourne TOK_TRUE
+    si c == 102 then:
+        retourne TOK_FALSE
+    si c == 110 then:
+        retourne TOK_NULL
+    retourne TOK_NUMBER
+
+fonction count_tokens(s: string) returns int32:
+    var n: int32 = 0
+    var i: int32 = 0
+    tant que i < 10:
+        n = n + 1
+        i = i + 1
+    retourne n
+
+fonction main() returns Unit:
+    var src: string = "{\"name\":\"LO\"}"
+    print(src)
+    var t: int32 = classify(123)
+    print(t)
+    var total: int32 = count_tokens(src)
+    print(total)
+    retourne ()

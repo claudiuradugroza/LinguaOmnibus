@@ -5,10 +5,24 @@
 
 import std.io
 
-// Extern declarations for engine_wrapper.c
+// Extern declarations for engine_wrapper.c (bigram, legacy)
 extern function train_model(path: string) returns int32
 extern function generate_text(seed: string, n: int32) returns string
 extern function get_vocab_size() returns int32
+
+// Extern declarations for transformer.c (modern transformer engine)
+extern function transformer_init(dim: int32, heads: int32, kv_heads: int32, layers: int32, seq: int32, vocab: int32) returns int32
+
+// Extern declarations for tokenizer.c (BPE tokenizer)
+extern function bpe_init() returns int32
+extern function bpe_train(text: string, n: int32) returns int32
+extern function bpe_vocab_size() returns int32
+extern function transformer_train(path: string) returns int32
+extern function transformer_save_weights(path: string) returns int32
+extern function transformer_load_weights(path: string) returns int32
+extern function transformer_generate_text(seed: string, n: int32) returns string
+extern function transformer_vocab() returns int32
+extern function transformer_dim() returns int32
 
 // High-level API
 pub function train(path: string) returns int32:
@@ -19,3 +33,22 @@ pub function generate(seed: string, n: int32) returns string:
 
 pub function model_vocab() returns int32:
     return get_vocab_size()
+
+// Modern transformer API
+pub function transformer_setup() returns int32:
+    return transformer_init(64, 4, 4, 2, 128, 256)
+
+pub function transformer_load(path: string) returns int32:
+    return transformer_train(path)
+
+pub function transformer_save(path: string) returns int32:
+    return transformer_save_weights(path)
+
+pub function transformer_reload(path: string) returns int32:
+    return transformer_load_weights(path)
+
+pub function transformer_generate(seed: string, n: int32) returns string:
+    return transformer_generate_text(seed, n)
+
+pub function transformer_vocabulary() returns int32:
+    return transformer_vocab()

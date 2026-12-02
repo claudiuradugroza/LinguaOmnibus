@@ -35,14 +35,14 @@ impl LirEmitter {
                 Item::ImplDecl(im) => {
                     for m in &im.methods {
                         let ret = m.return_type.as_ref().map(|t| t.lir_name()).unwrap_or_else(|| "unit".into());
-                        self.fn_returns.insert(m.name.clone(), ret);
+                        self.fn_returns.insert(format!("{}_{}", im.target, m.name), ret);
                     }
                 }
                 _ => {}
             }
         }
         self.output.push_str("lir 1.2.0\n");
-        self.output.push_str(&format!("module {}\n", "main"));
+        self.output.push_str(&format!("module {} {{\n", "main"));
         for item in &file.items {
             self.emit_item(item);
         }
@@ -57,9 +57,9 @@ impl LirEmitter {
                 // Interface is a declaration only; no codegen
             }
             Item::ImplDecl(im) => {
-                // Emit impl methods as functions (use original name for call resolution)
+                // Emit impl methods as prefixed functions to avoid name collisions.
                 for m in &im.methods {
-                    self.emit_function(m);
+                    self.emit_function_prefixed(m, &im.target);
                 }
             }
             _ => {}
@@ -134,33 +134,26 @@ impl LirEmitter {
     }
 
     fn block_has_return(&self, block: &Block) -> bool {
-        for stmt in &block.statements {
-            match stmt {
-                Statement::ReturnStmt(_) => return true,
-                Statement::IfStmt(i) => {
-                    if self.block_has_return(&i.then_block) {
-                        return true;
-                    }
-                    if let Some(eb) = &i.else_block {
-                        if self.block_has_return(eb) {
-                            return true;
-                        }
-                    }
-                }
-                Statement::WhileStmt(w) => {
-                    if self.block_has_return(&w.body) {
-                        return true;
-                    }
-                }
-                Statement::QuantumBlock(b) => {
-                    if self.block_has_return(b) {
-                        return true;
-                    }
-                }
-                _ => {}
+        // A block is considered to "return" only if its LAST statement
+        // unconditionally returns on all paths. This avoids emitting a
+        // dangling `ret` after a partial branch or skipping a needed
+        // terminator when only one arm of an if returns.
+        let last = match block.statements.last() {
+            Some(s) => s,
+            None => return false,
+        };
+        match last {
+            Statement::ReturnStmt(_) => true,
+            Statement::IfStmt(i) => {
+                // Both arms must return for the if to be a guaranteed return.
+                let then_ret = self.block_has_return(&i.then_block);
+                let else_ret = i.else_block.as_ref().map(|eb| self.block_has_return(eb)).unwrap_or(false);
+                // If there is no else, the if does not guarantee a return.
+                then_ret && i.else_block.is_some() && else_ret
             }
+            Statement::QuantumBlock(b) => self.block_has_return(b),
+            _ => false,
         }
-        false
     }
 
     fn emit_statement(&mut self, stmt: &Statement) {
@@ -487,6 +480,11 @@ impl LirEmitter {
                 };
                 self.output.push_str(&format!("    {} = {} {}\n", reg, op_str, o));
                 reg
+            }
+            Expr::Borrow { operand, .. } => {
+                // A borrow is a non-owning reference: in LIR it aliases the
+                // borrowed value's register (no copy, no move).
+                self.emit_expr(operand)
             }
             Expr::MethodCall { object, method, args, .. } => {
                 // Resolve to function call: method(args...) or obj_method(obj, args...)

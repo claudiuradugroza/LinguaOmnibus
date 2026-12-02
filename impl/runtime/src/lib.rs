@@ -168,8 +168,22 @@ impl QuantumState {
                 prob_0 += re * re + im * im;
             }
         }
-        // For deterministic simulation, use a simple threshold
-        let result = if prob_0 > 0.5 { 0 } else { 1 };
+        // Probabilistic measurement: sample a uniform random number in [0, 1).
+        // (Previous implementation used a fixed 0.5 threshold, which made
+        //  measurement deterministic and biased for non-trivial states.)
+        let r: f64 = {
+            use std::time::{SystemTime, UNIX_EPOCH};
+            static mut SEED: u64 = 0x9e3779b97f4a7c15;
+            let t = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos() as u64)
+                .unwrap_or(0);
+            unsafe {
+                SEED = SEED.wrapping_mul(6364136223846793005).wrapping_add(t | 1);
+                (SEED >> 11) as f64 / (1u64 << 53) as f64
+            }
+        };
+        let result = if r < prob_0 { 0 } else { 1 };
 
         // Collapse state
         let norm = if result == 0 {
