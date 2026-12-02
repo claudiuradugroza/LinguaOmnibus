@@ -6,6 +6,9 @@ pub struct TypeChecker {
     errors: Vec<LocError>,
     /// Scoped variable environments: name -> (type, ownership state)
     env: Vec<std::collections::HashMap<String, (Type, Ownership)>>,
+    /// Active borrows per scope: name -> BorrowKind.
+    /// Borrows are released automatically when their scope is popped.
+    borrow_stack: Vec<std::collections::HashMap<String, BorrowKind>>,
     /// Function name -> (param types, return type, effects)
     functions: std::collections::HashMap<String, (Vec<Type>, Type, Vec<Effect>)>,
     /// Struct name -> field (name, type) list
@@ -20,6 +23,13 @@ pub struct TypeChecker {
     moved: std::collections::HashSet<String>,
     /// Current function parameter names (for return-local-ref check)
     current_params: Vec<String>,
+}
+
+/// Kind of an active borrow on a variable.
+#[derive(Debug, Clone, PartialEq)]
+enum BorrowKind {
+    Shared,
+    Mutable,
 }
 
 /// Ownership state of a variable.
@@ -39,6 +49,7 @@ impl TypeChecker {
         TypeChecker {
             errors: Vec::new(),
             env: vec![std::collections::HashMap::new()],
+            borrow_stack: vec![std::collections::HashMap::new()],
             functions: std::collections::HashMap::new(),
             structs: std::collections::HashMap::new(),
             enums: std::collections::HashMap::new(),
@@ -139,6 +150,7 @@ impl TypeChecker {
         self.current_effects = f.effects.clone();
 
         self.env.push(std::collections::HashMap::new());
+        self.borrow_stack.push(std::collections::HashMap::new());
         let prev_params = std::mem::take(&mut self.current_params);
         for p in &f.params {
             self.env.last_mut().unwrap().insert(p.name.clone(), (p.ty.clone(), Ownership::Owned));
@@ -148,6 +160,7 @@ impl TypeChecker {
         self.check_block(&f.body)?;
 
         self.env.pop();
+        self.borrow_stack.pop();
         self.current_return_type = prev_return;
         self.current_effects = prev_effects;
         self.current_params = prev_params;
@@ -195,10 +208,12 @@ impl TypeChecker {
 
     fn check_block(&mut self, block: &Block) -> LocResult<()> {
         self.env.push(std::collections::HashMap::new());
+        self.borrow_stack.push(std::collections::HashMap::new());
         for stmt in &block.statements {
             self.check_statement(stmt)?;
         }
         self.env.pop();
+        self.borrow_stack.pop();
         Ok(())
     }
 
@@ -221,11 +236,13 @@ impl TypeChecker {
             Statement::ForStmt(f) => {
                 let _ = self.infer_expr(&f.iterable);
                 self.env.push(std::collections::HashMap::new());
+                self.borrow_stack.push(std::collections::HashMap::new());
                 if let Some(scope) = self.env.last_mut() {
                     scope.insert(f.pattern.clone(), (Type::Int32, Ownership::Owned));
                 }
                 self.check_block(&f.body)?;
                 self.env.pop();
+                self.borrow_stack.pop();
                 Ok(())
             }
             Statement::MatchStmt(m) => {
@@ -335,44 +352,52 @@ impl TypeChecker {
                 let var_name = if let Expr::Ident(n, _) = operand.as_ref() { Some(n.clone()) } else { None };
 
                 if let Some(name) = var_name {
-                    // Find the variable's scope and apply aliasing rules
-                    // Walk scopes from innermost to outermost
-                    let mut found = false;
-                    for scope in self.env.iter_mut().rev() {
-                        let entry = scope.get(&name).cloned();
-                        if let Some((ty, own)) = entry {
-                            found = true;
-                            if own == Ownership::Moved {
+                    // 1. Check if the variable itself has been moved (use-after-move)
+                    let mut moved_found = false;
+                    for scope in self.env.iter().rev() {
+                        if let Some((_, own)) = scope.get(&name) {
+                            if *own == Ownership::Moved {
                                 self.errors.push(LocError::UseAfterMove { binding: name.clone() });
-                            } else if *mutable {
-                                // Mutable borrow requires exclusive access
-                                match own {
-                                    Ownership::Borrowed(_) | Ownership::MutBorrowed => {
-                                        self.errors.push(LocError::BorrowConflict);
-                                    }
-                                    _ => {}
-                                }
-                                // Mark as mutably borrowed
-                                scope.insert(name.clone(), (ty, Ownership::MutBorrowed));
-                            } else {
-                                // Shared borrow
-                                match own {
-                                    Ownership::MutBorrowed => {
-                                        self.errors.push(LocError::BorrowConflict);
-                                    }
-                                    Ownership::Borrowed(n) => {
-                                        scope.insert(name.clone(), (ty, Ownership::Borrowed(n + 1)));
-                                    }
-                                    _ => {
-                                        scope.insert(name.clone(), (ty, Ownership::Borrowed(1)));
-                                    }
-                                }
+                                moved_found = true;
                             }
                             break;
                         }
                     }
-                    if !found {
-                        self.errors.push(LocError::InferenceFailed);
+                    if moved_found {
+                        // Still return a type so compilation can continue, but error is reported
+                        if *mutable {
+                            return Type::MutRef(Box::new(ot));
+                        } else {
+                            return Type::Ref(Box::new(ot));
+                        }
+                    }
+
+                    // 2. Check aliasing rules against ALL active borrows (scope-based)
+                    // Walk borrow scopes from innermost to outermost
+                    for borrow_scope in self.borrow_stack.iter().rev() {
+                        if let Some(kind) = borrow_scope.get(&name) {
+                            if *mutable {
+                                // &mut requires exclusive access: conflicts with ANY existing borrow
+                                self.errors.push(LocError::BorrowConflict);
+                            } else {
+                                // & conflicts only with an active &mut
+                                if matches!(kind, BorrowKind::Mutable) {
+                                    self.errors.push(LocError::BorrowConflict);
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Record this borrow in the current (innermost) scope
+                    // It will be released automatically when this scope is popped.
+                    if let Some(current) = self.borrow_stack.last_mut() {
+                        if *mutable {
+                            current.insert(name, BorrowKind::Mutable);
+                        } else {
+                            // Multiple shared borrows are allowed; track count implicitly
+                            // by allowing multiple Shared entries (we just mark presence)
+                            current.insert(name, BorrowKind::Shared);
+                        }
                     }
                 }
 
@@ -385,6 +410,15 @@ impl TypeChecker {
             Expr::Assign { target, value, .. } => {
                 let _ = self.infer_expr(target);
                 let val_ty = self.infer_expr(value);
+                // Check if target variable is actively borrowed (can't assign through borrow)
+                if let Expr::Ident(name, _) = target.as_ref() {
+                    for borrow_scope in self.borrow_stack.iter() {
+                        if borrow_scope.contains_key(name) {
+                            self.errors.push(LocError::BorrowConflict);
+                            break;
+                        }
+                    }
+                }
                 // Ownership: if assigning a non-Copy value, mark target as owned
                 if let Expr::Ident(name, _) = target.as_ref() {
                     if let Some(scope) = self.env.last_mut() {
@@ -441,6 +475,12 @@ impl TypeChecker {
                             // Ownership: if arg is a variable passed by value to a non-Copy type, mark as moved
                             if let Expr::Ident(var_name, _) = arg {
                                 if !is_copy_type(&params[i]) {
+                                    // Can't move a borrowed value
+                                    for borrow_scope in self.borrow_stack.iter() {
+                                        if borrow_scope.contains_key(var_name) {
+                                            self.errors.push(LocError::BorrowConflict);
+                                        }
+                                    }
                                     if let Some(scope) = self.env.last_mut() {
                                         if let Some((ty, own)) = scope.get(var_name) {
                                             if *own == Ownership::Owned {
