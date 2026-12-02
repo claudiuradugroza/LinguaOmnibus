@@ -1,0 +1,6 @@
+# Negative test: &mut while shared borrow active → M0201_borrow_conflict
+#lingua: EN
+
+var x = 42
+var r1 = &x
+var r2 = &mut x   # M0201: mutable borrow while shared borrows live

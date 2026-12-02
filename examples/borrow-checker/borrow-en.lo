@@ -1,0 +1,17 @@
+#lingua: EN
+// Borrow checker demo — same semantics as Rust, localized keywords.
+// String is non-Copy (move-only) per spec.
+
+import std.io
+
+function main() returns Unit:
+    var s1: string = "hello"
+    var s2: string = s1          # move — s1 is moved
+    # print(s1)                  # M0101_use_after_move: s1 was moved
+
+    var r1 = &s2                 # shared borrow — OK
+    var r2 = &s2                 # multiple shared borrows — OK
+    # var r3 = &mut s2          # M0201_borrow_conflict: &mut while shared live
+
+    print("borrow checker: OK")
+    return ()
