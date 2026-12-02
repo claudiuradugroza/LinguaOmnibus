@@ -211,7 +211,7 @@ A language pack is pure data â€” a `keywords.json` file plus tests. No comp
 | Threading | âœ… (mutexes, sleep, cpu_count via FFI) |
 | Math (sqrt, exp, sin, cos, etc.) | âœ… (via FFI to libm) |
 | Effect system (IO, DB, Network, etc.) | ðŸ”¶ Syntax + tracking (not enforced) |
-| Ownership/borrowing | Implemented (move semantics, shared & mutable borrows, aliasing rules enforced) |
+| Ownership/borrowing | Implemented (move semantics, shared & mutable borrows, aliasing rules enforced, NLL release at last use) |
 | Async/await, spawn | ðŸ“‹ Parsed (not implemented) |
 | Pattern matching (match) | ðŸ”¶ Basic |
 | Closures/lambdas | ðŸ“‹ Planned |
