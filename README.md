@@ -11,7 +11,7 @@ language** with effect tracking and ownership-based memory safety. It targets
 the same problem space as Rust/Go/C++, but removes the requirement that the
 programmer know English to express intent.
 
-A working multilingual programming language â€” compiler, backends, and toolchain in Rust.
+A working multilingual programming language — compiler, backends, and toolchain in Rust.
 
 [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-2c5282?style=flat-square)](LICENSE)
 [![spec-0.1](https://img.shields.io/badge/spec-0.1-2c5282?style=flat-square)](spec/00-conventions.md)
@@ -20,7 +20,7 @@ A working multilingual programming language â€” compiler, backends, and too
 [![langpacks](https://img.shields.io/badge/langpacks-30-c9a961?style=flat-square)](langpacks/)
 [![Rust](https://img.shields.io/badge/Rust-1.75%2B-a8482a?style=flat-square)](impl/loc/)
 
-[Quick start](#quick-start) Â· [What works](#what-works-today) Â· [How it works](#how-it-works) Â· [Status](#status) Â· [Contributing](#contributing)
+[Quick start](#quick-start) · [What works](#what-works-today) · [How it works](#how-it-works) · [Status](#status) · [Contributing](#contributing)
 
 </div>
 
@@ -32,18 +32,18 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 
 ### Verified capabilities
 
-- **111 conformance tests** â€” all passing (`lotest`)
+- **111 conformance tests** — all passing (`lotest`)
 - **4 backends** produce working native binaries: C (via clang), x86_64 native, LLVM (via clang), OpenQASM 3.0
-- **30 language packs** â€” `en` and `ro` fully tested; 28 others have translated keywords
-- **FFI** â€” `extern function` declarations, tested with C and LLVM backends
-- **SIMD** â€” vector types (`f32x4`, `i32x4`, etc.) and real SSE/AVX intrinsics via FFI
-- **File I/O** â€” `read_file`/`write_file` work end-to-end (tested)
-- **Threading** â€” mutexes, sleep, cpu_count via FFI (pthreads/Windows)
-- **Interfaces/traits** â€” parsed, type-checked, and compiled (methods run correctly)
-- **Generics** â€” basic type params on functions and structs
-- **Assignment & loops** â€” memory slots (alloca/load/store) work in C and LLVM backends
+- **30 language packs** — `en` and `ro` fully tested; 28 others have translated keywords
+- **FFI** — `extern function` declarations, tested with C and LLVM backends
+- **SIMD** — vector types (`f32x4`, `i32x4`, etc.) and real SSE/AVX intrinsics via FFI
+- **File I/O** — `read_file`/`write_file` work end-to-end (tested)
+- **Threading** — mutexes, sleep, cpu_count via FFI (pthreads/Windows)
+- **Interfaces/traits** — parsed, type-checked, and compiled (methods run correctly)
+- **Generics** — basic type params on functions and structs
+- **Assignment & loops** — memory slots (alloca/load/store) work in C and LLVM backends
 - **LLM demo** - char-level bigram model: train on file, generate text (end-to-end tested). NOT a real transformer LLM.
-- **Web framework** â€” pons (RFC-0002) package with 12 modules, 4 tests, 6 locales
+- **Web framework** — pons (RFC-0002) package with 12 modules, 4 tests, 6 locales
 
 ### Quick demo
 
@@ -154,24 +154,24 @@ Three layers. Natural language stops at layer 1. Everything below sees only the 
 
 ```
 â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
-â”‚  LAYER 1 â€” Multilingual Frontend                            â”‚
+â”‚  LAYER 1 — Multilingual Frontend                            â”‚
 â”‚                                                             â”‚
-â”‚  en Â· ro Â· fr Â· de Â· es Â· ja Â· â€¦  (30 language packs)      â”‚
+â”‚  en · ro · fr · de · es · ja · â€¦  (30 language packs)      â”‚
 â”‚  per-language parsers â†’ Unified AST (byte-identical)        â”‚
 â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤
-â”‚  LAYER 2 â€” LIR (Lingua Intermediate Representation)         â”‚
+â”‚  LAYER 2 — LIR (Lingua Intermediate Representation)         â”‚
 â”‚                                                             â”‚
-â”‚  Type inference Â· constant folding Â· DCE Â· inlining         â”‚
-â”‚  Language-agnostic Â· architecture-agnostic                  â”‚
+â”‚  Type inference · constant folding · DCE · inlining         â”‚
+â”‚  Language-agnostic · architecture-agnostic                  â”‚
 â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤
-â”‚  LAYER 3 â€” Multi-target backends                            â”‚
+â”‚  LAYER 3 — Multi-target backends                            â”‚
 â”‚                                                             â”‚
-â”‚  C â†’ x86_64 Â· x86_64 native Â· LLVM Â· OpenQASM 3.0          â”‚
-â”‚  WASM (WAT) Â· ARM64 (planned) Â· RISC-V (planned)           â”‚
+â”‚  C â†’ x86_64 · x86_64 native · LLVM · OpenQASM 3.0          â”‚
+â”‚  WASM (WAT) · ARM64 (planned) · RISC-V (planned)           â”‚
 â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
 ```
 
-A language pack is pure data â€” a `keywords.json` file plus tests. No compiler changes needed. Per CONV-061, if adding a language requires touching the compiler, that's a spec bug.
+A language pack is pure data — a `keywords.json` file plus tests. No compiler changes needed. Per CONV-061, if adding a language requires touching the compiler, that's a spec bug.
 
 ---
 
@@ -297,7 +297,7 @@ See `benchmarks/` for source code and the `run-benchmark.ps1` script.
 
 ### pons (web framework)
 
-`packages/pons/` â€” multilingual-first web framework (RFC-0002). 12 modules, 4 tests, 6 locales (en, ro, fr, de, es, ja). All `.lo` files pass `loc check`.
+`packages/pons/` — multilingual-first web framework (RFC-0002). 12 modules, 4 tests, 6 locales (en, ro, fr, de, es, ja). All `.lo` files pass `loc check`.
 
 ### llm (LLM demo)
 
@@ -323,9 +323,9 @@ Honest assessment: this is an educational prototype. It demonstrates FFI, file I
 
 | Document | Status |
 |---|---|
-| SPEC-00 Conventions & Terminology | Draft â€” 12 rules |
-| SPEC-01 Lexical Structure | Draft â€” 40 rules |
-| SPEC-02 Grammar & Pack Derivation | Draft â€” 40 rules |
+| SPEC-00 Conventions & Terminology | Draft — 12 rules |
+| SPEC-01 Lexical Structure | Draft — 40 rules |
+| SPEC-02 Grammar & Pack Derivation | Draft — 40 rules |
 | SPEC-03 Type System | In progress |
 | SPEC-04 â€¦ SPEC-13 | Planned |
 | RFC-0002 pons web framework | Draft |
@@ -340,8 +340,8 @@ Honest assessment: this is an educational prototype. It demonstrates FFI, file I
 
 | Pack | Status |
 |---|---|
-| English (en) | âœ… Reference â€” fully tested |
-| Romanian (ro) | âœ… Reference â€” fully tested |
+| English (en) | âœ… Reference — fully tested |
+| Romanian (ro) | âœ… Reference — fully tested |
 | French, German, Spanish, Japanese, + 24 more | ðŸ”¶ Translated keywords, needs tests |
 
 Each pack is a `keywords.json` file. Adding a language requires no compiler changes.
@@ -386,12 +386,12 @@ LinguaOmnibus/
 
 Lingua Omnibus is governed by 13 constitutional principles. The six that shape everything:
 
-1. **Zero vendor lock-in** â€” no cloud service, no license server, no telemetry.
-2. **Spec-driven** â€” a second, independent compiler can be certified without permission.
-3. **Bootstrappable toolchain** â€” minimal C compiler â†’ Lingua Omnibus â†’ Lingua Omnibus.
-4. **Federated packages** â€” lopm registry can be self-hosted.
-5. **Open formats** â€” LIR, .lo, .ldb, lopm manifests are documented publicly.
-6. **Free learning** â€” tutorials, book, courses. Gratis, forever.
+1. **Zero vendor lock-in** — no cloud service, no license server, no telemetry.
+2. **Spec-driven** — a second, independent compiler can be certified without permission.
+3. **Bootstrappable toolchain** — minimal C compiler â†’ Lingua Omnibus â†’ Lingua Omnibus.
+4. **Federated packages** — lopm registry can be self-hosted.
+5. **Open formats** — LIR, .lo, .ldb, lopm manifests are documented publicly.
+6. **Free learning** — tutorials, book, courses. Gratis, forever.
 
 Apache 2.0. Foundation-governed. Fork-friendly by design.
 
@@ -419,7 +419,7 @@ Apache 2.0. Commercial use allowed. No one can close the ecosystem.
 
 <div align="center">
 
-Lingua Omnibus Â· Created by Claudiu Groza (Vemeth)
+Lingua Omnibus · Created by Claudiu Groza (Vemeth)
 
 "Every human mind deserves to program in its own language."
 
