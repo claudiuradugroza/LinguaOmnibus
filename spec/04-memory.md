@@ -238,3 +238,28 @@ Q5. Move out of const. Can a const binding own non-Copy data? Proposal: const im
 | 0.1 | 2026-11-20 | Initial draft. Defines ownership, borrowing, lifetimes, stack/heap, drop semantics, optional GC, quantum linear memory. |
 
 End of SPEC-04 (spec-0.1).
+2.7 Closures and capture modes
+
+MEM-070. A closure expression captures variables from its enclosing scope. Capture modes:
+- &T (shared reference): multiple shared captures MAY coexist.
+- &mut T (mutable reference): exclusive access â€” no other reference to the same value MAY exist while the closure borrows it.
+- by move (default for non-Copy types): transfers ownership into the closure.
+
+MEM-071. A closure that captures by move becomes the owner of captured non-Copy values. After a move capture, the source binding is uninitialized and MUST NOT be read (M0101_use_after_move).
+
+MEM-072. A closure that captures by &mut T borrows the variable with exclusive access. While the closure is live, no other reference (shared or mutable) to the same value MAY exist:
+- Creating &mut T while any shared reference &T to the same value is live â†’ M0201_borrow_conflict.
+- Creating &T while any &mut T closure to the same value is live â†’ M0202_borrow_conflict.
+- Assigning to a mutably borrowed variable while the closure is live â†’ M0201_borrow_conflict.
+- Reading a mutably borrowed variable directly while the closure is live â†’ M0201_borrow_conflict.
+
+MEM-073. A closure that captures by &T borrows with shared access. While shared closures are live:
+- Creating &mut T while any shared &T closure is live â†’ M0201_borrow_conflict.
+- Assigning to a shared-borrowed variable while any shared closure is live â†’ M0201_borrow_conflict (write through shared borrow).
+- Reading a shared-borrowed variable while shared closures are live â†’ OK (multiple readers allowed).
+
+MEM-074. A closure that captures by move or by &mut/&ref MAY NOT be returned from a function if the captured variable is a local stack variable (not a function parameter). Returning such a closure creates a dangling reference â†’ M0204_return_local_ref.
+
+MEM-075. NLL applies to closures: a borrow created by a closure capture is released when the closure variable's last use has passed, not merely at scope end.
+
+MEM-076. Reborrows (&mut *r1, &*r1 where r1 is itself a borrow) are NOT yet supported in spec-0.1. Using a borrow variable as the operand of another & or &mut expression is accepted syntactically but MAY produce undefined behavior until reborrow rules are formalized.
