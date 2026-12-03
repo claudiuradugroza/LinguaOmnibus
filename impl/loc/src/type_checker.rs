@@ -240,6 +240,73 @@ impl TypeChecker {
                                 },
                             );
                         }
+                        // Mark the borrowed variable as borrowed in env
+                        // so that conflicting accesses are rejected.
+                        if let Some(scope) = self.env.last_mut() {
+                            if let Some((ty, _)) = scope.get(borrowed_var) {
+                                let ty = ty.clone();
+                                if *mutable {
+                                    scope.insert(borrowed_var.clone(), (ty, Ownership::MutBorrowed));
+                                } else {
+                                    // Count shared borrows
+                                    match scope.get(borrowed_var) {
+                                        Some((_, Ownership::Borrowed(n))) => {
+                                            scope.insert(borrowed_var.clone(), (ty, Ownership::Borrowed(n + 1)));
+                                        }
+                                        _ => {
+                                            scope.insert(borrowed_var.clone(), (ty, Ownership::Borrowed(1)));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // NLL: Register closure captures in borrow_stack.
+                // When a closure captures variables by ref/mut, those variables
+                // are borrowed for the lifetime of the closure variable.
+                if let Expr::Closure { captured_vars, capture_mode, .. } = val {
+                    if let Some(current) = self.borrow_stack.last_mut() {
+                        for var_name in captured_vars {
+                            current.insert(
+                                v.name.clone(),
+                                BorrowEntry {
+                                    borrowed_var: var_name.clone(),
+                                    kind: match capture_mode {
+                                        CaptureMode::Move => BorrowKind::Mutable,
+                                        CaptureMode::Shared => BorrowKind::Shared,
+                                        CaptureMode::Mutable => BorrowKind::Mutable,
+                                    },
+                                },
+                            );
+                        }
+                        // Mark captured variables as borrowed in env
+                        if let Some(scope) = self.env.last_mut() {
+                            for var_name in captured_vars {
+                                if let Some((ty, _)) = scope.get(var_name) {
+                                    let ty = ty.clone();
+                                    match capture_mode {
+                                        CaptureMode::Mutable => {
+                                            scope.insert(var_name.clone(), (ty, Ownership::MutBorrowed));
+                                        }
+                                        CaptureMode::Shared => {
+                                            match scope.get(var_name) {
+                                                Some((_, Ownership::Borrowed(n))) => {
+                                                    scope.insert(var_name.clone(), (ty, Ownership::Borrowed(n + 1)));
+                                                }
+                                                _ => {
+                                                    scope.insert(var_name.clone(), (ty, Ownership::Borrowed(1)));
+                                                }
+                                            }
+                                        }
+                                        CaptureMode::Move => {
+                                            // Move capture: mark as moved
+                                            scope.insert(var_name.clone(), (ty, Ownership::Moved));
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -397,8 +464,28 @@ impl TypeChecker {
                 })
                 .map(|(name, _)| name.clone())
                 .collect();
-            for name in to_release {
-                current.remove(&name);
+            for borrow_var_name in to_release {
+                current.remove(&borrow_var_name);
+                // Restore ownership of the borrowed variable
+                // Count remaining active borrows on this variable
+                let remaining_borrows: Vec<&BorrowEntry> = current
+                    .values()
+                    .filter(|e| e.borrowed_var == borrow_var_name)
+                    .collect();
+                if let Some(scope) = self.env.last_mut() {
+                    if let Some((ty, _)) = scope.get(&borrow_var_name) {
+                        let ty = ty.clone();
+                        if remaining_borrows.is_empty() {
+                            // No more borrows on this variable - restore to Owned
+                            scope.insert(borrow_var_name.clone(), (ty, Ownership::Owned));
+                        } else if remaining_borrows.iter().all(|e| matches!(e.kind, BorrowKind::Shared)) {
+                            // Only shared borrows remain - count them
+                            let count = remaining_borrows.len();
+                            scope.insert(borrow_var_name.clone(), (ty, Ownership::Borrowed(count)));
+                        }
+                        // If any MutBorrowed remains, stay as MutBorrowed (already set)
+                    }
+                }
             }
         }
     }
@@ -559,6 +646,10 @@ impl TypeChecker {
                         // Ownership: report use of moved variables
                         if *ownership == Ownership::Moved {
                             self.errors.push(LocError::UseAfterMove { binding: name.clone() });
+                        }
+                        // Ownership: cannot use a mutably borrowed variable directly
+                        if *ownership == Ownership::MutBorrowed {
+                            self.errors.push(LocError::BorrowConflict);
                         }
                         return ty.clone();
                     }

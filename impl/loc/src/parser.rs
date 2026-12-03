@@ -1299,7 +1299,7 @@ impl Parser {
                 self.advance(); // consume 'move'
                 if matches!(self.peek(), Token::BitOr) {
                     self.advance(); // consume '|'
-                    return self.parse_closure(CaptureMode::Move);
+                    return self.parse_closure(true);
                 }
                 // Not a closure: restore and let 'move' be parsed as identifier
                 self.pos = saved;
@@ -1307,7 +1307,7 @@ impl Parser {
             }
             Token::BitOr => {
                 self.advance(); // consume '|'
-                self.parse_closure(CaptureMode::Shared)
+                self.parse_closure(false)
             }
             _ => self.parse_postfix(),
         }
@@ -1315,7 +1315,7 @@ impl Parser {
 
     /// Parse a closure expression: |params| { body } with optional capture spec.
     /// Caller has already consumed the leading '|' (and optionally 'move').
-    fn parse_closure(&mut self, capture_mode: CaptureMode) -> LocResult<Expr> {
+    fn parse_closure(&mut self, is_move: bool) -> LocResult<Expr> {
         // Parse parameters: x, y, z
         let mut params: Vec<Param> = Vec::new();
         loop {
@@ -1339,6 +1339,13 @@ impl Parser {
                 self.advance(); // consume ','
             }
         }
+
+        // Determine capture mode based on 'move' keyword
+        let mut capture_mode = if is_move {
+            CaptureMode::Move
+        } else {
+            CaptureMode::Shared
+        };
 
         // Parse optional capture spec: capture(s by ref) or capture(s by mut)
         let mut captured_vars: Vec<String> = Vec::new();
@@ -1366,9 +1373,8 @@ impl Parser {
                     t => return Err(LocError::Internal(format!("expected 'ref' or 'mut' after 'by', got {:?}", t))),
                 };
                 captured_vars.push(var_name.clone());
-                // Store per-variable capture mode — for now we use the closure-level mode
-                // but track which vars are captured
-                let _ = cap_mode;
+                // Override capture mode based on what was specified
+                capture_mode = cap_mode;
                 if matches!(self.peek(), Token::Comma) {
                     self.advance(); // consume ','
                 } else {
