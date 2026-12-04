@@ -176,7 +176,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | LLVM | ✅ Functional (core) | LIR → LLVM IR → clang. Same 25-example subset; no float/string type tracking yet. |
 | x86_64 native | ⚠️ Experimental | Hello works; recursion and loops produce wrong results (`fib(10)` → 7, while-loop sum → 0). |
 | OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build`. |
-| WASM | ⚠️ Experimental | WAT emitter + `wat2wasm`. |
+| WASM | ⚠️ Experimental | WAT emitter only; hello WAT does not implement printing yet. |
 | ARM64 | 🔜 Planned | Stub. |
 | RISC-V | 🔜 Planned | Stub. |
 | PowerPC | 🔜 Planned | Stub. |

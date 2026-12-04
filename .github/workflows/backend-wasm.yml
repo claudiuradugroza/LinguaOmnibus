@@ -1,24 +1,27 @@
-name: Backend WASM Tests
-on: [push, pull_request]
+name: Backend WASM (experimental, manual)
+
+# The WASM WAT emitter is a separate experimental tool, not part of
+# `loc build`. This workflow is manual-only; it verifies that the emitter
+# produces WAT for the hello-world LIR. It does not claim a runnable WASM
+# binary. See docs/proof.md, "What is not claimed".
+on:
+  workflow_dispatch:
+
 jobs:
-  test-wasm:
+  wat-smoke:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install wasmtime
-        run: curl https://wasmtime.dev/install.sh -sSf | bash
-
-      - name: Build loc
-        run: cargo build --release --manifest-path impl/loc/Cargo.toml
-
-      - name: Compile hello-world for WASM
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build loc and wasm emitter
         run: |
-          ./impl/loc/target/release/loc build examples/hello-world/hello-en.lo \
-            --target=wasm32-wasip2 \
-            -o /tmp/hello.wasm
-
-      - name: Run with wasmtime
+          cargo build --release --manifest-path impl/loc/Cargo.toml
+          cargo build --release --manifest-path impl/wasm/Cargo.toml
+      - name: Emit LIR and WAT
         run: |
-          wasmtime run /tmp/hello.wasm
-        # Expected output: Hello, world!
+          ./impl/target/release/loc emit-lir examples/hello-world/hello-en.lo > /tmp/hello.lir
+          ./impl/target/release/wasm /tmp/hello.lir --wat > /tmp/hello.wat
+          grep -q "(module" /tmp/hello.wat
+          grep -q "wasi_snapshot_preview1" /tmp/hello.wat
+          echo "WAT emitted (experimental; not executed)."

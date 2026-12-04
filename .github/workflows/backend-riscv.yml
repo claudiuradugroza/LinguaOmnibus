@@ -1,27 +1,17 @@
-name: Backend RISC-V Tests
-on: [push, pull_request]
+name: Backend RISC-V (not implemented)
+
+# The RISC-V backend is a stub: impl/backends prints a placeholder and no
+# code is generated. This workflow is manual-only so it does not report a
+# false failure on every push. See docs/proof.md, "What is not claimed".
+on:
+  workflow_dispatch:
+
 jobs:
-  test-riscv:
+  status:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Install QEMU user-mode
-        run: sudo apt-get update && sudo apt-get install -y qemu-user-static
-
-      - name: Install cross-compiler
-        run: sudo apt-get install -y gcc-riscv64-linux-gnu
-
-      - name: Build loc
-        run: cargo build --release --manifest-path impl/loc/Cargo.toml
-
-      - name: Compile hello-world for RISC-V
+      - name: Report backend status
         run: |
-          ./impl/loc/target/release/loc build examples/hello-world/hello-en.lo \
-            --target=riscv64-unknown-linux-gnu \
-            -o /tmp/hello-riscv
-
-      - name: Run under QEMU
-        run: |
-          qemu-riscv64-static -L /usr/riscv64-linux-gnu /tmp/hello-riscv
-        # Expected output: Hello, world!
+          echo "RISC-V code generation is not implemented yet."
+          echo "The RISC-V entry in impl/backends is a placeholder; no binary can be produced."
+          echo "See docs/proof.md and IMPLEMENTATION_STATUS.md."

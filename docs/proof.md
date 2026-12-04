@@ -266,7 +266,10 @@ The following are explicitly **not** guaranteed today:
    comparison; current output is slower than hand-written C/Rust.
 10. **QASM integration into `loc build`.** The emitter is a separate tool.
 11. **WASM, ARM64, RISC-V, PowerPC production readiness.** WASM is
-    experimental; the other targets are stubs.
+    experimental; the other targets are stubs. Their GitHub workflows are
+    manual-only status notices, not tests: ARM64/RISC-V/PowerPC report that
+    code generation is absent, and WASM only checks that the WAT emitter
+    produces output. None of them claim a runnable binary.
 
 If a claim in the README is not backed by a row in this document, treat it as
 aspirational rather than verified.
