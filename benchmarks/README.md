@@ -20,11 +20,11 @@ integer arithmetic.
 | Native C (-O3 -march=native) | 1ms | Hand-written C |
 | Rust (rustc -O3) | 1ms | Hand-written Rust |
 
-Honest assessment: LO is **comparable** to native C and Rust, within the same
-order of magnitude (31ms vs 1ms). The C and LLVM backends perform identically
-for this workload. This is expected for a spec-0.1 compiler without advanced
-optimizations (inlining, loop optimization, vectorization). LO prioritizes
-correctness and multilingual support over peak performance.
+Honest assessment: these numbers are **indicative only**. LO was roughly 30×
+slower than hand-written C and Rust on this single workload (31 ms vs 1 ms) on
+one machine, with no statistical analysis. The C and LLVM backends performed
+similarly for this workload. LO prioritizes correctness and multilingual
+support over peak performance at spec-0.1; this is not a performance claim.
 
 Run with:
 ```bash

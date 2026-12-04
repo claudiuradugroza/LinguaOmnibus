@@ -88,6 +88,8 @@ impl LirEmitter {
 
         self.output.push_str(&format!("  fn {} : ({}) -> {}\n", f.name, params_str, ret_str));
         self.output.push_str("  entry:\n");
+        // Reset register counter for each function to ensure canonical LIR
+        self.reg_counter = 0;
         let has_return = self.block_has_return(&f.body);
         self.emit_block(&f.body);
         if !has_return {
@@ -159,7 +161,7 @@ impl LirEmitter {
     fn emit_statement(&mut self, stmt: &Statement) {
         match stmt {
             Statement::VarDecl(v) => {
-                let slot = format!("%var_{}", v.name);
+                let slot = self.new_reg();
                 let ty_name = v.ty.as_ref().map(|t| t.lir_name()).unwrap_or_else(|| {
                     // infer from value
                     if let Some(val) = &v.value {
@@ -265,7 +267,7 @@ impl LirEmitter {
                 self.var_types.insert(v.name.clone(), ty);
             }
             Statement::ConstDecl(c) => {
-                let slot = format!("%var_{}", c.name);
+                let slot = self.new_reg();
                 let ty_name = c.ty.lir_name();
                 self.output.push_str(&format!("    {} = alloca {}\n", slot, ty_name));
                 let val_reg = self.emit_expr(&c.value);

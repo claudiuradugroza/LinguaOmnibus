@@ -1,8 +1,8 @@
-﻿<div align="center">
+<div align="center">
 
 # Lingua Omnibus
 
-**Program in any human language. Get byte-identical machine code.**
+**Program in any human language. Compile to the same program.**
 
 ## Paradigm
 
@@ -12,35 +12,67 @@ A working multilingual programming language — compiler, backends, and toolchai
 
 [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-2c5282?style=flat-square)](LICENSE)
 [![spec-0.1](https://img.shields.io/badge/spec-0.1-2c5282?style=flat-square)](spec/00-conventions.md)
-[![tests](https://img.shields.io/badge/tests-111%20passing-2d6a4f?style=flat-square)](tests/conformance/)
+[![tests](https://img.shields.io/badge/tests-115%20passing-2d6a4f?style=flat-square)](tests/)
 [![backends](https://img.shields.io/badge/backends-4-2d6a4f?style=flat-square)](#backends)
 [![langpacks](https://img.shields.io/badge/langpacks-30-c9a961?style=flat-square)](langpacks/)
 [![Rust](https://img.shields.io/badge/Rust-1.75%2B-a8482a?style=flat-square)](impl/loc/)
 
-[Quick start](#quick-start) · [What works](#what-works-today) · [How it works](#how-it-works) · [Status](#status) · [Contributing](#contributing)
+[Quick start](#quick-start) · [What works](#what-works-today) · [How it works](#how-it-works) · [Proof](docs/proof.md) · [Status](IMPLEMENTATION_STATUS.md) · [Contributing](#contributing)
 
 </div>
 
 ---
 
+## Quick start
+
+Prerequisites: Rust 1.75+ and clang/LLVM on `PATH`.
+
+```powershell
+cargo build --release --manifest-path impl/loc/Cargo.toml
+
+impl/target/release/loc.exe check examples/hello-world/hello-en.lo
+impl/target/release/loc.exe run examples/hello-world/hello-en.lo
+# Hello, world!
+
+impl/target/release/loc.exe run examples/fibonacci/fibonacci-en.lo
+# 55
+```
+
+On Linux/macOS, use `impl/target/release/loc` (no `.exe`).
+
+The same commands work in Arabic and Chinese:
+
+```powershell
+impl/target/release/loc.exe run examples/hello-world/hello-ar.lo   # مرحبا، العالم!
+impl/target/release/loc.exe run examples/hello-world/hello-zh.lo   # 你好，世界！
+```
+
+Full build, test, and troubleshooting instructions: [`docs/QUICK_START.md`](docs/QUICK_START.md).
+
+---
+
 ## What works today
 
-Lingua Omnibus (LO) is a multilingual programming language. You write code in your natural language using localized keywords, and the compiler produces native binaries. The same program in different languages compiles to **byte-identical machine code**.
+Lingua Omnibus (LO) is a multilingual programming language. You write code in your natural language using localized keywords, and the compiler produces native binaries. The same program in different languages produces the same canonical AST (after normalizing string data and identifier spelling) and the same LIR structure (after normalizing string data).
 
 ### Verified capabilities
 
-- **111 conformance tests** — all passing (`lotest`)
-- **4 backends** produce working native binaries: C (via clang), x86_64 native, LLVM (via clang), OpenQASM 3.0
-- **30 language packs** — `en` and `ro` fully tested; 28 others have translated keywords
-- **FFI** — `extern function` declarations, tested with C and LLVM backends
-- **SIMD** — vector types (`f32x4`, `i32x4`, etc.) and real SSE/AVX intrinsics via FFI
-- **File I/O** — `read_file`/`write_file` work end-to-end (tested)
+- **115 tests** — 106 conformance + 9 negative, all passing (`lotest`)
+- **Cross-language parity** — 19 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
+- **Backend equivalence** — C and LLVM agree on stdout and exit code for 25 supported-core examples
+- **30 language packs** — English, Romanian, French, Arabic, and Chinese are exercised by examples; 25 packs have translated keywords only
+- **Arabic and Chinese** — parse, type-check, run, and print correct output; both are in the backend-equivalence set
+- **FFI** — `extern function` declarations are parsed and emitted; linking depends on the external symbols
+- **SIMD** — vector types (`f32x4`, `i32x4`, etc.) and SSE/AVX kernels via FFI
+- **File I/O** — `read_file`/`write_file` via FFI (covered by conformance tests; backend coverage is partial)
 - **Threading** — mutexes, sleep, cpu_count via FFI (pthreads/Windows)
-- **Interfaces/traits** — parsed, type-checked, and compiled (methods run correctly)
+- **Interfaces/traits** — basic parse/type-check/codegen support
 - **Generics** — basic type params on functions and structs
-- **Assignment & loops** — memory slots (alloca/load/store) work in C and LLVM backends
-- **LLM demo** - char-level bigram model: train on file, generate text (end-to-end tested). NOT a real transformer LLM.
+- **Assignment & loops** — memory slots (`alloca`/`load`/`store`) work in the C and LLVM backends for the supported core
+- **LLM demo** — char-level bigram model: train on file, generate text. **Not** a real transformer LLM.
 - **Web framework** — pons (RFC-0002) package with 12 modules, 4 tests, 6 locales
+
+The exact scope, commands, and known gaps are in [`docs/proof.md`](docs/proof.md).
 
 ### Quick demo
 
@@ -65,20 +97,19 @@ The same program in Romanian:
 
 ```lo
 #lingua: RO
-funcție fib(n: intreg) returnează intreg:
+funcție fib(n: int32) returnează int32:
     dacă n <= 1 atunci:
         returnează n
-    variabilă a = fib(n - 1)
-    variabilă b = fib(n - 2)
-    returnează a + b
+    altfel:
+        returnează fib(n - 1) + fib(n - 2)
 
 funcție main() returnează Unit:
-    variabilă rezultat = fib(10)
-    print(rezultat)
+    variabilă rez = fib(10)
+    print(rez)
     returnează ()
 ```
 
-Both produce **byte-identical** LIR and native binaries.
+Both produce the same AST (string data and identifier spelling normalized) and the same LIR (string data normalized), and print `55`.
 
 ---
 
@@ -92,11 +123,11 @@ funcție main()                  function main()                 fonction main()
     returnează ()                   return ()                   retourne ()
 ```
 
-— identical AST — identical LIR — identical binary
+— same AST shape — same LIR structure (string data aside) — equivalent behavior
 
 ```text
 lir 1.2.0
-module main
+module main {
   fn main : () -> unit
   entry:
     %r1 = const.str "..."
@@ -106,6 +137,10 @@ module main
 }
 ```
 
+The LIR shown is normalized: the string literal is the only difference between
+the three variants. Machine-code bytes are not claimed to be identical; C and
+LLVM behavior is compared in the backend-equivalence check.
+
 ## How it works
 
 Three layers. Natural language stops at layer 1. Everything below sees only the unified AST and the LIR.
@@ -114,18 +149,18 @@ Three layers. Natural language stops at layer 1. Everything below sees only the 
 ┌─────────────────────────────────────────────────────────────────┐
 │  LAYER 1 — Multilingual Frontend                                │
 │                                                                 │
-│  en · ro · fr · de · es · ja · …  (30 language packs)           │
-│  per-language parsers → Unified AST (byte-identical)            │
+│  en · ro · fr · ar · zh · …  (30 language packs)                │
+│  shared lexer/parser + per-language keywords → unified AST      │
 ├─────────────────────────────────────────────────────────────────┤
 │  LAYER 2 — LIR (Lingua Intermediate Representation)             │
 │                                                                 │
-│  Type inference · constant folding · DCE · inlining             │
+│  LIR emission · deterministic registers · type annotations      │
 │  Language-agnostic · architecture-agnostic                      │
 ├─────────────────────────────────────────────────────────────────┤
 │  LAYER 3 — Multi-target backends                                │
 │                                                                 │
-│  C → x86_64 · x86_64 native · LLVM · OpenQASM 3.0               │
-│  WASM (WAT) · ARM64 (planned) · RISC-V (planned)                │
+│  C → x86_64 · LLVM (verified core) · x86_64 (experimental)      │
+│  OpenQASM 3.0 · WASM (experimental) · ARM64/RISC-V (planned)    │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -137,14 +172,14 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 
 | Backend | Status | Notes |
 |---|---|---|
-| C → x86_64 | ✅ Production | LIR → C99 → clang. Reference implementation. |
-| x86_64 native | ✅ Production | Direct assembly, no C dependency. |
-| LLVM | ✅ Functional | LIR → LLVM IR → clang. Hello, fib, FFI tested. |
-| OpenQASM 3.0 | ✅ Production | Bell circuit + Hadamard verified. |
-| WASM | ⚠️ Experimental | WAT emitter + wat2wasm binary. |
-| ARM64 | 🔜 Planned | QEMU user-mode CI ready. |
-| RISC-V | 🔜 Planned | QEMU user-mode CI ready. |
-| PowerPC | 🔜 Planned | QEMU user-mode CI ready. |
+| C → x86_64 | ✅ Functional | LIR → C99 → clang. Reference backend; 25-example equivalence subset. Float/string typing and dynamic array indexing have known gaps. |
+| LLVM | ✅ Functional (core) | LIR → LLVM IR → clang. Same 25-example subset; no float/string type tracking yet. |
+| x86_64 native | ⚠️ Experimental | Hello works; recursion and loops produce wrong results (`fib(10)` → 7, while-loop sum → 0). |
+| OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build`. |
+| WASM | ⚠️ Experimental | WAT emitter + `wat2wasm`. |
+| ARM64 | 🔜 Planned | Stub. |
+| RISC-V | 🔜 Planned | Stub. |
+| PowerPC | 🔜 Planned | Stub. |
 
 ---
 
@@ -152,27 +187,27 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 
 | Feature | Status |
 |---|---|
-| Keywords in 30 languages | ✅ (en, ro fully tested; 28 with translated keywords) |
+| Keywords in 30 languages | ✅ (en, ro, fr, ar, zh exercised by examples; 25 translated only) |
 | Indentation-based blocks | ✅ Production |
 | Multi-word keywords (UTF-8) | ✅ |
 | Functions, structs, enums | ✅ |
 | If/else, while, for, match | ✅ |
 | Variables, constants | ✅ |
 | Assignment (including in loops) | ✅ (memory slots) |
-| Arrays (syntax) | ✅ (type-checked) |
+| Arrays (syntax) | ✅ syntax/type-check; ⚠️ C backend lacks dynamic indexing |
 | SIMD vector types (f32x4, i32x4, ...) | ✅ |
-| SIMD operations (+, -, *, / on vectors) | ✅ (compiles to real SSE/AVX) |
+| SIMD operations (+, -, *, / on vectors) | ✅ (SSE/AVX kernels via FFI; not in backend-equivalence) |
 | Generics (basic) | ✅ (type params on functions/structs) |
-| Interfaces/traits | ✅ (parsed, type-checked, compiled, methods run) |
-| FFI (extern function) | ✅ (C + LLVM backends, tested) |
-| File I/O | ✅ (read_file, write_file via FFI) |
+| Interfaces/traits | ✅ basic (parse, type-check, codegen) |
+| FFI (extern function) | ✅ declarations; linking depends on external symbols |
+| File I/O | ✅ (read_file, write_file via FFI; backend coverage partial) |
 | Threading | ✅ (mutexes, sleep, cpu_count via FFI) |
 | Math (sqrt, exp, sin, cos, etc.) | ✅ (via FFI to libm) |
 | Effect system (IO, DB, Network, etc.) | ⚠️ Syntax + tracking (not enforced) |
 | Ownership/borrowing | Implemented (move semantics, shared & mutable borrows, aliasing rules enforced, NLL release at last use) |
 | Async/await, spawn | 🔜 Parsed (not implemented) |
 | Pattern matching (match) | ⚠️ Basic |
-| Closures/lambdas | 🔜 Planned |
+| Closures/lambdas | ⚠️ Frontend + LIR only (no backend codegen) |
 | Macros | 🔜 Planned |
 
 ---
@@ -196,55 +231,57 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 
 | Tool | Status | Notes |
 |---|---|---|
-| loc (compiler) | ✅ Production | build, run, check, dump-ast, emit-lir |
-| lotest (test runner) | ✅ Production | 111 tests (107 conformance + 4 negative), all passing |
-| lopm (package manager) | ⚠️ Functional | init, install, publish, list, check, version |
-| lolsp (language server) | ⚠️ Functional | JSON-RPC, autocomplete, hover, diagnostics |
-| lofmt (formatter) | ⚠️ Functional | basic + --check + --ast |
-| lodoc (doc generator) | ⚠️ Functional | basic |
-| linguadb | ⚠️ Functional | in-memory, ACID transactions |
-| security | ⚠️ Functional | default-deny, capabilities, lopm.toml parsing |
+| loc (compiler) | ✅ Functional | build, run, check, dump-ast, emit-lir |
+| lotest (test runner) | ✅ Functional | 115 tests (106 conformance + 9 negative), all passing |
+| lopm (package manager) | ⚠️ Partial | init, install, publish, list, check, version; not end-to-end tested |
+| lolsp (language server) | ⚠️ Partial | JSON-RPC, autocomplete, hover, diagnostics; not end-to-end tested |
+| lofmt (formatter) | ⚠️ Basic | basic + --check + --ast |
+| lodoc (doc generator) | ⚠️ Basic | basic |
+| linguadb | ⚠️ Partial | in-memory, ACID transactions |
+| security | ⚠️ Partial | default-deny, capabilities, lopm.toml parsing |
 
 ---
 
 ## Examples
 
-14 demo programs, each in English and Romanian:
+20 example programs, 49 `.lo` files, across English, Romanian, French, Arabic, and Chinese. All 49 pass `loc check`.
 
-| Example | Description |
-|---|---|
-| hello-world | Print "Hello, world!" |
-| fibonacci | Recursive fibonacci (returns 55) |
-| variables | Variable declarations and types |
-| if-else | Nested conditionals |
-| while-loop | Loop with counter |
-| functions | Function calls |
-| arrays | Array indexing |
-| structs | Struct declarations |
-| enums | Enum declarations |
-| option-result | Option and Result types |
-| quantum | Quantum circuit simulation |
-| bell-circuit | Bell state (OpenQASM) |
-| database | Database query (syntax demo) |
-| visitor-app | Visitor pattern (syntax demo) |
-| borrow-checker | Borrow checker demo (move, shared & mutable borrows) |
+| Example | Languages | Description |
+|---|---|---|
+| hello-world | EN, RO, FR, AR, ZH | Print a greeting; all 5 variants pass AST/LIR parity and C/LLVM equivalence |
+| fibonacci | EN, RO, AR, ZH | Recursive Fibonacci; prints 55 |
+| variables | EN, RO | Variable declarations and types (C float printing has a known bug) |
+| if-else | EN, RO | Nested conditionals |
+| while-loop | EN, RO | Loop with counter |
+| functions | EN, RO | Function calls |
+| arrays | EN, RO | Array indexing (C backend lacks `index`; LLVM result is wrong) |
+| structs | EN, RO | Struct declarations |
+| enums | EN, RO | Enum declarations |
+| option-result | EN, RO | Option and Result types |
+| quantum | EN, RO | Quantum circuit syntax; QASM emitter path |
+| bell-circuit | EN, RO | Bell state; verified with the QASM emitter |
+| database | EN, RO | Database query syntax |
+| visitor-app | EN, RO | Visitor pattern |
+| borrow-checker | EN, RO, FR | Move and borrow demo; C backend cannot compile it yet |
+| cli-tool | EN, RO, FR | File I/O and loops; not in the non-interactive backend check |
+| http-server | EN, RO, FR | HTTP server demo; long-running, not in the backend check |
+| json-parser | EN, RO, FR | Parser demo; outside the supported core |
+| closure | EN, RO, FR | Closure syntax and LIR; no backend codegen |
+| ffi-demo | EN | FFI declaration demo; requires external symbols to link |
 
-All examples pass `loc check`.
+The supported-core subset used by the backend-equivalence check is listed in
+[`docs/proof.md`](docs/proof.md).
 
 ## Benchmarks
 
-Micro-benchmarks comparing LO against native C and Rust. All compiled with `-O3 -march=native`, 5 runs, median reported.
+`benchmarks/fib/` contains an indicative naive `fib(30)` micro-benchmark. On the
+development machine used for the last run, the LO C and LLVM backends were
+roughly 30× slower than hand-written C and Rust (about 31 ms vs 1 ms).
 
-| Implementation | Median Time | Notes |
-|---|---|---|
-| LO C backend | 31ms | Via clang transpilation |
-| LO LLVM backend | 31ms | Direct LLVM IR |
-| Native C | 1ms | Hand-written C |
-| Rust | 1ms | Hand-written Rust |
-
-Honest assessment: LO is **comparable** to native C and Rust, within the same order of magnitude. The C and LLVM backends perform identically for this workload (naive recursive fib(30) = 832040 calls). LO prioritizes correctness and multilingual support over peak performance at spec-0.1.
-
-See `benchmarks/` for source code and the `run-benchmark.ps1` script.
+This is **not** a rigorous benchmark: it is a single workload on one machine,
+compiled with `-O3 -march=native`, with no statistical analysis. It reflects a
+spec-0.1 compiler without advanced optimization, not a performance claim. See
+`benchmarks/README.md` for the source and script.
 
 ---
 
@@ -295,9 +332,12 @@ Honest assessment: this is an educational prototype. It demonstrates FFI, file I
 
 | Pack | Status |
 |---|---|
-| English (en) | ✅ Reference — fully tested |
-| Romanian (ro) | ✅ Reference — fully tested |
-| French, German, Spanish, Japanese, + 24 more | ⚠️ Translated keywords, needs tests |
+| English (en) | ✅ Reference — examples + parity + backend equivalence |
+| Romanian (ro) | ✅ Reference — examples + parity + backend equivalence |
+| French (fr) | ✅ Example parity; hello-fr in backend equivalence |
+| Arabic (ar) | ✅ hello + fibonacci run; parity + backend equivalence |
+| Chinese (zh) | ✅ hello + fibonacci run; parity + backend equivalence |
+| German, Spanish, Japanese, + 22 more | ⚠️ Translated keywords only; no end-to-end tests yet |
 
 Each pack is a `keywords.json` file. Adding a language requires no compiler changes.
 
@@ -327,12 +367,12 @@ LinguaOmnibus/
 │   ├── pons/                Web framework (RFC-0002)
 │   └── llm/                 LLM demo package
 ├── tests/
-│   ├── conformance/         107 conformance tests
-│   └── negative/            4 negative tests
-├── examples/                14 demo programs (EN + RO)
-├── docs/                    Book, tutorials, guides
+│   ├── conformance/         106 conformance tests
+│   └── negative/            9 negative tests
+├── examples/                20 programs, 49 .lo files (EN/RO/FR/AR/ZH)
+├── docs/                    Quick start, proof, book, tutorials
 ├── governance/              CHARTER, CONTRIBUTING, MAINTAINERS
-└── ci/                      Conformance gate, reproducible build
+└── ci/                      Parity, backend, UTF-8, and keyword checks
 ```
 
 ---
@@ -362,7 +402,7 @@ You don't need to be a compiler engineer to contribute. Five entry points:
 | Easy | Translate the tutorial | 2 hours |
 | Medium | Write a conformance test for an uncovered rule | 1–2 hours |
 | Medium | Implement a pons route handler feature | 1 day |
-| Hard | Complete the LLVM backend | weeks |
+| Hard | Extend backend coverage (closures, quantum, arrays) | weeks |
 
 Read `CONTRIBUTING.md` for the full guide. Discussion happens on GitHub Discussions.
 

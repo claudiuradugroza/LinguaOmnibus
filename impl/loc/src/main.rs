@@ -162,7 +162,15 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             let be = backend::select_backend(&backend);
             match be.emit(&lir) {
                 Ok(binary) => {
-                    let output_path = std::env::temp_dir().join("loc-run");
+                    // Unique per-process path so concurrent `loc run` calls do not race.
+                    let nanos = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0);
+                    let mut name = format!("loc-run-{}-{}", std::process::id(), nanos);
+                    #[cfg(windows)]
+                    name.push_str(".exe");
+                    let output_path = std::env::temp_dir().join(name);
                     std::fs::write(&output_path, &binary)
                         .map_err(|e| error::LocError::IoError(format!("cannot write binary: {}", e)))?;
                     #[cfg(unix)]
@@ -175,6 +183,7 @@ fn run_command(cmd: Commands) -> LocResult<()> {
                     let status = std::process::Command::new(&output_path)
                         .status()
                         .map_err(|e| error::LocError::IoError(format!("cannot run: {}", e)))?;
+                    let _ = std::fs::remove_file(&output_path);
                     if !status.success() {
                         return Err(error::LocError::Internal(format!("exit code: {}", status.code().unwrap_or(-1))));
                     }
@@ -375,7 +384,8 @@ fn dump_ast_canonical(file: &File) -> String {
         if i > 0 { s.push(','); }
         s.push_str(&dump_item(item));
     }
-    s.push_str("],\"lingua_meta\":{\"pack\":\"en\",\"tokens\":[]}}");
+    let pack = file.lingua.as_deref().unwrap_or("en");
+    s.push_str(&format!("],\"lingua_meta\":{{\"pack\":\"{}\",\"tokens\":[]}}}}", pack));
     s.push('\n');
     s
 }
@@ -449,7 +459,10 @@ fn dump_expr(e: &Expr) -> String {
     match e {
         Expr::Literal(Literal::Int(v), _) => format!("{{\"kind\":\"Literal\",\"lit_kind\":\"int\",\"value\":{}}}", v),
         Expr::Literal(Literal::Float(v), _) => format!("{{\"kind\":\"Literal\",\"lit_kind\":\"float\",\"value\":{}}}", v),
-        Expr::Literal(Literal::String(s), _) => format!("{{\"kind\":\"Literal\",\"lit_kind\":\"string\",\"value\":\"{}\"}}", s),
+        Expr::Literal(Literal::String(s), _) => format!(
+            "{{\"kind\":\"Literal\",\"lit_kind\":\"string\",\"value\":{}}}",
+            serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string())
+        ),
         Expr::Literal(Literal::Bool(b), _) => format!("{{\"kind\":\"Literal\",\"lit_kind\":\"bool\",\"value\":{}}}", b),
         Expr::Ident(name, _) => format!("{{\"kind\":\"Ident\",\"name\":\"{}\"}}", name),
         Expr::BinaryOp { op, left, right, .. } => {

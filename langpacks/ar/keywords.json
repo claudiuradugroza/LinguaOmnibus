@@ -5,195 +5,58 @@
     "direction": "rtl",
     "unicode_normalization": "NFC",
     "grammar_variant": "svo",
-    "version": "2026-11-22",
+    "version": "2026-11-20",
     "keywords": {
-        "KW_FUNCTION": [
-            "function"
-        ],
-        "KW_RETURN": [
-            "return"
-        ],
-        "KW_VAR": [
-            "var"
-        ],
-        "KW_CONST": [
-            "const"
-        ],
-        "KW_IF": [
-            "if",
-            "IF"
-        ],
-        "KW_ELSE": [
-            "else",
-            "ELSE"
-        ],
-        "KW_WHILE": [
-            "while",
-            "WHILE"
-        ],
-        "KW_FOR": [
-            "for",
-            "FOR"
-        ],
-        "KW_IN": [
-            "in",
-            "IN"
-        ],
-        "KW_BREAK": [
-            "break",
-            "BREAK"
-        ],
-        "KW_CONTINUE": [
-            "continue",
-            "CONTINUE"
-        ],
-        "KW_MATCH": [
-            "match",
-            "MATCH"
-        ],
-        "KW_STRUCT": [
-            "struct",
-            "STRUCT"
-        ],
-        "KW_ENUM": [
-            "enum",
-            "ENUM"
-        ],
-        "KW_INTERFACE": [
-            "interface",
-            "INTERFACE"
-        ],
-        "KW_IMPL": [
-            "impl",
-            "IMPL"
-        ],
-        "KW_IMPORT": [
-            "import",
-            "IMPORT"
-        ],
-        "KW_EXPORT": [
-            "export",
-            "EXPORT"
-        ],
-        "KW_THEN": [
-            "then",
-            "THEN"
-        ],
-        "KW_TRUE": [
-            "true",
-            "TRUE"
-        ],
-        "KW_FALSE": [
-            "false",
-            "FALSE"
-        ],
-        "KW_UNIT": [
-            "Unit",
-            "UNIT"
-        ],
-        "KW_NULL": [
-            "null",
-            "NULL"
-        ],
-        "KW_AND": [
-            "and",
-            "AND"
-        ],
-        "KW_OR": [
-            "or",
-            "OR"
-        ],
-        "KW_NOT": [
-            "not",
-            "NOT"
-        ],
-        "KW_QUANTUM": [
-            "quantum",
-            "QUANTUM"
-        ],
-        "KW_QUBIT": [
-            "qubit",
-            "QUBIT"
-        ],
-        "KW_MEASURE": [
-            "measure",
-            "MEASURE"
-        ],
-        "KW_EFFECT": [
-            "effect",
-            "EFFECT"
-        ],
-        "KW_WITH": [
-            "with",
-            "WITH"
-        ],
-        "KW_TRY": [
-            "try",
-            "TRY"
-        ],
-        "KW_CATCH": [
-            "catch",
-            "CATCH"
-        ],
-        "KW_RESULT": [
-            "result",
-            "RESULT"
-        ],
-        "KW_OPTION": [
-            "option",
-            "OPTION"
-        ],
-        "KW_ASYNC": [
-            "async",
-            "ASYNC"
-        ],
-        "KW_AWAIT": [
-            "await",
-            "AWAIT"
-        ],
-        "KW_SPAWN": [
-            "spawn",
-            "SPAWN"
-        ],
-        "KW_DB": [
-            "db",
-            "DB"
-        ],
-        "KW_SELECT": [
-            "select",
-            "SELECT"
-        ],
-        "KW_INSERT": [
-            "insert",
-            "INSERT"
-        ],
-        "KW_UPDATE": [
-            "update",
-            "UPDATE"
-        ],
-        "KW_RETURNS": [
-            "returns"
-        ],
-        "KW_PUB": [
-            "pub"
-        ],
-        "KW_NETWORK": [
-            "network"
-        ]
+        "KW_FUNCTION": ["دالة", "داله"],
+        "KW_RETURN": ["إرجاع", "ارجاع"],
+        "KW_RETURNS": ["يُرجع", "يرجع"],
+        "KW_VAR": ["متغير"],
+        "KW_CONST": ["ثابت"],
+        "KW_IF": ["إذا", "اذا"],
+        "KW_ELSE": ["إلا", "الا"],
+        "KW_WHILE": ["أثناء", "اثناء"],
+        "KW_FOR": ["لكل"],
+        "KW_IN": ["في"],
+        "KW_BREAK": ["توقف"],
+        "KW_CONTINUE": ["تابع"],
+        "KW_MATCH": ["تطابق"],
+        "KW_STRUCT": ["هيكل"],
+        "KW_ENUM": ["تعداد"],
+        "KW_INTERFACE": ["واجهة"],
+        "KW_IMPL": ["تنفيذ"],
+        "KW_IMPORT": ["استيراد"],
+        "KW_EXPORT": ["تصدير"],
+        "KW_THEN": ["ثم"],
+        "KW_TRUE": ["صحيح"],
+        "KW_FALSE": ["خطأ", "خطا"],
+        "KW_UNIT": ["وحدة"],
+        "KW_NULL": ["عدم"],
+        "KW_AND": ["و"],
+        "KW_OR": ["أو", "او"],
+        "KW_NOT": ["ليس"],
+        "KW_QUANTUM": ["كمي"],
+        "KW_QUBIT": ["كيوبت"],
+        "KW_MEASURE": ["قياس"],
+        "KW_EFFECT": ["تأثير"],
+        "KW_WITH": ["مع"],
+        "KW_NETWORK": ["شبكة"],
+        "KW_PUB": ["عام"],
+        "KW_TRY": ["جرب"],
+        "KW_CATCH": ["أمسك", "امسك"],
+        "KW_RESULT": ["نتيجة"],
+        "KW_OPTION": ["خيار"],
+        "KW_ASYNC": ["لامتزامن"],
+        "KW_AWAIT": ["انتظر"],
+        "KW_SPAWN": ["أنشأ", "انشأ"],
+        "KW_DB": ["بيانات"],
+        "KW_SELECT": ["حدد"],
+        "KW_INSERT": ["أدرج", "ادرج"],
+        "KW_UPDATE": ["حدث"]
     },
     "types": {
-        "TY_INT": [
-            "Integer",
-            "Int"
-        ],
-        "TY_FLOAT": [
-            "Float",
-            "Real"
-        ],
-        "TY_BOOL": [
-            "Bool",
-            "Boolean"
-        ]
+        "TY_INT": ["عدد"],
+        "TY_FLOAT": ["عشري"],
+        "TY_BOOL": ["منطقي"]
     },
     "number_format": {
         "decimal_sep": ".",

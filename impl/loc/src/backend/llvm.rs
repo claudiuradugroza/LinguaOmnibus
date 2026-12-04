@@ -112,8 +112,25 @@ impl LlvmBackend {
                 let ret = if let Some(a) = trimmed.find("->") {
                     self.lir_type_to_llvm(trimmed[a+2..].trim().trim_end_matches('{').trim())
                 } else { "void".to_string() };
+                // C/LLVM entry points must return i32; a Lingua `main`
+                // returning Unit maps to `int main()` returning 0.
+                let is_main = name == "main";
+                let fn_ret = if is_main { "i32".to_string() } else { ret.clone() };
+                let default_ret = if is_main {
+                    "  ret i32 0\n".to_string()
+                } else {
+                    match ret.as_str() {
+                        "void" => "  ret void\n".to_string(),
+                        "i32" => "  ret i32 0\n".to_string(),
+                        "i64" => "  ret i64 0\n".to_string(),
+                        "double" => "  ret double 0.0\n".to_string(),
+                        "float" => "  ret float 0.0\n".to_string(),
+                        "i8*" => "  ret i8* null\n".to_string(),
+                        _ => "  ret i32 0\n".to_string(),
+                    }
+                };
 
-                ir.push_str(&format!("define {} @{}({}) {{\n", ret, asm_name, params_ir.join(", ")));
+                ir.push_str(&format!("define {} @{}({}) {{\n", fn_ret, asm_name, params_ir.join(", ")));
                 ir.push_str("entry:\n");
 
                 let mut block_terminated = false;
@@ -122,7 +139,7 @@ impl LlvmBackend {
                     i += 1;
                     if l.is_empty() { continue; }
                     if l == "}" {
-                        if !block_terminated { ir.push_str("  ret void\n"); }
+                        if !block_terminated { ir.push_str(&default_ret); }
                         break;
                     }
                     if l == "entry:" { continue; }
@@ -133,6 +150,11 @@ impl LlvmBackend {
                         }
                         block_terminated = false;
                         ir.push_str(&format!("{}\n", l));
+                        continue;
+                    }
+                    if block_terminated {
+                        // The LIR may still carry a branch after a `ret`;
+                        // it is unreachable, so do not emit it.
                         continue;
                     }
 
@@ -296,9 +318,13 @@ impl LlvmBackend {
                             ir.push_str(&format!("  store i32 %{}, i32* %{}\n", val, slot));
                         }
                     } else if l.starts_with("ret") {
-                        let val = l["ret ".len()..].trim();
+                        let val = l.strip_prefix("ret").unwrap_or("").trim();
                         if val == "unit" || val.is_empty() {
-                            ir.push_str("  ret void\n");
+                            if is_main {
+                                ir.push_str("  ret i32 0\n");
+                            } else {
+                                ir.push_str("  ret void\n");
+                            }
                         } else {
                             let v = self.sanitize_reg(val);
                             ir.push_str(&format!("  ret i32 %{}\n", v));

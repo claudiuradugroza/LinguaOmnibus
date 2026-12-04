@@ -5,195 +5,58 @@
     "direction": "ltr",
     "unicode_normalization": "NFC",
     "grammar_variant": "svo",
-    "version": "2026-11-22",
+    "version": "2026-11-20",
     "keywords": {
-        "KW_FUNCTION": [
-            "function"
-        ],
-        "KW_RETURN": [
-            "return"
-        ],
-        "KW_VAR": [
-            "var"
-        ],
-        "KW_CONST": [
-            "const"
-        ],
-        "KW_IF": [
-            "if",
-            "IF"
-        ],
-        "KW_ELSE": [
-            "else",
-            "ELSE"
-        ],
-        "KW_WHILE": [
-            "while",
-            "WHILE"
-        ],
-        "KW_FOR": [
-            "for",
-            "FOR"
-        ],
-        "KW_IN": [
-            "in",
-            "IN"
-        ],
-        "KW_BREAK": [
-            "break",
-            "BREAK"
-        ],
-        "KW_CONTINUE": [
-            "continue",
-            "CONTINUE"
-        ],
-        "KW_MATCH": [
-            "match",
-            "MATCH"
-        ],
-        "KW_STRUCT": [
-            "struct",
-            "STRUCT"
-        ],
-        "KW_ENUM": [
-            "enum",
-            "ENUM"
-        ],
-        "KW_INTERFACE": [
-            "interface",
-            "INTERFACE"
-        ],
-        "KW_IMPL": [
-            "impl",
-            "IMPL"
-        ],
-        "KW_IMPORT": [
-            "import",
-            "IMPORT"
-        ],
-        "KW_EXPORT": [
-            "export",
-            "EXPORT"
-        ],
-        "KW_THEN": [
-            "then",
-            "THEN"
-        ],
-        "KW_TRUE": [
-            "true",
-            "TRUE"
-        ],
-        "KW_FALSE": [
-            "false",
-            "FALSE"
-        ],
-        "KW_UNIT": [
-            "Unit",
-            "UNIT"
-        ],
-        "KW_NULL": [
-            "null",
-            "NULL"
-        ],
-        "KW_AND": [
-            "and",
-            "AND"
-        ],
-        "KW_OR": [
-            "or",
-            "OR"
-        ],
-        "KW_NOT": [
-            "not",
-            "NOT"
-        ],
-        "KW_QUANTUM": [
-            "quantum",
-            "QUANTUM"
-        ],
-        "KW_QUBIT": [
-            "qubit",
-            "QUBIT"
-        ],
-        "KW_MEASURE": [
-            "measure",
-            "MEASURE"
-        ],
-        "KW_EFFECT": [
-            "effect",
-            "EFFECT"
-        ],
-        "KW_WITH": [
-            "with",
-            "WITH"
-        ],
-        "KW_TRY": [
-            "try",
-            "TRY"
-        ],
-        "KW_CATCH": [
-            "catch",
-            "CATCH"
-        ],
-        "KW_RESULT": [
-            "result",
-            "RESULT"
-        ],
-        "KW_OPTION": [
-            "option",
-            "OPTION"
-        ],
-        "KW_ASYNC": [
-            "async",
-            "ASYNC"
-        ],
-        "KW_AWAIT": [
-            "await",
-            "AWAIT"
-        ],
-        "KW_SPAWN": [
-            "spawn",
-            "SPAWN"
-        ],
-        "KW_DB": [
-            "db",
-            "DB"
-        ],
-        "KW_SELECT": [
-            "select",
-            "SELECT"
-        ],
-        "KW_INSERT": [
-            "insert",
-            "INSERT"
-        ],
-        "KW_UPDATE": [
-            "update",
-            "UPDATE"
-        ],
-        "KW_RETURNS": [
-            "returns"
-        ],
-        "KW_PUB": [
-            "pub"
-        ],
-        "KW_NETWORK": [
-            "network"
-        ]
+        "KW_FUNCTION": ["函数"],
+        "KW_RETURN": ["返回"],
+        "KW_RETURNS": ["返回类型"],
+        "KW_VAR": ["变量"],
+        "KW_CONST": ["常量"],
+        "KW_IF": ["如果"],
+        "KW_ELSE": ["否则"],
+        "KW_WHILE": ["当"],
+        "KW_FOR": ["对于"],
+        "KW_IN": ["在"],
+        "KW_BREAK": ["停止"],
+        "KW_CONTINUE": ["继续"],
+        "KW_MATCH": ["匹配"],
+        "KW_STRUCT": ["结构"],
+        "KW_ENUM": ["枚举"],
+        "KW_INTERFACE": ["接口"],
+        "KW_IMPL": ["实现"],
+        "KW_IMPORT": ["导入"],
+        "KW_EXPORT": ["导出"],
+        "KW_THEN": ["然后"],
+        "KW_TRUE": ["真"],
+        "KW_FALSE": ["假"],
+        "KW_UNIT": ["单位"],
+        "KW_NULL": ["空"],
+        "KW_AND": ["与"],
+        "KW_OR": ["或"],
+        "KW_NOT": ["非"],
+        "KW_QUANTUM": ["量子"],
+        "KW_QUBIT": ["量子比特"],
+        "KW_MEASURE": ["测量"],
+        "KW_EFFECT": ["效果"],
+        "KW_WITH": ["用"],
+        "KW_NETWORK": ["网络"],
+        "KW_PUB": ["公开"],
+        "KW_TRY": ["尝试"],
+        "KW_CATCH": ["捕获"],
+        "KW_RESULT": ["结果"],
+        "KW_OPTION": ["选项"],
+        "KW_ASYNC": ["异步"],
+        "KW_AWAIT": ["等待"],
+        "KW_SPAWN": ["生成"],
+        "KW_DB": ["数据库"],
+        "KW_SELECT": ["选择"],
+        "KW_INSERT": ["插入"],
+        "KW_UPDATE": ["更新"]
     },
     "types": {
-        "TY_INT": [
-            "Integer",
-            "Int"
-        ],
-        "TY_FLOAT": [
-            "Float",
-            "Real"
-        ],
-        "TY_BOOL": [
-            "Bool",
-            "Boolean"
-        ]
+        "TY_INT": ["整数"],
+        "TY_FLOAT": ["浮点数"],
+        "TY_BOOL": ["布尔值"]
     },
     "number_format": {
         "decimal_sep": ".",

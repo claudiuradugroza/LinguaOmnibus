@@ -14,24 +14,54 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Install LLVM/clang
-        run: choco install llvm
+        run: choco install llvm -y --no-progress
+      - name: Add LLVM to PATH
+        run: echo "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Build loc
         run: cargo build --release --manifest-path impl/loc/Cargo.toml
       - name: Build lotest
         run: cargo build --release --manifest-path impl/lotest/Cargo.toml
+      - name: Build qasm3
+        run: cargo build --release --manifest-path impl/qasm3/Cargo.toml
       - name: Run conformance tests
-        run: impl/lotest/target/release/lotest.exe
+        run: impl/target/release/lotest.exe
       - name: Check examples
         run: |
           Get-ChildItem examples -Recurse -Filter *.lo | ForEach-Object {
-            impl/loc/target/release/loc.exe check $_.FullName
+            impl/target/release/loc.exe check $_.FullName
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
       - name: Check packages
         run: |
           Get-ChildItem packages -Recurse -Filter *.lo | ForEach-Object {
-            impl/loc/target/release/loc.exe check $_.FullName
+            impl/target/release/loc.exe check $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+      - name: Check language pack tests
+        run: |
+          Get-ChildItem langpacks -Recurse -Filter *.lo | ForEach-Object {
+            impl/target/release/loc.exe check $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+      - name: Run language pack tests
+        run: |
+          Get-ChildItem langpacks -Recurse -Filter *.lo | ForEach-Object {
+            impl/target/release/loc.exe run $_.FullName
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
       - name: Validate keyword collisions
         run: python ci/keyword_collision_check.py
+      - name: Validate LIR parity across languages
+        run: python ci/verify-lir-parity.py
+      - name: Validate semantic parity across languages
+        run: python ci/verify-semantic-parity.py
+      - name: Validate backend equivalence (supported core examples)
+        run: python ci/verify-backend-equivalence.py
+      - name: Check QASM emitter
+        run: |
+          impl/target/release/loc.exe emit-lir examples/bell-circuit/bell-en.lo | Out-File -Encoding utf8 bell.lir
+          $qasm = (impl/target/release/qasm3.exe bell.lir) -join "`n"
+          if ($qasm -notmatch "OPENQASM 3.0") { exit 1 }
+          if ($qasm -notmatch "cx q\[0\], q\[1\]") { exit 1 }
+      - name: Validate UTF-8 encoding
+        run: python ci/verify-utf8.py
