@@ -1,1 +1,1 @@
-﻿# Language Pack
+# Language Pack

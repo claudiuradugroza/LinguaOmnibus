@@ -35,7 +35,7 @@ On Linux/macOS, drop the `.exe` suffix. The C and LLVM checks require
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **19 / 19** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **25 examples agree**, 24 skipped |
 | `loc check` over examples | `loc check` loop | **49 / 49** files |
-| UTF-8 validity | `verify-utf8.py` | **232 files valid** |
+| UTF-8 validity | `verify-utf8.py` | **302 files valid, no BOM/mojibake** |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** |
 | Arabic / Chinese end-to-end | `loc check` + `loc run` | **both pass** |
 
@@ -232,16 +232,18 @@ Negative tests (9 total), all rejected as required:
 
 ## Claim 5: Encoding and keyword hygiene
 
-- `ci/verify-utf8.py`: **232 files** are valid UTF-8 (all `.lo` files and
-  `keywords.json` packs).
+- `ci/verify-utf8.py`: **302 files** are valid UTF-8 without a BOM or common
+  mojibake signatures (all `.lo` files, `keywords.json` packs, and public
+  Markdown/HTML documents).
 - `ci/keyword_collision_check.py`: **30 packs** validated. One warning:
   Spanish `y` (`KW_AND`) also appears in the common-identifier list. This is a
   warning, not an error, and is documented rather than hidden.
 - The Arabic and Chinese packs were rewritten to remove duplicate entries and
   to keep all keywords single-token.
 
-**Known encoding limitation:** `.lo` files must be saved as UTF-8 **without** a
-byte-order mark. The lexer currently rejects a leading BOM.
+**Known encoding limitation:** the lexer rejects a leading byte-order mark in
+`.lo` files. The UTF-8 check now rejects BOMs in every checked file, so this
+cannot regress silently.
 
 ## Claim 6: What is not claimed
 

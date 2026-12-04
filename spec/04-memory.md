@@ -242,7 +242,7 @@ End of SPEC-04 (spec-0.1).
 
 MEM-070. A closure expression captures variables from its enclosing scope. Capture modes:
 - &T (shared reference): multiple shared captures MAY coexist.
-- &mut T (mutable reference): exclusive access â€” no other reference to the same value MAY exist while the closure borrows it.
+- &mut T (mutable reference): exclusive access — no other reference to the same value MAY exist while the closure borrows it.
 - by move (default for non-Copy types): transfers ownership into the closure.
 
 MEM-071. A closure that captures by move becomes the owner of captured non-Copy values. After a move capture, the source binding is uninitialized and MUST NOT be read (M0101_use_after_move).

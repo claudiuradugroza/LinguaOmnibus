@@ -157,7 +157,7 @@ lotest:                        115 passed, 0 failed
 LIR parity:                    19 / 19 groups
 Semantic parity:               19 / 19 groups
 Backend equivalence:           25 examples agree, 24 skipped
-UTF-8:                         232 files valid
+UTF-8:                         302 files valid, no BOM/mojibake
 Keyword collisions:            30 packs, 1 warning (Spanish "y")
 ```
 

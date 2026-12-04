@@ -14,7 +14,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | Cross-language AST/LIR parity | **19 / 19** groups |
 | C vs LLVM backend equivalence | **25 examples agree**, 24 skipped |
 | `loc check` over examples | **49 / 49** files |
-| UTF-8 validity | **232 files valid** |
+| UTF-8 validity | **302 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
@@ -120,7 +120,9 @@ Notes:
    `%TEMP%/loc-gen.c` and `%TEMP%/loc-out.ll`; parallel builds can race, and
    binaries are host-tuned. Reproducible builds across machines are not claimed.
 8. **UTF-8 BOM.** The lexer rejects a leading byte-order mark; `.lo` files must
-   be saved as UTF-8 without BOM.
+   be saved as UTF-8 without BOM. `ci/verify-utf8.py` enforces BOM-free UTF-8
+   and rejects common mojibake signatures in sources, language packs, and
+   public Markdown/HTML documents.
 9. **Effects are tracked, not enforced.**
 10. **Async/await/spawn** are parsed but not implemented.
 11. **25 language packs** have translated keywords only.
@@ -130,6 +132,3 @@ Notes:
     selects the C backend; use the `qasm3` tool on `emit-lir` output.
 15. **No byte-identical machine-code guarantee.** Only normalized LIR structure
     and supported-core behavior are verified.
-16. **Legacy encoding in some docs.** `Prezentare.md`, `Tutorial.html`, and a
-    few specification files still contain mojibake from earlier encodings; the
-    README, proof, and quick start are clean UTF-8.
