@@ -19,12 +19,14 @@ impl/target/release/lotest.exe
 python ci/verify-lir-parity.py
 python ci/verify-semantic-parity.py
 python ci/verify-backend-equivalence.py
+python ci/verify-x86_64.py
 python ci/verify-utf8.py
 python ci/keyword_collision_check.py
 ```
 
 On Linux/macOS, drop the `.exe` suffix. The C and LLVM checks require
-`clang` on `PATH`; the C backend also tries `gcc`, `cc`, and `tcc`.
+`clang` on `PATH`; the C backend also tries `gcc`, `cc`, and `tcc`. The native
+x86_64 check requires `clang` as the assembler/linker driver.
 
 ## Verified today
 
@@ -33,11 +35,12 @@ On Linux/macOS, drop the `.exe` suffix. The C and LLVM checks require
 | Conformance + negative tests | `lotest` | **115 / 115 pass** (106 conformance, 9 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **19 / 19** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **19 / 19** groups |
-| C vs LLVM behavior | `verify-backend-equivalence.py` | **25 examples agree**, 24 skipped |
+| C vs LLVM behavior | `verify-backend-equivalence.py` | **39 examples agree**, 10 skipped |
+| C vs native x86_64 behavior | `verify-x86_64.py` | **33 examples agree**, 16 skipped |
 | `loc check` over examples | `loc check` loop | **49 / 49** files |
 | UTF-8 validity | `verify-utf8.py` | **302 files valid, no BOM/mojibake** |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** |
-| Arabic / Chinese end-to-end | `loc check` + `loc run` | **both pass** |
+| Arabic / Chinese end-to-end | `loc check` + `loc run` | **both pass, C/LLVM/x86_64** |
 
 ## Claim 1: Keyword language does not change program structure
 
@@ -132,7 +135,8 @@ $ loc run langpacks/zh/tests/hello.lo
 
 **Recursion and control flow:** `examples/fibonacci/fibonacci-ar.lo` and
 `fibonacci-zh.lo` both print `55`, and both agree between the C and LLVM
-backends. They are part of the 25-example backend-equivalence run.
+backends. They are part of the 39-example C/LLVM run and the 33-example
+native x86_64 run.
 
 **Files:** `langpacks/ar/tests/hello.lo`, `langpacks/zh/tests/hello.lo`,
 `examples/hello-world/hello-ar.lo`, `hello-zh.lo`,
@@ -147,39 +151,76 @@ same stdout and exit code for the same LIR.
 a private temporary directory with both backends, runs both binaries with a
 10-second timeout, and compares `(exit code, stdout)`.
 
-**Result:** 25 examples agree; 24 are skipped.
+**Result:** 39 examples agree; 10 are skipped.
 
 Supported stems:
 
 ```text
 hello, if-else, while, functions, fibonacci, database,
-enums, structs, visitor, option
+enums, structs, visitor, option, variables, arrays,
+borrow, closure, quantum, bell
 ```
 
 Skipped examples and the reason:
 
 | Example | Reason |
 |---|---|
-| `variables` | C prints a float as integer bits; LLVM lacks float/string type tracking. |
-| `arrays` | C has no `index` instruction; LLVM compiles it but returns the wrong element (`0` instead of `1`). |
-| `borrow-checker` | C backend cannot type string loads/stores; compilation fails. |
-| `closure` | No closure code generation in either backend. |
-| `quantum`, `bell-circuit` | No quantum-effect code generation in either backend. |
-| `cli-tool`, `http-server` | File/network I/O and long-running behavior are outside the non-interactive core check. |
-| `json-parser` | Outside the supported core; not yet verified. |
-| `ffi-demo` | Requires external symbols to link; it is a declaration demo, not a self-contained program. |
+| `cli-tool` | File I/O and command-line argument handling are outside the non-interactive core check. |
+| `http-server` | Long-running network server; not a bounded stdout check. |
+| `json-parser` | Module-scope constants are not yet lowered to defined LIR registers; the generated LIR references undeclared registers, so the build fails rather than producing wrong output. |
+| `ffi-demo` | Declaration-only demo that requires external symbols to link. |
+
+Feature notes for the supported set:
+
+- **Scalars and strings.** C and LLVM track register/slot types and use
+  type-appropriate `printf` formats (`%lld`, `%g`, `%s`, `%c`, `%p`). Booleans
+  print as `0`/`1`.
+- **Arrays.** The LIR emitter allocates `alloca [elem; len]` and emits one
+  indexed `store` per element; `index` yields the element value. Both backends
+  implement this representation.
+- **Closures.** Non-escaping closures are lowered in LIR to ordinary functions
+  named `__closure_N`; captured values become leading `cap0…` arguments and
+  calls through the closure variable become direct calls. This is not a
+  function-pointer or escaping-closure implementation.
+- **Quantum effects.** `effect.enter/exit quantum` are accepted, and
+  `alloc_qubit`, `H`, `CNOT`, and measurement are lowered to an embedded
+  deterministic state-vector simulator (up to 20 qubits). Measurement returns
+  the most probable basis outcome (ties resolve to `0`) and collapses the
+  state, so output is reproducible in CI. This is a simulation path, not
+  quantum hardware, not a random sampler, and not a claim of quantum speedup.
+  The Bell example therefore runs on both backends but prints nothing by
+  design.
 
 ### x86_64 native backend
 
-The x86_64 backend is **not** in the equivalence set. Current observed behavior:
+The native backend is checked separately by `ci/verify-x86_64.py`, which
+compiles each scalar example with both C and x86_64 and compares
+`(exit code, stdout)`.
+
+**Result:** 33 examples agree; 16 are skipped (arrays, quantum, bell, plus the
+same I/O/FFI examples skipped by the C/LLVM check).
 
 | Program | Expected | x86_64 result |
 |---|---|---|
-| `hello-world` | `Hello, world!` | ✅ correct |
-| `fibonacci` | `55` | ❌ prints `7` |
-| `while-loop` | `55` | ❌ prints `0` |
+| `hello-world` (EN/RO/FR/AR/ZH) | localized greeting | ✅ correct |
+| `fibonacci` (EN/RO/AR/ZH) | `55` | ✅ correct |
+| `while-loop` | `55` | ✅ correct |
+| `variables` | `42`, `3.14`, `hello`, `1` | ✅ correct |
+| `functions` | `8` | ✅ correct |
+| `closure` | `15` | ✅ correct |
 
-It is therefore reported as experimental, not production-ready.
+Scope and limits of the native backend:
+
+- Scalars (`int`, `float`, `bool`, `char`, `byte`), strings, functions with up
+  to four parameters, recursion, loops, branches and direct calls are
+  implemented.
+- Arrays, aggregate allocation/copy, and quantum intrinsics are **rejected
+  with an explicit error** instead of generating silently wrong code. Use
+  `--backend c` or `--backend llvm` for those features.
+- The frame is a fixed 2 KiB (about 240 stack slots). Deep recursion beyond
+  that limit is not supported.
+- The generated assembly targets the host ABI (Windows x64 or System V) and is
+  assembled with `clang`. It is not cross-compiled.
 
 ### OpenQASM 3.0
 
@@ -251,23 +292,31 @@ The following are explicitly **not** guaranteed today:
 
 1. **Byte-identical machine code** across languages or backends. Only
    normalized LIR structure and supported-core behavior are verified.
-2. **Reproducible builds across machines.** The C and LLVM backends invoke
+2. **Reproducible builds across machines.** All native backends invoke
    `clang -O3 -march=native` and use fixed temporary paths (`loc-gen.c`,
-   `loc-out.ll`), so binaries are host-tuned and parallel builds can race.
+   `loc-out.ll`, `loc-gen.s`), so binaries are host-tuned and parallel builds
+   can race.
 3. **All 30 language packs are production-tested.** Five packs (en, ro, fr,
    ar, zh) are exercised by examples; the other 25 have translated keywords
    only.
 4. **Effect enforcement.** Effects are parsed and tracked, but not enforced.
 5. **Async/await/spawn.** Parsed, not implemented.
 6. **Complete type checking, canonical AST, or LIR.** These remain partial; see
-   `IMPLEMENTATION_STATUS.md`.
-7. **Backend coverage for closures, quantum effects, dynamic array indexing,
-   and all string/float operations.** See the skipped table above.
-8. **x86_64 native correctness** beyond simple hello-world programs.
-9. **Benchmark superiority.** The benchmarks are indicative, not a rigorous
-   comparison; current output is slower than hand-written C/Rust.
-10. **QASM integration into `loc build`.** The emitter is a separate tool.
-11. **WASM, ARM64, RISC-V, PowerPC production readiness.** WASM is
+   `IMPLEMENTATION_STATUS.md`. In particular, module-scope constants in the
+   JSON parser example are not yet lowered to defined LIR registers.
+7. **Escaping or higher-order closures.** Closures are lowered to direct calls
+   with captured values as arguments. Storing a closure in a data structure,
+   returning it, or calling it through a function pointer is not supported.
+8. **Full quantum semantics.** The C/LLVM path is a deterministic state-vector
+   simulator with most-probable measurement; it does not model shot sampling,
+   noise, or hardware execution. The x86_64 backend rejects quantum intrinsics.
+9. **Native x86_64 coverage beyond the scalar subset.** Arrays, aggregates and
+   quantum are rejected there by design; the 33-example check covers scalars,
+   strings, functions, recursion, loops and branches.
+10. **Benchmark superiority.** The benchmarks are indicative, not a rigorous
+    comparison; current output is slower than hand-written C/Rust.
+11. **QASM integration into `loc build`.** The emitter is a separate tool.
+12. **WASM, ARM64, RISC-V, PowerPC production readiness.** WASM is
     experimental; the other targets are stubs. Their GitHub workflows are
     manual-only status notices, not tests: ARM64/RISC-V/PowerPC report that
     code generation is absent, and WASM only checks that the WAT emitter

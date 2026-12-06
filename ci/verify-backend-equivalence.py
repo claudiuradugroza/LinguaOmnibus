@@ -11,8 +11,8 @@ backends must produce the same behavior for the same source program.
 
 Examples that are interactive or long-running (HTTP servers, FFI demos)
 are skipped. So are features not yet implemented by both backends:
-closures, quantum effects, dynamic array indexing, and known backend
-type-inference gaps. `docs/proof.md` records these gaps explicitly.
+dynamic array indexing and known backend type-inference gaps. `docs/proof.md`
+records these gaps explicitly.
 """
 import shutil
 import subprocess
@@ -27,8 +27,8 @@ if not LOC.exists():
 
 BACKENDS = ["c", "llvm"]
 # Examples whose features are implemented by both backends. Examples that
-# use closures, quantum effects, arrays with dynamic indexing, or backend
-# type-inference gaps are reported as skipped instead of silently passing.
+# use features outside this subset are reported as skipped instead of
+# silently passing.
 SUPPORTED_STEMS = {
     "hello",
     "if-else",
@@ -40,6 +40,12 @@ SUPPORTED_STEMS = {
     "structs",
     "visitor",
     "option",
+    "variables",
+    "arrays",
+    "borrow",
+    "closure",
+    "quantum",
+    "bell",
 }
 RUN_TIMEOUT = 10  # seconds
 

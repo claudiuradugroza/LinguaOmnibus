@@ -59,7 +59,7 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 
 - **115 tests** — 106 conformance + 9 negative, all passing (`lotest`)
 - **Cross-language parity** — 19 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
-- **Backend equivalence** — C and LLVM agree on stdout and exit code for 25 supported-core examples
+- **Backend equivalence** — C and LLVM agree on stdout and exit code for 39 supported-core examples; C and native x86_64 agree on 33 scalar-core examples
 - **30 language packs** — English, Romanian, French, Arabic, and Chinese are exercised by examples; 25 packs have translated keywords only
 - **Arabic and Chinese** — parse, type-check, run, and print correct output; both are in the backend-equivalence set
 - **FFI** — `extern function` declarations are parsed and emitted; linking depends on the external symbols
@@ -159,7 +159,7 @@ Three layers. Natural language stops at layer 1. Everything below sees only the 
 ├─────────────────────────────────────────────────────────────────┤
 │  LAYER 3 — Multi-target backends                                │
 │                                                                 │
-│  C → x86_64 · LLVM (verified core) · x86_64 (experimental)      │
+│  C → x86_64 · LLVM (verified core) · x86_64 (verified scalar core)      │
 │  OpenQASM 3.0 · WASM (experimental) · ARM64/RISC-V (planned)    │
 └─────────────────────────────────────────────────────────────────┘
 ```
@@ -172,9 +172,9 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 
 | Backend | Status | Notes |
 |---|---|---|
-| C → x86_64 | ✅ Functional | LIR → C99 → clang. Reference backend; 25-example equivalence subset. Float/string typing and dynamic array indexing have known gaps. |
-| LLVM | ✅ Functional (core) | LIR → LLVM IR → clang. Same 25-example subset; no float/string type tracking yet. |
-| x86_64 native | ⚠️ Experimental | Hello works; recursion and loops produce wrong results (`fib(10)` → 7, while-loop sum → 0). |
+| C → x86_64 | ✅ Functional | LIR → C99 → clang. Reference backend; 39-example C/LLVM equivalence subset. Typed registers/slots, typed `printf`, arrays, closures, deterministic quantum simulator. |
+| LLVM | ✅ Functional (core) | LIR → LLVM IR → clang. Same 39-example subset; typed registers/slots, typed `printf`, arrays, closures, deterministic quantum simulator. |
+| x86_64 native | ✅ Functional (scalar core) | Direct x86_64 assembly via clang. 33-example C equivalence subset: scalars, strings, functions (≤4 params), recursion, loops, branches. Rejects arrays/aggregates/quantum explicitly. |
 | OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build`. |
 | WASM | ⚠️ Experimental | WAT emitter only; hello WAT does not implement printing yet. |
 | ARM64 | 🔜 Planned | Stub. |
@@ -194,7 +194,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | If/else, while, for, match | ✅ |
 | Variables, constants | ✅ |
 | Assignment (including in loops) | ✅ (memory slots) |
-| Arrays (syntax) | ✅ syntax/type-check; ⚠️ C backend lacks dynamic indexing |
+| Arrays (syntax) | ✅ syntax/type-check; C and LLVM lower `alloca [elem; len]` plus per-element `store`, typed `index` |
 | SIMD vector types (f32x4, i32x4, ...) | ✅ |
 | SIMD operations (+, -, *, / on vectors) | ✅ (SSE/AVX kernels via FFI; not in backend-equivalence) |
 | Generics (basic) | ✅ (type params on functions/structs) |
@@ -207,7 +207,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | Ownership/borrowing | Implemented (move semantics, shared & mutable borrows, aliasing rules enforced, NLL release at last use) |
 | Async/await, spawn | 🔜 Parsed (not implemented) |
 | Pattern matching (match) | ⚠️ Basic |
-| Closures/lambdas | ⚠️ Frontend + LIR only (no backend codegen) |
+| Closures/lambdas | ✅ Frontend + LIR + backend codegen; non-escaping closures lowered to direct calls of `__closure_N` with captures as leading arguments |
 | Macros | 🔜 Planned |
 
 ---
@@ -223,7 +223,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | std.simd | ✅ Functional | f32x4 operations, real SSE/AVX kernels |
 | std.thread | ✅ Functional | mutexes, sleep, cpu_count (via FFI to pthreads/Windows) |
 | std.db | 🔜 Planned | |
-| std.quantum | ⚠️ Basic | state vector simulator |
+| std.quantum | ✅ Deterministic state-vector simulator in C/LLVM backends (alloc_qubit, H, CNOT, measure; reproducible most-probable measurement) |
 
 ---
 
@@ -250,23 +250,23 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 |---|---|---|
 | hello-world | EN, RO, FR, AR, ZH | Print a greeting; all 5 variants pass AST/LIR parity and C/LLVM equivalence |
 | fibonacci | EN, RO, AR, ZH | Recursive Fibonacci; prints 55 |
-| variables | EN, RO | Variable declarations and types (C float printing has a known bug) |
+| variables | EN, RO | Variable declarations and typed printing (int, float, string, bool) |
 | if-else | EN, RO | Nested conditionals |
 | while-loop | EN, RO | Loop with counter |
 | functions | EN, RO | Function calls |
-| arrays | EN, RO | Array indexing (C backend lacks `index`; LLVM result is wrong) |
+| arrays | EN, RO | `alloca [elem; len]`, per-element `store`, typed `index`; C/LLVM/x86_64 agree |
 | structs | EN, RO | Struct declarations |
 | enums | EN, RO | Enum declarations |
 | option-result | EN, RO | Option and Result types |
-| quantum | EN, RO | Quantum circuit syntax; QASM emitter path |
+| quantum | EN, RO | Deterministic state-vector simulator; effect.enter/exit quantum, alloc_qubit, H, CNOT, measure |
 | bell-circuit | EN, RO | Bell state; verified with the QASM emitter |
 | database | EN, RO | Database query syntax |
 | visitor-app | EN, RO | Visitor pattern |
-| borrow-checker | EN, RO, FR | Move and borrow demo; C backend cannot compile it yet |
+| borrow-checker | EN, RO, FR | Move and borrow demo; C/LLVM/x86_64 agree |
 | cli-tool | EN, RO, FR | File I/O and loops; not in the non-interactive backend check |
 | http-server | EN, RO, FR | HTTP server demo; long-running, not in the backend check |
 | json-parser | EN, RO, FR | Parser demo; outside the supported core |
-| closure | EN, RO, FR | Closure syntax and LIR; no backend codegen |
+| closure | EN, RO, FR | Non-escaping closures lowered to __closure_N direct calls; C/LLVM/x86_64 agree |
 | ffi-demo | EN | FFI declaration demo; requires external symbols to link |
 
 The supported-core subset used by the backend-equivalence check is listed in

@@ -1,18 +1,19 @@
 # Lingua Omnibus — Implementation Status
 
-Last updated: **2026-12-04**
+Last updated: **2026-12-06**
 
 This document describes what is implemented and tested, not what is specified.
 The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md).
 
 ## Verification snapshot
 
-| Check | Result (2026-12-04) |
+| Check | Result (2026-12-06) |
 |---|---|
 | `lotest` | **115 / 115 pass** (106 conformance, 9 negative) |
 | Cross-language LIR parity | **19 / 19** groups |
 | Cross-language AST/LIR parity | **19 / 19** groups |
-| C vs LLVM backend equivalence | **25 examples agree**, 24 skipped |
+| C vs LLVM backend equivalence | **39 examples agree**, 10 skipped |
+| C vs native x86_64 equivalence | **33 examples agree**, 16 skipped |
 | `loc check` over examples | **49 / 49** files |
 | UTF-8 validity | **302 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
@@ -90,7 +91,7 @@ Notes:
 | runtime | ⚠️ Partial (panic handler, GC, alloc tracker, threading via FFI) |
 | C backend | ✅ Functional for supported core (x86_64 via clang) |
 | LLVM backend | ✅ Functional for supported core (via clang) |
-| x86_64 native backend | ⚠️ Experimental (hello works; recursion/loops wrong) |
+| x86_64 native backend | ✅ Functional for scalar subset (hello, fib, while, functions, variables, closure, borrow); rejects arrays/quantum with explicit error |
 | OpenQASM 3.0 emitter | ✅ Separate `qasm3` tool (Bell verified) |
 | WASM backend | ⚠️ Experimental (WAT + wat2wasm) |
 | ARM64 / RISC-V / PowerPC | 🔜 Stub |
@@ -99,36 +100,35 @@ Notes:
 | stdlib | ⚠️ Partial (core, io, string, math, simd, thread) |
 | security | ⚠️ Partial (default-deny, capabilities, lopm.toml parsing) |
 | LLM engine | Prototype (char-level bigram, file I/O, generation) — **not** a real transformer LLM |
-| Hybrid quantum runtime | ✅ Functional (state vector simulator, H/X/Y/Z/CNOT, measurement) |
+| Hybrid quantum runtime | ✅ Functional (deterministic state-vector simulator in C/LLVM backends: alloc_qubit, H, CNOT, measure; measurement = most probable outcome, reproducible) |
 
 ## Known issues
 
-1. **C backend numeric/string typing.** `variables-en` prints `3.14` as
-   `4614253070214989087` (integer bits); `load` assumes `int64_t`; string
-   loads/stores fail to compile in `borrow-checker`.
-2. **LLVM backend lacks float/string type tracking.** `variables-en` fails with
-   `%r6 defined with type 'ptr' but expected 'i32'`.
-3. **Arrays.** The C backend has no `index` instruction; the LLVM backend
-   compiles `arrays-en` but prints `0` instead of `1`.
-4. **Closures.** Frontend and LIR only; the C/LLVM backends reject the
-   `closure` instruction.
-5. **Quantum effects.** The C/LLVM backends reject `effect.enter quantum`;
-   the OpenQASM 3.0 emitter is a separate tool.
-6. **x86_64 native backend.** Hello works, but `fibonacci` prints `7` instead
-   of `55`, and `while-loop` prints `0` instead of `55`.
-7. **Fixed temp paths and `-march=native`.** The C and LLVM backends use
+1. **C/LLVM backend coverage.** Arrays, closures, quantum effects and the
+   supported scalar core are implemented for both backends. Remaining gaps are
+   dynamic array indexing, escaping/higher-order closures, and full quantum
+   semantics (shot sampling, noise); these are rejected explicitly or skipped
+   rather than producing silently wrong output.
+2. **x86_64 native backend scope.** Implements scalars, strings, functions (up
+   to 4 parameters), recursion, loops and branches. Arrays, aggregates and
+   quantum intrinsics are rejected with an explicit error; use `--backend c`
+   or `--backend llvm`. Fixed ~2 KiB stack frame.
+3. **Fixed temp paths and `-march=native`.** The C and LLVM backends use
    `%TEMP%/loc-gen.c` and `%TEMP%/loc-out.ll`; parallel builds can race, and
    binaries are host-tuned. Reproducible builds across machines are not claimed.
-8. **UTF-8 BOM.** The lexer rejects a leading byte-order mark; `.lo` files must
+   This can cause intermittent CI differences when many builds share the temp
+   directory.
+4. **UTF-8 BOM.** The lexer rejects a leading byte-order mark; `.lo` files must
    be saved as UTF-8 without BOM. `ci/verify-utf8.py` enforces BOM-free UTF-8
    and rejects common mojibake signatures in sources, language packs, and
    public Markdown/HTML documents.
-9. **Effects are tracked, not enforced.**
-10. **Async/await/spawn** are parsed but not implemented.
-11. **25 language packs** have translated keywords only.
-12. **Type checker, canonical AST, and LIR** remain partial.
-13. **lopm and lolsp** are not end-to-end tested.
-14. **QASM is not integrated into `loc build`.** `--backend qasm3` currently
+5. **Effects are tracked, not enforced.**
+6. **Async/await/spawn** are parsed but not implemented.
+7. **25 language packs** have translated keywords only.
+8. **Type checker, canonical AST, and LIR** remain partial.
+9. **lopm and lolsp** are not end-to-end tested.
+10. **QASM is not integrated into `loc build`.** `--backend qasm3` currently
     selects the C backend; use the `qasm3` tool on `emit-lir` output.
-15. **No byte-identical machine-code guarantee.** Only normalized LIR structure
-    and supported-core behavior are verified.
+11. **No byte-identical machine-code guarantee.** Only normalized LIR structure
+    and supported-core behavior are verified. Cross-language claims are
+    structural AST/LIR parity, not byte-identical machine code.

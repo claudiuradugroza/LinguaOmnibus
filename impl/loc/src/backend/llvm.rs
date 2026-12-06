@@ -1,16 +1,1225 @@
 //! LLVM IR backend for Lingua Omnibus.
+//!
+//! The backend deliberately mirrors the C backend's type choices so that
+//! both emit the same observable behavior for the supported LIR subset.
 
 use crate::backend::{Backend, BackendError};
-use std::process::Command;
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::process::Command;
 
 pub struct LlvmBackend;
 
+/// Deterministic state-vector simulator emitted as LLVM IR.
+///
+/// Mirrors the C runtime: up to 20 qubits, measurement picks the most
+/// probable outcome (ties resolve to 0) and collapses the state so output
+/// is reproducible across runs and backends.
+const QUANTUM_RUNTIME_LLVM: &str = r#"
+declare double @sqrt(double)
+
+@lo_q_re = internal global [1048576 x double] zeroinitializer
+@lo_q_im = internal global [1048576 x double] zeroinitializer
+@lo_q_count = internal global i32 0
+
+define i32 @lo_q_alloc() {
+entry:
+  %n = load i32, i32* @lo_q_count
+  %ok = icmp slt i32 %n, 20
+  br i1 %ok, label %alloc, label %fail
+alloc:
+  %next = add i32 %n, 1
+  store i32 %next, i32* @lo_q_count
+  %first = icmp eq i32 %n, 0
+  br i1 %first, label %init, label %done
+init:
+  %initp = getelementptr inbounds [1048576 x double], [1048576 x double]* @lo_q_re, i64 0, i64 0
+  store double 1.0, double* %initp
+  br label %done
+done:
+  ret i32 %n
+fail:
+  ret i32 -1
+}
+
+define i32 @lo_q_h(i32 %q) {
+entry:
+  %n = load i32, i32* @lo_q_count
+  %size = shl i32 1, %n
+  %mask = shl i32 1, %q
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %inext, %cont ]
+  %done = icmp sge i32 %i, %size
+  br i1 %done, label %exit, label %body
+body:
+  %and = and i32 %i, %mask
+  %iszero = icmp eq i32 %and, 0
+  br i1 %iszero, label %apply, label %cont
+apply:
+  %j = or i32 %i, %mask
+  %ip = sext i32 %i to i64
+  %jp = sext i32 %j to i64
+  %arep = getelementptr inbounds [1048576 x double], [1048576 x double]* @lo_q_re, i64 0, i64 %ip
+  %aimp = getelementptr inbounds [1048576 x double], [1048576 x double]* @lo_q_im, i64 0, i64 %ip
+  %brep = getelementptr inbounds [1048576 x double], [1048576 x double]* @lo_q_re, i64 0, i64 %jp
+  %bimp = getelementptr inbounds [1048576 x double], [1048576 x double]* @lo_q_im, i64 0, i64 %jp
+  %are = load double, double* %arep
+  %aim = load double, double* %aimp
+  %bre = load double, double* %brep
+  %bim = load double, double* %bimp
+  %sumre = fadd double %are, %bre
+  %sumim = fadd double %aim, %bim
+  %difre = fsub double %are, %bre
+  %difim = fsub double %aim, %bim
+  %neware = fmul double %sumre, 0.7071067811865476
+  %newaim = fmul double %sumim, 0.7071067811865476
+  %newbre = fmul double %difre, 0.7071067811865476
+  %newbim = fmul double %difim, 0.7071067811865476
+  store double %neware, double* %arep
+  store double %newaim, double* %aimp
+  store double %newbre, double* %brep
+  store double %newbim, double* %bimp
+  br label %cont
+cont:
+  %inext = add i32 %i, 1
+  br label %loop
+exit:
+  ret i32 %q
+}
+
+define i32 @lo_q_cnot(i32 %c, i32 %t) {
+entry:
+  %n = load i32, i32* @lo_q_count
+  %size = shl i32 1, %n
+  %cmask = shl i32 1, %c
+  %tmask = shl i32 1, %t
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %inext, %cont ]
+  %done = icmp sge i32 %i, %size
+  br i1 %done, label %exit, label %body
+body:
+  %cbits = and i32 %i, %cmask
+  %cset = icmp ne i32 %cbits, 0
+  %tbits = and i32 %i, %tmask
+  %tclear = icmp eq i32 %tbits, 0
+  %swap = and i1 %cset, %tclear
+  br i1 %swap, label %do_swap, label %cont
+do_swap:
+  %j = xor i32 %i, %tmask
+  %ip = sext i32 %i to i64
+  %jp = sext i32 %j to i64
+  %arep = getelementptr inbounds [1048576 x double], [1048576 x double]* @lo_q_re, i64 0, i64 %ip
+  %aimp = getelementptr inbounds [1048576 x double], [1048576 x double]* @lo_q_im, i64 0, i64 %ip
+  %brep = getelementptr inbounds [1048576 x double], [1048576 x double]* @lo_q_re, i64 0, i64 %jp
+  %bimp = getelementptr inbounds [1048576 x double], [1048576 x double]* @lo_q_im, i64 0, i64 %jp
+  %are = load double, double* %arep
+  %aim = load double, double* %aimp
+  %bre = load double, double* %brep
+  %bim = load double, double* %bimp
+  store double %bre, double* %arep
+  store double %bim, double* %aimp
+  store double %are, double* %brep
+  store double %aim, double* %bimp
+  br label %cont
+cont:
+  %inext = add i32 %i, 1
+  br label %loop
+exit:
+  ret i32 %c
+}
+
+define i32 @lo_q_measure(i32 %q) {
+entry:
+  %n = load i32, i32* @lo_q_count
+  %size = shl i32 1, %n
+  %mask = shl i32 1, %q
+  br label %sum_loop
+sum_loop:
+  %i = phi i32 [ 0, %entry ], [ %inext, %sum_cont ]
+  %p = phi double [ 0.0, %entry ], [ %pnext, %sum_cont ]
+  %sumdone = icmp sge i32 %i, %size
+  br i1 %sumdone, label %sum_done, label %sum_body
+sum_body:
+  %and = and i32 %i, %mask
+  %iszero = icmp eq i32 %and, 0
+  br i1 %iszero, label %accum, label %sum_cont
+accum:
+  %ip = sext i32 %i to i64
+  %arep = getelementptr inbounds [1048576 x double], [1048576 x double]* @lo_q_re, i64 0, i64 %ip
+  %aimp = getelementptr inbounds [1048576 x double], [1048576 x double]* @lo_q_im, i64 0, i64 %ip
+  %are = load double, double* %arep
+  %aim = load double, double* %aimp
+  %re2 = fmul double %are, %are
+  %im2 = fmul double %aim, %aim
+  %pnew = fadd double %re2, %im2
+  %pacc = fadd double %p, %pnew
+  br label %sum_cont
+sum_cont:
+  %pnext = phi double [ %p, %sum_body ], [ %pacc, %accum ]
+  %inext = add i32 %i, 1
+  br label %sum_loop
+sum_done:
+  %pick0 = fcmp oge double %p, 0.5
+  %result = select i1 %pick0, i32 0, i32 1
+  %oneminus = fsub double 1.0, %p
+  %pr = select i1 %pick0, double %p, double %oneminus
+  %root = call double @sqrt(double %pr)
+  %scale = fdiv double 1.0, %root
+  %rmask = shl i32 %result, %q
+  br label %col_loop
+col_loop:
+  %ci = phi i32 [ 0, %sum_done ], [ %cinext, %col_cont ]
+  %coldone = icmp sge i32 %ci, %size
+  br i1 %coldone, label %col_exit, label %col_body
+col_body:
+  %cbits = and i32 %ci, %mask
+  %matches = icmp eq i32 %cbits, %rmask
+  br i1 %matches, label %col_scale, label %col_zero
+col_scale:
+  %cip = sext i32 %ci to i64
+  %crep = getelementptr inbounds [1048576 x double], [1048576 x double]* @lo_q_re, i64 0, i64 %cip
+  %cimp = getelementptr inbounds [1048576 x double], [1048576 x double]* @lo_q_im, i64 0, i64 %cip
+  %cre = load double, double* %crep
+  %cim = load double, double* %cimp
+  %sre = fmul double %cre, %scale
+  %sim = fmul double %cim, %scale
+  store double %sre, double* %crep
+  store double %sim, double* %cimp
+  br label %col_cont
+col_zero:
+  %zip = sext i32 %ci to i64
+  %zrep = getelementptr inbounds [1048576 x double], [1048576 x double]* @lo_q_re, i64 0, i64 %zip
+  %zimp = getelementptr inbounds [1048576 x double], [1048576 x double]* @lo_q_im, i64 0, i64 %zip
+  store double 0.0, double* %zrep
+  store double 0.0, double* %zimp
+  br label %col_cont
+col_cont:
+  %cinext = add i32 %ci, 1
+  br label %col_loop
+col_exit:
+  ret i32 %result
+}
+"#;
+
+#[derive(Clone, Debug, PartialEq)]
+enum LlTy {
+    Void,
+    I1,
+    I8,
+    I16,
+    I32,
+    I64,
+    F32,
+    F64,
+    Str,
+    Ptr(Box<LlTy>),
+    Array(Box<LlTy>, usize),
+    Vec(usize, Box<LlTy>),
+    Opaque,
+}
+
+impl LlTy {
+    fn ir(&self) -> String {
+        match self {
+            LlTy::Void => "void".into(),
+            LlTy::I1 => "i1".into(),
+            LlTy::I8 => "i8".into(),
+            LlTy::I16 => "i16".into(),
+            LlTy::I32 => "i32".into(),
+            LlTy::I64 => "i64".into(),
+            LlTy::F32 => "float".into(),
+            LlTy::F64 => "double".into(),
+            LlTy::Str => "i8*".into(),
+            LlTy::Ptr(inner) => format!("{}*", inner.ir()),
+            LlTy::Array(elem, len) => format!("[{} x {}]", (*len).max(1), elem.ir()),
+            LlTy::Vec(len, elem) => format!("<{} x {}>", (*len).max(1), elem.ir()),
+            LlTy::Opaque => "i32".into(),
+        }
+    }
+
+    fn is_int(&self) -> bool {
+        matches!(
+            self,
+            LlTy::I1 | LlTy::I8 | LlTy::I16 | LlTy::I32 | LlTy::I64 | LlTy::Opaque
+        )
+    }
+
+    fn is_float(&self) -> bool {
+        matches!(self, LlTy::F32 | LlTy::F64)
+    }
+
+    fn bit_width(&self) -> u32 {
+        match self {
+            LlTy::I1 => 1,
+            LlTy::I8 => 8,
+            LlTy::I16 => 16,
+            LlTy::I32 | LlTy::Opaque => 32,
+            LlTy::I64 => 64,
+            _ => 0,
+        }
+    }
+
+    fn zero(&self) -> String {
+        match self {
+            LlTy::Void => String::new(),
+            LlTy::I1 => "false".into(),
+            LlTy::I8 | LlTy::I16 | LlTy::I32 | LlTy::I64 | LlTy::Opaque => "0".into(),
+            LlTy::F32 | LlTy::F64 => "0.0".into(),
+            LlTy::Str | LlTy::Ptr(_) => "null".into(),
+            LlTy::Array(_, _) | LlTy::Vec(_, _) => "zeroinitializer".into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct LlFnSig {
+    params: Vec<(LlTy, String)>,
+    ret: LlTy,
+}
+
+struct FnGen<'a> {
+    sigs: &'a HashMap<String, LlFnSig>,
+    externs: &'a HashSet<String>,
+    strings_by_line: &'a HashMap<usize, usize>,
+    strings: &'a [Vec<u8>],
+    values: HashMap<String, LlTy>,
+    slots: HashMap<String, LlTy>,
+    ret: LlTy,
+    tmp: usize,
+}
+
+impl<'a> FnGen<'a> {
+    fn new(
+        sig: &LlFnSig,
+        sigs: &'a HashMap<String, LlFnSig>,
+        externs: &'a HashSet<String>,
+        strings_by_line: &'a HashMap<usize, usize>,
+        strings: &'a [Vec<u8>],
+    ) -> Self {
+        let mut values = HashMap::new();
+        for (ty, name) in &sig.params {
+            values.insert(sanitize_ident(name), ty.clone());
+        }
+        FnGen {
+            sigs,
+            externs,
+            strings_by_line,
+            strings,
+            values,
+            slots: HashMap::new(),
+            ret: sig.ret.clone(),
+            tmp: 0,
+        }
+    }
+
+    fn fresh(&mut self) -> String {
+        self.tmp += 1;
+        format!("t{}", self.tmp)
+    }
+
+    fn value_type(&self, reg: &str) -> LlTy {
+        self.values.get(reg).cloned().unwrap_or(LlTy::I64)
+    }
+
+    fn convert(
+        &mut self,
+        out: &mut String,
+        val: &str,
+        from: &LlTy,
+        to: &LlTy,
+    ) -> String {
+        if from == to {
+            return format!("%{}", val);
+        }
+        let tmp = self.fresh();
+        match (from, to) {
+            (LlTy::I1, to) if to.is_int() => {
+                out.push_str(&format!(
+                    "  %{} = zext i1 %{} to {}\n",
+                    tmp,
+                    val,
+                    to.ir()
+                ));
+            }
+            (from, LlTy::I1) if from.is_int() => {
+                out.push_str(&format!(
+                    "  %{} = icmp ne {} %{}, 0\n",
+                    tmp,
+                    from.ir(),
+                    val
+                ));
+            }
+            (from, to) if from.is_int() && to.is_int() => {
+                if from.bit_width() < to.bit_width() {
+                    out.push_str(&format!(
+                        "  %{} = sext {} %{} to {}\n",
+                        tmp,
+                        from.ir(),
+                        val,
+                        to.ir()
+                    ));
+                } else {
+                    out.push_str(&format!(
+                        "  %{} = trunc {} %{} to {}\n",
+                        tmp,
+                        from.ir(),
+                        val,
+                        to.ir()
+                    ));
+                }
+            }
+            (from, LlTy::F64) if from.is_int() => {
+                out.push_str(&format!(
+                    "  %{} = sitofp {} %{} to double\n",
+                    tmp,
+                    from.ir(),
+                    val
+                ));
+            }
+            (from, LlTy::F32) if from.is_int() => {
+                out.push_str(&format!(
+                    "  %{} = sitofp {} %{} to float\n",
+                    tmp,
+                    from.ir(),
+                    val
+                ));
+            }
+            (LlTy::F32, LlTy::F64) => {
+                out.push_str(&format!("  %{} = fpext float %{} to double\n", tmp, val));
+            }
+            (LlTy::F64, LlTy::F32) => {
+                out.push_str(&format!("  %{} = fptrunc double %{} to float\n", tmp, val));
+            }
+            (from, to) if from.is_float() && to.is_int() => {
+                out.push_str(&format!(
+                    "  %{} = fptosi {} %{} to {}\n",
+                    tmp,
+                    from.ir(),
+                    val,
+                    to.ir()
+                ));
+            }
+            (LlTy::Str, LlTy::Ptr(_)) | (LlTy::Ptr(_), LlTy::Str) => {
+                out.push_str(&format!(
+                    "  %{} = bitcast {} %{} to {}\n",
+                    tmp,
+                    from.ir(),
+                    val,
+                    to.ir()
+                ));
+            }
+            (LlTy::Ptr(from_inner), LlTy::Ptr(to_inner)) => {
+                if **from_inner == **to_inner {
+                    return format!("%{}", val);
+                }
+                out.push_str(&format!(
+                    "  %{} = bitcast {} %{} to {}\n",
+                    tmp,
+                    from.ir(),
+                    val,
+                    to.ir()
+                ));
+            }
+            _ => {
+                // Last-resort bitcast for pointer-shaped values; otherwise
+                // keep the original value (the LIR is expected to be typed).
+                if from.ir().ends_with('*') && to.ir().ends_with('*') {
+                    out.push_str(&format!(
+                        "  %{} = bitcast {} %{} to {}\n",
+                        tmp,
+                        from.ir(),
+                        val,
+                        to.ir()
+                    ));
+                } else {
+                    return format!("%{}", val);
+                }
+            }
+        }
+        format!("%{}", tmp)
+    }
+
+    fn emit_instr(
+        &mut self,
+        line: &str,
+        line_no: usize,
+        out: &mut String,
+    ) -> Result<(), BackendError> {
+        if let Some((lhs_raw, rhs)) = split_assignment(line) {
+            let lhs = sanitize_reg(lhs_raw);
+            let op = rhs.split_whitespace().next().unwrap_or("");
+            match op {
+                "const.int" => {
+                    let val = rhs["const.int".len()..].trim();
+                    out.push_str(&format!("  %{} = add i64 0, {}\n", lhs, val));
+                    self.values.insert(lhs, LlTy::I64);
+                }
+                "const.float" => {
+                    let val = rhs["const.float".len()..].trim();
+                    out.push_str(&format!("  %{} = fadd double 0.0, {}\n", lhs, val));
+                    self.values.insert(lhs, LlTy::F64);
+                }
+                "const.str" => {
+                    if let Some(&idx) = self.strings_by_line.get(&line_no) {
+                        let len = self
+                            .strings
+                            .get(idx)
+                            .map(|bytes| bytes.len() + 1)
+                            .unwrap_or(1);
+                        out.push_str(&format!(
+                            "  %{} = getelementptr inbounds [{} x i8], [{} x i8]* @.str{}, i64 0, i64 0\n",
+                            lhs, len, len, idx
+                        ));
+                    } else {
+                        out.push_str(&format!("  %{} = inttoptr i64 0 to i8*\n", lhs));
+                    }
+                    self.values.insert(lhs, LlTy::Str);
+                }
+                "const.bool" => {
+                    let val = rhs["const.bool".len()..].trim();
+                    out.push_str(&format!("  %{} = icmp ne i32 {}, 0\n", lhs, val));
+                    self.values.insert(lhs, LlTy::I1);
+                }
+                "const.char" => {
+                    let code = parse_char_literal(rhs["const.char".len()..].trim());
+                    out.push_str(&format!("  %{} = add i8 0, {}\n", lhs, code));
+                    self.values.insert(lhs, LlTy::I8);
+                }
+                "const.byte" => {
+                    let val = rhs["const.byte".len()..].trim();
+                    out.push_str(&format!("  %{} = add i8 0, {}\n", lhs, val));
+                    self.values.insert(lhs, LlTy::I8);
+                }
+                "const.unit" => {
+                    out.push_str(&format!("  %{} = add i32 0, 0\n", lhs));
+                    self.values.insert(lhs, LlTy::I32);
+                }
+                "const.null" => {
+                    out.push_str(&format!("  %{} = inttoptr i64 0 to i8*\n", lhs));
+                    self.values.insert(lhs, LlTy::Str);
+                }
+                "alloca" => {
+                    let ty = parse_ll_type(rhs["alloca".len()..].trim());
+                    out.push_str(&format!("  %{} = alloca {}\n", lhs, ty.ir()));
+                    self.values
+                        .insert(lhs.clone(), LlTy::Ptr(Box::new(ty.clone())));
+                    self.slots.insert(lhs, ty);
+                }
+                "load" => {
+                    let slot = sanitize_reg(rhs["load".len()..].trim());
+                    if let Some(slot_ty) = self.slots.get(&slot).cloned() {
+                        match slot_ty {
+                            LlTy::Array(elem, len) => {
+                                out.push_str(&format!(
+                                    "  %{} = getelementptr inbounds [{} x {}], [{} x {}]* %{}, i64 0, i64 0\n",
+                                    lhs,
+                                    len.max(1),
+                                    elem.ir(),
+                                    len.max(1),
+                                    elem.ir(),
+                                    slot
+                                ));
+                                self.values.insert(lhs, LlTy::Ptr(elem));
+                            }
+                            other => {
+                                out.push_str(&format!(
+                                    "  %{} = load {}, {}* %{}\n",
+                                    lhs,
+                                    other.ir(),
+                                    other.ir(),
+                                    slot
+                                ));
+                                self.values.insert(lhs, other);
+                            }
+                        }
+                    } else if let Some(value_ty) = self.values.get(&slot).cloned() {
+                        if let LlTy::Ptr(inner) = value_ty {
+                            out.push_str(&format!(
+                                "  %{} = load {}, {}* %{}\n",
+                                lhs,
+                                inner.ir(),
+                                inner.ir(),
+                                slot
+                            ));
+                            self.values.insert(lhs, *inner);
+                        } else {
+                            out.push_str(&format!("  %{} = add i32 0, 0\n", lhs));
+                            self.values.insert(lhs, LlTy::I32);
+                        }
+                    } else {
+                        out.push_str(&format!("  %{} = add i32 0, 0\n", lhs));
+                        self.values.insert(lhs, LlTy::I32);
+                    }
+                }
+                "index" => {
+                    let args = split_args(rhs["index".len()..].trim());
+                    if args.len() < 2 {
+                        return Err(BackendError::ParseError(format!(
+                            "malformed index: {}",
+                            line
+                        )));
+                    }
+                    let obj = sanitize_reg(args[0]);
+                    let idx = sanitize_reg(args[1]);
+                    let idx_ty = self.value_type(&idx);
+                    let idx_expr = self.convert(out, &idx, &idx_ty, &LlTy::I64);
+                    let obj_ty = self.value_type(&obj);
+                    let elem_ty = match obj_ty {
+                        LlTy::Ptr(inner) => match *inner {
+                            LlTy::Array(ref elem, len) => {
+                                let ptr = self.fresh();
+                                out.push_str(&format!(
+                                    "  %{} = getelementptr inbounds [{} x {}], [{} x {}]* %{}, i64 0, i64 {}\n",
+                                    ptr,
+                                    len.max(1),
+                                    elem.ir(),
+                                    len.max(1),
+                                    elem.ir(),
+                                    obj,
+                                    idx_expr
+                                ));
+                                let loaded = self.fresh();
+                                out.push_str(&format!(
+                                    "  %{} = load {}, {}* %{}\n",
+                                    loaded,
+                                    elem.ir(),
+                                    elem.ir(),
+                                    ptr
+                                ));
+                                self.values.insert(lhs, (**elem).clone());
+                                return Ok(());
+                            }
+                            other => other,
+                        },
+                        LlTy::Array(elem, len) => {
+                            let ptr = self.fresh();
+                            out.push_str(&format!(
+                                "  %{} = getelementptr inbounds [{} x {}], [{} x {}]* %{}, i64 0, i64 {}\n",
+                                ptr,
+                                len.max(1),
+                                elem.ir(),
+                                len.max(1),
+                                elem.ir(),
+                                obj,
+                                idx_expr
+                            ));
+                            let loaded = self.fresh();
+                            out.push_str(&format!(
+                                "  %{} = load {}, {}* %{}\n",
+                                loaded,
+                                elem.ir(),
+                                elem.ir(),
+                                ptr
+                            ));
+                            self.values.insert(lhs, *elem);
+                            return Ok(());
+                        }
+                        LlTy::Str => LlTy::I8,
+                        _ => LlTy::I32,
+                    };
+                    let ptr = self.fresh();
+                    out.push_str(&format!(
+                        "  %{} = getelementptr inbounds {}, {}* %{}, i64 {}\n",
+                        ptr,
+                        elem_ty.ir(),
+                        elem_ty.ir(),
+                        obj,
+                        idx_expr
+                    ));
+                    out.push_str(&format!(
+                        "  %{} = load {}, {}* %{}\n",
+                        lhs,
+                        elem_ty.ir(),
+                        elem_ty.ir(),
+                        ptr
+                    ));
+                    self.values.insert(lhs, elem_ty);
+                }
+                "add" | "sub" | "mul" | "div" | "rem" | "bitand" | "bitor"
+                | "bitxor" | "shl" | "shr" => {
+                    self.emit_binary(&lhs, op, rhs, out)?;
+                }
+                "and" | "or" => {
+                    let args = split_args(rhs[op.len()..].trim());
+                    let a = sanitize_reg(args.first().copied().unwrap_or("0"));
+                    let b = sanitize_reg(args.get(1).copied().unwrap_or("0"));
+                    let a_ty = self.value_type(&a);
+                    let b_ty = self.value_type(&b);
+                    let a_expr = self.convert(out, &a, &a_ty, &LlTy::I1);
+                    let b_expr = self.convert(out, &b, &b_ty, &LlTy::I1);
+                    let llvm_op = if op == "and" { "and" } else { "or" };
+                    out.push_str(&format!(
+                        "  %{} = {} i1 {}, {}\n",
+                        lhs, llvm_op, a_expr, b_expr
+                    ));
+                    self.values.insert(lhs, LlTy::I1);
+                }
+                "eq" | "ne" | "lt" | "le" | "gt" | "ge" => {
+                    self.emit_comparison(&lhs, op, rhs, out)?;
+                }
+                "neg" => {
+                    let a = sanitize_reg(rhs["neg".len()..].trim());
+                    let ty = self.value_type(&a);
+                    if ty.is_float() {
+                        out.push_str(&format!(
+                            "  %{} = fneg {} %{}\n",
+                            lhs,
+                            ty.ir(),
+                            a
+                        ));
+                    } else {
+                        out.push_str(&format!(
+                            "  %{} = sub {} 0, %{}\n",
+                            lhs,
+                            ty.ir(),
+                            a
+                        ));
+                    }
+                    self.values.insert(lhs, ty);
+                }
+                "not" => {
+                    let a = sanitize_reg(rhs["not".len()..].trim());
+                    let ty = self.value_type(&a);
+                    let expr = self.convert(out, &a, &ty, &LlTy::I1);
+                    out.push_str(&format!("  %{} = xor i1 {}, true\n", lhs, expr));
+                    self.values.insert(lhs, LlTy::I1);
+                }
+                "bitnot" => {
+                    let a = sanitize_reg(rhs["bitnot".len()..].trim());
+                    let ty = self.value_type(&a);
+                    out.push_str(&format!(
+                        "  %{} = xor {} %{}, -1\n",
+                        lhs,
+                        ty.ir(),
+                        a
+                    ));
+                    self.values.insert(lhs, ty);
+                }
+                "move" | "copy" => {
+                    let src = sanitize_reg(rhs[op.len()..].trim());
+                    let ty = self.value_type(&src);
+                    if let LlTy::Array(elem, len) = &ty {
+                        let bytes = type_size_bytes(&LlTy::Array(elem.clone(), *len));
+                        let ptr = self.fresh();
+                        out.push_str(&format!(
+                            "  %{} = alloca [{} x {}]\n",
+                            ptr,
+                            (*len).max(1),
+                            elem.ir()
+                        ));
+                        out.push_str(&format!(
+                            "  call void @llvm.memcpy.p0i8.p0i8.i64(i8* bitcast ([{} x {}]* %{} to i8*), i8* bitcast ({} %{} to i8*), i64 {}, i1 false)\n",
+                            (*len).max(1),
+                            elem.ir(),
+                            ptr,
+                            ty.ir(),
+                            src,
+                            bytes
+                        ));
+                        self.values
+                            .insert(lhs.clone(), LlTy::Ptr(Box::new(ty.clone())));
+                        self.slots.insert(lhs, ty);
+                    } else {
+                        let expr = self.convert(out, &src, &ty, &ty);
+                        if matches!(ty, LlTy::Str | LlTy::Ptr(_)) {
+                            out.push_str(&format!(
+                                "  %{} = bitcast {} {} to {}\n",
+                                lhs,
+                                ty.ir(),
+                                expr,
+                                ty.ir()
+                            ));
+                        } else if ty.is_float() {
+                            out.push_str(&format!(
+                                "  %{} = fadd {} 0.0, {}\n",
+                                lhs,
+                                ty.ir(),
+                                expr
+                            ));
+                        } else {
+                            out.push_str(&format!(
+                                "  %{} = add {} 0, {}\n",
+                                lhs,
+                                ty.ir(),
+                                expr
+                            ));
+                        }
+                        self.values.insert(lhs, ty);
+                    }
+                }
+                "call" => {
+                    self.emit_call(Some(&lhs), line, out)?;
+                }
+                "vconst" => {
+                    out.push_str(&format!("  %{} = add i32 0, 0\n", lhs));
+                    self.values.insert(lhs, LlTy::I32);
+                }
+                "vadd" | "vsub" | "vmul" | "vdiv" => {
+                    out.push_str(&format!("  %{} = add i32 0, 0\n", lhs));
+                    self.values.insert(lhs, LlTy::I32);
+                }
+                other => {
+                    return Err(BackendError::UnsupportedInstruction(format!(
+                        "{} (opcode {})",
+                        line, other
+                    )));
+                }
+            }
+            return Ok(());
+        }
+
+        let op = line.split_whitespace().next().unwrap_or("");
+        match op {
+            "store" => self.emit_store(line, out)?,
+            "ret" => self.emit_ret(line, out)?,
+            "br" => {
+                let label = line["br".len()..].trim();
+                out.push_str(&format!("  br label %{}\n", sanitize_ident(label)));
+            }
+            "br.cond" => {
+                let parts: Vec<&str> = line.split_whitespace().collect();
+                if parts.len() >= 4 {
+                    let cond = sanitize_reg(parts[1].trim_end_matches(','));
+                    let t = sanitize_ident(parts[2].trim_end_matches(','));
+                    let f = sanitize_ident(parts[3]);
+                    let cond_ty = self.value_type(&cond);
+                    let expr = self.convert(out, &cond, &cond_ty, &LlTy::I1);
+                    out.push_str(&format!(
+                        "  br i1 {}, label %{}, label %{}\n",
+                        expr, t, f
+                    ));
+                }
+            }
+            "call" => self.emit_call(None, line, out)?,
+            "effect.enter" | "effect.exit" => {
+                // Compile-time quantum scope marker; the simulator tracks
+                // allocated qubits independently.
+                out.push_str(&format!("  ; {}\n", line));
+            }
+            "asm" => {
+                let code = line["asm".len()..].trim().trim_matches('"');
+                out.push_str(&format!(
+                    "  call void asm sideeffect \"{}\", \"\"()\n",
+                    code
+                ));
+            }
+            _ => {
+                return Err(BackendError::UnsupportedInstruction(line.to_string()));
+            }
+        }
+        Ok(())
+    }
+
+    fn emit_binary(
+        &mut self,
+        lhs: &str,
+        op: &str,
+        rhs: &str,
+        out: &mut String,
+    ) -> Result<(), BackendError> {
+        let args = split_args(rhs[op.len()..].trim());
+        let a = sanitize_reg(args.first().copied().unwrap_or("0"));
+        let b = sanitize_reg(args.get(1).copied().unwrap_or("0"));
+        let a_ty = self.value_type(&a);
+        let b_ty = self.value_type(&b);
+        let common = common_type(&a_ty, &b_ty);
+        let a_expr = self.convert(out, &a, &a_ty, &common);
+        let b_expr = self.convert(out, &b, &b_ty, &common);
+        let instr = if common.is_float() {
+            match op {
+                "add" => "fadd",
+                "sub" => "fsub",
+                "mul" => "fmul",
+                "div" => "fdiv",
+                "rem" => "frem",
+                _ => {
+                    return Err(BackendError::UnsupportedInstruction(format!(
+                        "{} on floats",
+                        op
+                    )))
+                }
+            }
+        } else {
+            match op {
+                "add" => "add",
+                "sub" => "sub",
+                "mul" => "mul",
+                "div" => "sdiv",
+                "rem" => "srem",
+                "bitand" => "and",
+                "bitor" => "or",
+                "bitxor" => "xor",
+                "shl" => "shl",
+                "shr" => "ashr",
+                _ => {
+                    return Err(BackendError::UnsupportedInstruction(format!(
+                        "{} on integers",
+                        op
+                    )))
+                }
+            }
+        };
+        out.push_str(&format!(
+            "  %{} = {} {} {}, {}\n",
+            lhs,
+            instr,
+            common.ir(),
+            a_expr,
+            b_expr
+        ));
+        self.values.insert(lhs.to_string(), common);
+        Ok(())
+    }
+
+    fn emit_comparison(
+        &mut self,
+        lhs: &str,
+        op: &str,
+        rhs: &str,
+        out: &mut String,
+    ) -> Result<(), BackendError> {
+        let args = split_args(rhs[op.len()..].trim());
+        let a = sanitize_reg(args.first().copied().unwrap_or("0"));
+        let b = sanitize_reg(args.get(1).copied().unwrap_or("0"));
+        let a_ty = self.value_type(&a);
+        let b_ty = self.value_type(&b);
+
+        if matches!(a_ty, LlTy::Str) && matches!(b_ty, LlTy::Str) {
+            let pred = match op {
+                "eq" => "eq",
+                "ne" => "ne",
+                _ => {
+                    return Err(BackendError::UnsupportedInstruction(format!(
+                        "{} on strings",
+                        op
+                    )))
+                }
+            };
+            out.push_str(&format!(
+                "  %{} = icmp {} i8* %{}, %{}\n",
+                lhs, pred, a, b
+            ));
+            self.values.insert(lhs.to_string(), LlTy::I1);
+            return Ok(());
+        }
+
+        let common = common_type(&a_ty, &b_ty);
+        let a_expr = self.convert(out, &a, &a_ty, &common);
+        let b_expr = self.convert(out, &b, &b_ty, &common);
+        let pred = if common.is_float() {
+            match op {
+                "eq" => "oeq",
+                "ne" => "one",
+                "lt" => "olt",
+                "le" => "ole",
+                "gt" => "ogt",
+                "ge" => "oge",
+                _ => "oeq",
+            }
+        } else {
+            match op {
+                "eq" => "eq",
+                "ne" => "ne",
+                "lt" => "slt",
+                "le" => "sle",
+                "gt" => "sgt",
+                "ge" => "sge",
+                _ => "eq",
+            }
+        };
+        let instr = if common.is_float() { "fcmp" } else { "icmp" };
+        out.push_str(&format!(
+            "  %{} = {} {} {} {}, {}\n",
+            lhs,
+            instr,
+            pred,
+            common.ir(),
+            a_expr,
+            b_expr
+        ));
+        self.values.insert(lhs.to_string(), LlTy::I1);
+        Ok(())
+    }
+
+    fn emit_store(&mut self, line: &str, out: &mut String) -> Result<(), BackendError> {
+        let args = split_args(line["store".len()..].trim());
+        if args.len() >= 3 {
+            let obj = sanitize_reg(args[0]);
+            let idx = sanitize_reg(args[1]);
+            let val = sanitize_reg(args[2]);
+            let idx_ty = self.value_type(&idx);
+            let idx_expr = self.convert(out, &idx, &idx_ty, &LlTy::I64);
+            let val_ty = self.value_type(&val);
+
+            if let Some(LlTy::Array(elem, len)) = self.slots.get(&obj).cloned() {
+                let ptr = self.fresh();
+                out.push_str(&format!(
+                    "  %{} = getelementptr inbounds [{} x {}], [{} x {}]* %{}, i64 0, i64 {}\n",
+                    ptr,
+                    len.max(1),
+                    elem.ir(),
+                    len.max(1),
+                    elem.ir(),
+                    obj,
+                    idx_expr
+                ));
+                let val_expr = self.convert(out, &val, &val_ty, &elem);
+                out.push_str(&format!(
+                    "  store {} {}, {}* %{}\n",
+                    elem.ir(),
+                    val_expr,
+                    elem.ir(),
+                    ptr
+                ));
+                return Ok(());
+            }
+
+            if let LlTy::Ptr(elem) = self.value_type(&obj) {
+                let ptr = self.fresh();
+                out.push_str(&format!(
+                    "  %{} = getelementptr inbounds {}, {}* %{}, i64 {}\n",
+                    ptr,
+                    elem.ir(),
+                    elem.ir(),
+                    obj,
+                    idx_expr
+                ));
+                let val_expr = self.convert(out, &val, &val_ty, &elem);
+                out.push_str(&format!(
+                    "  store {} {}, {}* %{}\n",
+                    elem.ir(),
+                    val_expr,
+                    elem.ir(),
+                    ptr
+                ));
+                return Ok(());
+            }
+
+            return Err(BackendError::UnsupportedInstruction(format!(
+                "store through non-pointer value: {}",
+                line
+            )));
+        }
+
+        if args.len() == 2 {
+            let slot = sanitize_reg(args[0]);
+            let val = sanitize_reg(args[1]);
+            let val_ty = self.value_type(&val);
+
+            if let Some(LlTy::Array(elem, len)) = self.slots.get(&slot).cloned() {
+                let bytes = type_size_bytes(&LlTy::Array(elem.clone(), len));
+                let src_ty = self.value_type(&val);
+                out.push_str(&format!(
+                    "  call void @llvm.memcpy.p0i8.p0i8.i64(i8* bitcast ([{} x {}]* %{} to i8*), i8* bitcast ({} %{} to i8*), i64 {}, i1 false)\n",
+                    len.max(1),
+                    elem.ir(),
+                    slot,
+                    src_ty.ir(),
+                    val,
+                    bytes
+                ));
+                return Ok(());
+            }
+
+            if let Some(slot_ty) = self.slots.get(&slot).cloned() {
+                let val_expr = self.convert(out, &val, &val_ty, &slot_ty);
+                out.push_str(&format!(
+                    "  store {} {}, {}* %{}\n",
+                    slot_ty.ir(),
+                    val_expr,
+                    slot_ty.ir(),
+                    slot
+                ));
+                return Ok(());
+            }
+
+            if let LlTy::Ptr(inner) = self.value_type(&slot) {
+                let val_expr = self.convert(out, &val, &val_ty, &inner);
+                out.push_str(&format!(
+                    "  store {} {}, {}* %{}\n",
+                    inner.ir(),
+                    val_expr,
+                    inner.ir(),
+                    slot
+                ));
+                return Ok(());
+            }
+
+            return Err(BackendError::UnsupportedInstruction(format!(
+                "store into non-pointer value: {}",
+                line
+            )));
+        }
+
+        Err(BackendError::ParseError(format!(
+            "malformed store: {}",
+            line
+        )))
+    }
+
+    fn emit_ret(&mut self, line: &str, out: &mut String) -> Result<(), BackendError> {
+        let val = line["ret".len()..].trim();
+        if val.is_empty() || val == "unit" {
+            if self.ret == LlTy::Void {
+                out.push_str("  ret void\n");
+            } else {
+                out.push_str(&format!("  ret {} {}\n", self.ret.ir(), self.ret.zero()));
+            }
+            return Ok(());
+        }
+        let v = sanitize_reg(val);
+        if self.ret == LlTy::Void {
+            out.push_str("  ret void\n");
+            return Ok(());
+        }
+        let val_ty = self.value_type(&v);
+        let ret_ty = self.ret.clone();
+        let expr = self.convert(out, &v, &val_ty, &ret_ty);
+        out.push_str(&format!("  ret {} {}\n", self.ret.ir(), expr));
+        Ok(())
+    }
+
+    fn emit_call(
+        &mut self,
+        lhs: Option<&str>,
+        line: &str,
+        out: &mut String,
+    ) -> Result<(), BackendError> {
+        let rest = if let Some(pos) = line.find("call") {
+            line[pos + "call".len()..].trim()
+        } else {
+            return Err(BackendError::ParseError(format!(
+                "malformed call: {}",
+                line
+            )));
+        };
+        let Some(paren) = rest.find('(') else {
+            return Err(BackendError::ParseError(format!(
+                "malformed call: {}",
+                line
+            )));
+        };
+        let raw_name = rest[..paren].trim().trim_start_matches('%');
+        let args_inner = rest[paren + 1..].trim_end().trim_end_matches(')').trim();
+        let arg_names: Vec<String> = split_args(args_inner)
+            .into_iter()
+            .map(sanitize_reg)
+            .collect();
+
+        if let Some((target, arity)) = quantum_intrinsic(raw_name) {
+            let mut call_args = Vec::new();
+            for arg in arg_names.iter().take(arity) {
+                let actual = self.value_type(arg);
+                let expr = self.convert(out, arg, &actual, &LlTy::I32);
+                call_args.push(format!("i32 {}", expr));
+            }
+            let call = format!("call i32 @{}({})", target, call_args.join(", "));
+            if let Some(lhs) = lhs {
+                out.push_str(&format!("  %{} = {}\n", lhs, call));
+                self.values.insert(lhs.to_string(), LlTy::I32);
+            } else {
+                out.push_str(&format!("  {}\n", call));
+            }
+            return Ok(());
+        }
+
+        if raw_name == "print" {
+            let arg = arg_names.first().cloned().unwrap_or_else(|| "0".into());
+            let ty = self.value_type(&arg);
+            let (fmt, arg_text) = match &ty {
+                LlTy::Str => (".fmt_str", format!("i8* %{}", arg)),
+                LlTy::F64 => (".fmt_f64", format!("double %{}", arg)),
+                LlTy::F32 => {
+                    let e = self.convert(out, &arg, &ty, &LlTy::F64);
+                    (".fmt_f64", format!("double {}", e))
+                }
+                LlTy::I1 => {
+                    let e = self.convert(out, &arg, &ty, &LlTy::I32);
+                    (".fmt_i32", format!("i32 {}", e))
+                }
+                LlTy::I64 => (".fmt_i64", format!("i64 %{}", arg)),
+                LlTy::I8 => {
+                    let e = self.convert(out, &arg, &ty, &LlTy::I32);
+                    (".fmt_char", format!("i32 {}", e))
+                }
+                LlTy::I16 | LlTy::I32 | LlTy::Opaque => {
+                    let e = self.convert(out, &arg, &ty, &LlTy::I32);
+                    (".fmt_i32", format!("i32 {}", e))
+                }
+                LlTy::Ptr(_) | LlTy::Array(_, _) => (
+                    ".fmt_ptr",
+                    format!("i8* %{}", self.convert(out, &arg, &ty, &LlTy::Str)),
+                ),
+                LlTy::Void | LlTy::Vec(_, _) => (".fmt_i32", "i32 0".into()),
+            };
+            if let Some(lhs) = lhs {
+                out.push_str(&format!(
+                    "  %{} = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([{} x i8], [{} x i8]* @{}, i64 0, i64 0), {})\n",
+                    lhs,
+                    fmt_len(fmt),
+                    fmt_len(fmt),
+                    fmt,
+                    arg_text
+                ));
+                self.values.insert(lhs.to_string(), LlTy::I32);
+            } else {
+                out.push_str(&format!(
+                    "  call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([{} x i8], [{} x i8]* @{}, i64 0, i64 0), {})\n",
+                    fmt_len(fmt),
+                    fmt_len(fmt),
+                    fmt,
+                    arg_text
+                ));
+            }
+            return Ok(());
+        }
+
+        let sig = self.sigs.get(raw_name).cloned();
+        let sanitized = sanitize_ident(raw_name);
+        let c_func = if self.externs.contains(raw_name) || !self.sigs.contains_key(raw_name) {
+            sanitized
+        } else {
+            format!("lo_{}", sanitized)
+        };
+
+        let mut call_args = Vec::new();
+        for (i, arg) in arg_names.iter().enumerate() {
+            let actual = self.value_type(arg);
+            let target = sig
+                .as_ref()
+                .and_then(|s| s.params.get(i).map(|(ty, _)| ty.clone()))
+                .unwrap_or(actual.clone());
+            let expr = self.convert(out, arg, &actual, &target);
+            call_args.push(format!("{} {}", target.ir(), expr));
+        }
+
+        let ret = sig.as_ref().map(|s| s.ret.clone()).unwrap_or(LlTy::I64);
+        let call = format!("call {} @{}({})", ret.ir(), c_func, call_args.join(", "));
+        if let Some(lhs) = lhs {
+            if ret == LlTy::Void {
+                out.push_str(&format!("  {}\n", call));
+            } else {
+                out.push_str(&format!("  %{} = {}\n", lhs, call));
+                self.values.insert(lhs.to_string(), ret);
+            }
+        } else {
+            out.push_str(&format!("  {}\n", call));
+        }
+        Ok(())
+    }
+}
+
 impl LlvmBackend {
-    pub fn new() -> Self { Self }
+    pub fn new() -> Self {
+        Self
+    }
 
     fn sanitize_ident(&self, name: &str) -> String {
-        name.chars().map(|c| if c.is_alphanumeric() || c == '_' { c } else { '_' }).collect()
+        name.chars()
+            .map(|c| if c.is_alphanumeric() || c == '_' { c } else { '_' })
+            .collect()
     }
 
     fn sanitize_reg(&self, r: &str) -> String {
@@ -22,370 +1231,530 @@ impl LlvmBackend {
         ir.push_str("; Generated by loc 0.1.0 - LLVM IR backend\n");
         ir.push_str("target triple = \"x86_64-pc-windows-msvc\"\n\n");
         ir.push_str("declare i32 @printf(i8*, ...)\n");
-        ir.push_str("declare i32 @puts(i8*)\n");
-        ir.push_str("declare void @exit(i32)\n");
-        ir.push_str("@.fmt_int = private unnamed_addr constant [4 x i8] c\"%d\\0A\\00\"\n\n");
+        ir.push_str("declare void @llvm.memcpy.p0i8.p0i8.i64(i8*, i8*, i64, i1)\n");
+        ir.push_str(QUANTUM_RUNTIME_LLVM);
+        ir.push('\n');
 
-        // externs
-        let mut externs: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut sigs: HashMap<String, LlFnSig> = HashMap::new();
+        let mut externs: HashSet<String> = HashSet::new();
+        let mut defined: HashSet<String> = HashSet::new();
+        let mut function_names: Vec<String> = Vec::new();
+
+        // First pass: signatures.
         for line in lir_source.lines() {
             let t = line.trim();
             if t.starts_with("extern fn ") {
-                let rest = &t["extern ".len()..];
-                if let Some(colon) = rest.find(" : ") {
-                    externs.insert(rest[3..colon].trim().to_string());
+                if let Some((name, sig)) = parse_fn_header(&t["extern ".len()..]) {
+                    externs.insert(name.clone());
+                    sigs.insert(name, sig);
+                }
+            } else if t.starts_with("fn ") {
+                if let Some((name, sig)) = parse_fn_header(t) {
+                    defined.insert(name.clone());
+                    sigs.insert(name.clone(), sig);
+                    function_names.push(name);
                 }
             }
         }
 
-        // strings
-        let mut strings: Vec<(String, String)> = Vec::new();
-        let mut str_index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-        for line in lir_source.lines() {
+        // Emit extern declarations.
+        let mut extern_names: Vec<String> = externs.iter().cloned().collect();
+        extern_names.sort();
+        for name in &extern_names {
+            if let Some(sig) = sigs.get(name) {
+                let params = sig
+                    .params
+                    .iter()
+                    .map(|(ty, pname)| format!("{} %{}", ty.ir(), sanitize_ident(pname)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                ir.push_str(&format!(
+                    "declare {} @{}({})\n",
+                    sig.ret.ir(),
+                    sanitize_ident(name),
+                    params
+                ));
+            }
+        }
+        if !extern_names.is_empty() {
+            ir.push('\n');
+        }
+
+        // String constants, keyed by source line to avoid register-name
+        // collisions between functions.
+        let mut strings_by_line: HashMap<usize, usize> = HashMap::new();
+        let mut strings: Vec<Vec<u8>> = Vec::new();
+        for (line_no, line) in lir_source.lines().enumerate() {
             let t = line.trim();
             if t.contains("const.str") {
-                if let (Some(s), Some(e)) = (t.find('"'), t.rfind('"')) {
-                    if e > s {
-                        let reg = if let Some(eq) = t.find('=') {
-                            t[..eq].trim().trim_start_matches('%').to_string()
-                        } else {
-                            format!("str{}", strings.len())
-                        };
-                        str_index.insert(reg.clone(), strings.len());
-                        strings.push((reg, t[s..=e].to_string()));
-                    }
+                if let Some(bytes) = extract_lir_string_bytes(t) {
+                    strings_by_line.insert(line_no, strings.len());
+                    strings.push(bytes);
                 }
             }
         }
-        for (i, (_, s)) in strings.iter().enumerate() {
-            let sz = s.len() - 1;
-            let content = &s[1..s.len()-1];
-            ir.push_str(&format!("@.str{} = private unnamed_addr constant [{} x i8] c\"{}\\00\"\n", i, sz, content));
+        for (i, bytes) in strings.iter().enumerate() {
+            ir.push_str(&format!(
+                "@.str{} = private unnamed_addr constant [{} x i8] c\"{}\\00\"\n",
+                i,
+                bytes.len() + 1,
+                llvm_escape_bytes(bytes)
+            ));
         }
-        if !strings.is_empty() { ir.push('\n'); }
+        if !strings.is_empty() {
+            ir.push('\n');
+        }
 
+        // printf format constants.
+        for (name, text) in [
+            (".fmt_i32", "%d\n"),
+            (".fmt_i64", "%lld\n"),
+            (".fmt_f64", "%g\n"),
+            (".fmt_str", "%s\n"),
+            (".fmt_char", "%c\n"),
+            (".fmt_ptr", "%p\n"),
+        ] {
+            let bytes = text.as_bytes();
+            ir.push_str(&format!(
+                "@{} = private unnamed_addr constant [{} x i8] c\"{}\\00\"\n",
+                name,
+                bytes.len() + 1,
+                llvm_escape_bytes(bytes)
+            ));
+        }
+        ir.push('\n');
+
+        // Function bodies.
         let lines: Vec<&str> = lir_source.lines().collect();
         let mut i = 0;
         while i < lines.len() {
-            let trimmed = lines[i].trim();
-            i += 1;
-            if trimmed.is_empty() || trimmed.starts_with("lir ") || trimmed.starts_with("module") || trimmed == "}" {
+            let t = lines[i].trim();
+            if !t.starts_with("fn ") {
+                i += 1;
                 continue;
             }
-            if trimmed.starts_with("extern fn ") {
-                let rest = &trimmed["extern ".len()..];
-                let name = if let Some(c) = rest.find(" : ") { rest[3..c].trim() } else { "f" };
-                let san = self.sanitize_ident(name);
-                let mut params_ir = Vec::new();
-                if let (Some(ps), Some(pe)) = (rest.find('('), rest.find(')')) {
-                    for p in rest[ps+1..pe].split(',') {
-                        let p = p.trim();
-                        if p.is_empty() { continue; }
-                        let parts: Vec<&str> = p.split_whitespace().collect();
-                        if parts.len() >= 2 {
-                            params_ir.push(format!("{} %{}", self.lir_type_to_llvm(parts[0]), parts[1]));
-                        }
-                    }
-                }
-                let ret = if let Some(a) = rest.find("->") {
-                    self.lir_type_to_llvm(rest[a+2..].trim())
-                } else { "void".to_string() };
-                ir.push_str(&format!("declare {} @{}({})\n", ret, san, params_ir.join(", ")));
-                continue;
-            }
-            if trimmed.starts_with("fn ") {
-                let name = if let Some(c) = trimmed.find(" : ") { trimmed[3..c].trim() } else { "main" };
-                let san = self.sanitize_ident(name);
-                let asm_name = if name == "main" { "main".to_string() } else { format!("lo_{}", san) };
-
-                let mut params_ir = Vec::new();
-                if let (Some(ps), Some(pe)) = (trimmed.find('('), trimmed.find(')')) {
-                    for p in trimmed[ps+1..pe].split(',') {
-                        let p = p.trim();
-                        if p.is_empty() { continue; }
-                        let parts: Vec<&str> = p.split_whitespace().collect();
-                        if parts.len() >= 2 {
-                            params_ir.push(format!("{} %{}", self.lir_type_to_llvm(parts[0]), parts[1]));
-                        }
-                    }
-                }
-                let ret = if let Some(a) = trimmed.find("->") {
-                    self.lir_type_to_llvm(trimmed[a+2..].trim().trim_end_matches('{').trim())
-                } else { "void".to_string() };
-                // C/LLVM entry points must return i32; a Lingua `main`
-                // returning Unit maps to `int main()` returning 0.
-                let is_main = name == "main";
-                let fn_ret = if is_main { "i32".to_string() } else { ret.clone() };
-                let default_ret = if is_main {
-                    "  ret i32 0\n".to_string()
-                } else {
-                    match ret.as_str() {
-                        "void" => "  ret void\n".to_string(),
-                        "i32" => "  ret i32 0\n".to_string(),
-                        "i64" => "  ret i64 0\n".to_string(),
-                        "double" => "  ret double 0.0\n".to_string(),
-                        "float" => "  ret float 0.0\n".to_string(),
-                        "i8*" => "  ret i8* null\n".to_string(),
-                        _ => "  ret i32 0\n".to_string(),
-                    }
-                };
-
-                ir.push_str(&format!("define {} @{}({}) {{\n", fn_ret, asm_name, params_ir.join(", ")));
-                ir.push_str("entry:\n");
-
-                let mut block_terminated = false;
-                while i < lines.len() {
-                    let l = lines[i].trim();
+            let (name, sig) = match parse_fn_header(t) {
+                Some(parsed) => parsed,
+                None => {
                     i += 1;
-                    if l.is_empty() { continue; }
-                    if l == "}" {
-                        if !block_terminated { ir.push_str(&default_ret); }
-                        break;
-                    }
-                    if l == "entry:" { continue; }
-                    if l.ends_with(':') && !l.contains(' ') {
-                        if !block_terminated {
-                            let lbl = l.trim_end_matches(':');
-                            ir.push_str(&format!("  br label %{}\n", lbl));
-                        }
-                        block_terminated = false;
-                        ir.push_str(&format!("{}\n", l));
-                        continue;
-                    }
-                    if block_terminated {
-                        // The LIR may still carry a branch after a `ret`;
-                        // it is unreachable, so do not emit it.
-                        continue;
-                    }
+                    continue;
+                }
+            };
+            i += 1;
 
-                    if l.starts_with('%') && l.contains('=') {
-                        let eq = l.find('=').unwrap();
-                        let lhs = l[..eq].trim().trim_start_matches('%').to_string();
-                        let rhs = l[eq+1..].trim();
-                        let (op, rest) = if let Some(sp) = rhs.split_whitespace().next() {
-                            (sp, rhs[sp.len()..].trim())
-                        } else { ("", "") };
-                        let llvm_lhs = format!("%{}", lhs);
-                        match op {
-                            "const.int" => {
-                                ir.push_str(&format!("  {} = add i32 0, {}\n", llvm_lhs, rest.trim()));
-                            }
-                            "alloca" => {
-                                let ty = rest.trim();
-                                let llvm_ty = self.lir_type_to_llvm(ty);
-                                ir.push_str(&format!("  {} = alloca {}\n", llvm_lhs, llvm_ty));
-                            }
-                            "load" => {
-                                let slot = rest.trim().trim_start_matches('%');
-                                ir.push_str(&format!("  {} = load i32, i32* %{}\n", llvm_lhs, slot));
-                            }
-                            "vconst" => {
-                                // Scalar fallback (LLVM auto-vectorizes with -O3)
-                                ir.push_str(&format!("  {} = add i32 0, 0\n", llvm_lhs));
-                            }
-                            "vadd" | "vsub" | "vmul" | "vdiv" => {
-                                let parts: Vec<&str> = rest.split(',').map(|s| s.trim()).collect();
-                                if parts.len() >= 2 {
-                                    let a = parts[0].trim_start_matches('%');
-                                    let b = parts[1].trim_start_matches('%');
-                                    let op = match op {
-                                        "vadd" => "add", "vsub" => "sub", "vmul" => "mul", "vdiv" => "sdiv", _ => "add",
-                                    };
-                                    ir.push_str(&format!("  {} = {} i32 %{}, %{}\n", llvm_lhs, op, a, b));
-                                } else {
-                                    ir.push_str(&format!("  {} = add i32 0, 0\n", llvm_lhs));
-                                }
-                            }
-                            "const.str" => {
-                                if let Some(&idx) = str_index.get(&lhs) {
-                                    let sz = strings[idx].1.len() - 1;
-                                    ir.push_str(&format!("  {} = getelementptr inbounds [{} x i8], [{} x i8]* @.str{}, i64 0, i64 0\n", llvm_lhs, sz, sz, idx));
-                                } else {
-                                    ir.push_str(&format!("  {} = inttoptr i64 0 to i8*\n", llvm_lhs));
-                                }
-                            }
-                            "add" => {
-                                let parts: Vec<&str> = rest.split(',').collect();
-                                let a = self.sanitize_reg(parts.get(0).unwrap_or(&"0"));
-                                let b = self.sanitize_reg(parts.get(1).unwrap_or(&"0"));
-                                ir.push_str(&format!("  {} = add i32 %{}, %{}\n", llvm_lhs, a, b));
-                            }
-                            "sub" => {
-                                let parts: Vec<&str> = rest.split(',').collect();
-                                let a = self.sanitize_reg(parts.get(0).unwrap_or(&"0"));
-                                let b = self.sanitize_reg(parts.get(1).unwrap_or(&"0"));
-                                ir.push_str(&format!("  {} = sub i32 %{}, %{}\n", llvm_lhs, a, b));
-                            }
-                            "mul" => {
-                                let parts: Vec<&str> = rest.split(',').collect();
-                                let a = self.sanitize_reg(parts.get(0).unwrap_or(&"0"));
-                                let b = self.sanitize_reg(parts.get(1).unwrap_or(&"0"));
-                                ir.push_str(&format!("  {} = mul i32 %{}, %{}\n", llvm_lhs, a, b));
-                            }
-                            "le" | "lt" | "ge" | "gt" | "eq" | "ne" => {
-                                let parts: Vec<&str> = rest.split(',').collect();
-                                let a = self.sanitize_reg(parts.get(0).unwrap_or(&"0"));
-                                let b = self.sanitize_reg(parts.get(1).unwrap_or(&"0"));
-                                let pred = match op {
-                                    "le" => "sle", "lt" => "slt", "ge" => "sge",
-                                    "gt" => "sgt", "eq" => "eq", "ne" => "ne", _ => "eq",
-                                };
-                                ir.push_str(&format!("  {} = icmp {} i32 %{}, %{}\n", llvm_lhs, pred, a, b));
-                            }
-                            "move" | "copy" => {
-                                let src = self.sanitize_reg(rest);
-                                ir.push_str(&format!("  {} = add i32 %{}, 0\n", llvm_lhs, src));
-                            }
-                            "call" => {
-                                let full = rest;
-                                if let Some(paren_start) = full.find('(') {
-                                    let func_name = full[..paren_start].trim().trim_start_matches('%').trim_start_matches("call ").trim();
-                                    let args_str = &full[paren_start..];
-                                    let san_func = self.sanitize_ident(func_name);
-                                    let args_inner = args_str.trim_start_matches('(').trim_end_matches(')');
-                                    let sanitized_args = args_inner.split(',').map(|a| {
-                                        let a = a.trim();
-                                        format!("i32 {}", a)
-                                    }).collect::<Vec<_>>().join(", ");
-                                    if san_func == "print" && !args_inner.is_empty() {
-                                        let arg_trimmed = args_inner.trim().trim_start_matches('(').trim_end_matches(')').trim().trim_start_matches('%');
-                                        let is_str = str_index.contains_key(arg_trimmed);
-                                        if is_str {
-                                            ir.push_str(&format!("  {} = call i32 @puts(i8* %{})\n", llvm_lhs, arg_trimmed));
-                                        } else {
-                                            ir.push_str(&format!("  {} = call i32 (i8*, ...) @printf(i8* getelementptr inbounds ([4 x i8], [4 x i8]* @.fmt_int, i64 0, i64 0), i32 %{})\n", llvm_lhs, arg_trimmed));
-                                        }
-                                    } else {
-                                        let call_func = if externs.contains(func_name) {
-                                            san_func.clone()
-                                        } else if san_func == "fib" {
-                                            "lo_fib".to_string()
-                                        } else if san_func == "main" {
-                                            "main".to_string()
-                                        } else {
-                                            format!("lo_{}", san_func)
-                                        };
-                                        ir.push_str(&format!("  {} = call i32 @{}({})\n", llvm_lhs, call_func, sanitized_args));
-                                    }
-                                } else {
-                                    ir.push_str(&format!("  {} = add i32 0, 0\n", llvm_lhs));
-                                }
-                            }
-                            _ => {
-                                ir.push_str(&format!("  ; unsupported op: {}\n", op));
-                                ir.push_str(&format!("  {} = add i32 0, 0\n", llvm_lhs));
-                            }
-                        }
-                    } else if l.starts_with("br.cond") {
-                        let parts: Vec<&str> = l.split_whitespace().collect();
-                        if parts.len() >= 4 {
-                            let cond = self.sanitize_reg(parts[1].trim_end_matches(','));
-                            let ltrue = parts[2].trim_end_matches(',');
-                            let lfalse = parts[3];
-                            ir.push_str(&format!("  br i1 %{}, label %{}, label %{}\n", cond, ltrue, lfalse));
-                            block_terminated = true;
-                        }
-                    } else if l.starts_with("br ") {
-                        let parts: Vec<&str> = l.split_whitespace().collect();
-                        if parts.len() >= 2 {
-                            ir.push_str(&format!("  br label %{}\n", parts[1]));
-                            block_terminated = true;
-                        }
-                    } else if l.starts_with("asm") {
-                        let code = l["asm".len()..].trim().trim_matches('"');
-                        ir.push_str(&format!("  call void asm sideeffect \"{}\", \"\"()\n", code));
-                    } else if l.starts_with("alloca") {
-                        if let Some(eq) = l.find('=') {
-                            let lhs = l[..eq].trim().trim_start_matches('%');
-                            let ty = l[eq+1..].trim().trim_start_matches("alloca").trim();
-                            let llvm_ty = self.lir_type_to_llvm(ty);
-                            ir.push_str(&format!("  %{} = alloca {}\n", lhs, llvm_ty));
-                        }
-                    } else if l.starts_with("load") {
-                        if let Some(eq) = l.find('=') {
-                            let lhs = l[..eq].trim().trim_start_matches('%');
-                            let rhs = l[eq+1..].trim();
-                            let slot = rhs.trim_start_matches("load").trim().trim_start_matches('%');
-                            ir.push_str(&format!("  %{} = load i32, i32* %{}\n", lhs, slot));
-                        }
-                    } else if l.starts_with("store") {
-                        let parts: Vec<&str> = l.split_whitespace().collect();
-                        if parts.len() >= 4 {
-                            ir.push_str("  ; store array (placeholder)\n");
-                        } else if parts.len() >= 3 {
-                            let slot = parts[1].trim_end_matches(',').trim_start_matches('%');
-                            let val = parts[2].trim_start_matches('%');
-                            ir.push_str(&format!("  store i32 %{}, i32* %{}\n", val, slot));
-                        }
-                    } else if l.starts_with("ret") {
-                        let val = l.strip_prefix("ret").unwrap_or("").trim();
-                        if val == "unit" || val.is_empty() {
-                            if is_main {
-                                ir.push_str("  ret i32 0\n");
-                            } else {
-                                ir.push_str("  ret void\n");
-                            }
-                        } else {
-                            let v = self.sanitize_reg(val);
-                            ir.push_str(&format!("  ret i32 %{}\n", v));
-                        }
-                        block_terminated = true;
-                    } else if l == "}" {
-                        // handled by outer break
-                    } else {
-                        ir.push_str(&format!("  ; {}\n", l));
+            let asm_name = if name == "main" {
+                "lo_main".to_string()
+            } else {
+                format!("lo_{}", sanitize_ident(&name))
+            };
+            let params = sig
+                .params
+                .iter()
+                .map(|(ty, pname)| format!("{} %{}", ty.ir(), sanitize_ident(pname)))
+                .collect::<Vec<_>>()
+                .join(", ");
+
+            ir.push_str(&format!(
+                "define {} @{}({}) {{\n",
+                sig.ret.ir(),
+                asm_name,
+                params
+            ));
+            ir.push_str("entry:\n");
+
+            let mut gen = FnGen::new(&sig, &sigs, &externs, &strings_by_line, &strings);
+            let mut terminated = false;
+            let mut body_closed = false;
+
+            while i < lines.len() {
+                let l = lines[i].trim();
+                let line_no = i;
+                i += 1;
+                if l.is_empty() {
+                    continue;
+                }
+                if l == "}" {
+                    if !terminated {
+                        emit_default_ret(&sig.ret, &mut ir);
                     }
+                    body_closed = true;
+                    break;
+                }
+                if l == "entry:" {
+                    continue;
+                }
+                if l.ends_with(':') && !l.contains(' ') && !l.contains('=') {
+                    let label = sanitize_ident(l.trim_end_matches(':'));
+                    if !terminated {
+                        ir.push_str(&format!("  br label %{}\n", label));
+                    }
+                    ir.push_str(&format!("{}:\n", label));
+                    terminated = false;
+                    continue;
+                }
+                if terminated {
+                    continue;
                 }
 
-                ir.push_str("}\n\n");
-                continue;
+                gen.emit_instr(l, line_no, &mut ir)?;
+                if l.starts_with("ret ")
+                    || l == "ret"
+                    || l.starts_with("br ")
+                    || l.starts_with("br.cond ")
+                {
+                    terminated = true;
+                }
             }
+            if !body_closed && !terminated {
+                emit_default_ret(&sig.ret, &mut ir);
+            }
+            ir.push_str("}\n\n");
+        }
+
+        if defined.contains("main") {
+            ir.push_str("define i32 @main() {\n");
+            ir.push_str("entry:\n");
+            let main_ret = sigs.get("main").map(|s| s.ret.clone()).unwrap_or(LlTy::Void);
+            if main_ret == LlTy::Void {
+                ir.push_str("  call void @lo_main()\n");
+                ir.push_str("  ret i32 0\n");
+            } else {
+                ir.push_str(&format!(
+                    "  %entry_ret = call {} @lo_main()\n",
+                    main_ret.ir()
+                ));
+                if main_ret == LlTy::I32 {
+                    ir.push_str("  ret i32 %entry_ret\n");
+                } else if main_ret.is_float() {
+                    ir.push_str(&format!(
+                        "  %entry_status = fptosi {} %entry_ret to i32\n",
+                        main_ret.ir()
+                    ));
+                    ir.push_str("  ret i32 %entry_status\n");
+                } else if main_ret.is_int() {
+                    ir.push_str(&format!(
+                        "  %entry_status = trunc {} %entry_ret to i32\n",
+                        main_ret.ir()
+                    ));
+                    ir.push_str("  ret i32 %entry_status\n");
+                } else {
+                    ir.push_str("  ret i32 0\n");
+                }
+            }
+            ir.push_str("}\n");
         }
 
         Ok(ir)
     }
 
     fn lir_type_to_llvm(&self, t: &str) -> String {
-        match t.trim() {
-            "i32" | "int32" => "i32".to_string(),
-            "i64" | "int64" => "i64".to_string(),
-            "f32" => "float".to_string(),
-            "f64" | "double" => "double".to_string(),
-            "v4f32" => "<4 x float>".to_string(),
-            "v8f32" => "<8 x float>".to_string(),
-            "v2f64" => "<2 x double>".to_string(),
-            "v4i32" => "<4 x i32>".to_string(),
-            "v8i32" => "<8 x i32>".to_string(),
-            "v2i64" => "<2 x i64>".to_string(),
-            "bool" => "i1".to_string(),
-            "unit" => "void".to_string(),
-            "string" | "str" => "i8*".to_string(),
-            _ => "i32".to_string(),
+        parse_ll_type(t).ir()
+    }
+}
+
+fn emit_default_ret(ret: &LlTy, ir: &mut String) {
+    if *ret == LlTy::Void {
+        ir.push_str("  ret void\n");
+    } else {
+        ir.push_str(&format!("  ret {} {}\n", ret.ir(), ret.zero()));
+    }
+}
+
+fn parse_ll_type(raw: &str) -> LlTy {
+    let t = raw.trim();
+    if t.starts_with('[') && t.ends_with(']') {
+        let inner = &t[1..t.len() - 1];
+        if let Some(semi) = inner.rfind(';') {
+            let elem = parse_ll_type(&inner[..semi]);
+            let len = inner[semi + 1..].trim().parse::<usize>().unwrap_or(1);
+            return LlTy::Array(Box::new(elem), len.max(1));
         }
+        return LlTy::Ptr(Box::new(parse_ll_type(inner)));
+    }
+    if let Some(rest) = t.strip_prefix("&mut ") {
+        return LlTy::Ptr(Box::new(parse_ll_type(rest)));
+    }
+    if let Some(rest) = t.strip_prefix('&') {
+        return LlTy::Ptr(Box::new(parse_ll_type(rest)));
+    }
+    match t {
+        "i1" | "bool" => LlTy::I1,
+        "i8" | "int8" | "char" | "byte" | "u8" => LlTy::I8,
+        "i16" | "int16" | "u16" => LlTy::I16,
+        "i32" | "int32" | "u32" => LlTy::I32,
+        "i64" | "int64" | "u64" | "i128" | "int128" | "u128" => LlTy::I64,
+        "f32" => LlTy::F32,
+        "f64" | "double" => LlTy::F64,
+        "string" | "str" => LlTy::Str,
+        "unit" => LlTy::Void,
+        "v4f32" => LlTy::Vec(4, Box::new(LlTy::F32)),
+        "v8f32" => LlTy::Vec(8, Box::new(LlTy::F32)),
+        "v2f64" => LlTy::Vec(2, Box::new(LlTy::F64)),
+        "v4i32" => LlTy::Vec(4, Box::new(LlTy::I32)),
+        "v8i32" => LlTy::Vec(8, Box::new(LlTy::I32)),
+        "v2i64" => LlTy::Vec(2, Box::new(LlTy::I64)),
+        _ => LlTy::Opaque,
+    }
+}
+
+fn common_type(a: &LlTy, b: &LlTy) -> LlTy {
+    if a == b {
+        return a.clone();
+    }
+    if matches!(a, LlTy::F64) || matches!(b, LlTy::F64) {
+        return LlTy::F64;
+    }
+    if matches!(a, LlTy::F32) || matches!(b, LlTy::F32) {
+        return LlTy::F32;
+    }
+    if matches!(a, LlTy::I64) || matches!(b, LlTy::I64) {
+        return LlTy::I64;
+    }
+    if matches!(a, LlTy::I1) && matches!(b, LlTy::I1) {
+        return LlTy::I1;
+    }
+    LlTy::I32
+}
+
+fn type_size_bytes(ty: &LlTy) -> usize {
+    match ty {
+        LlTy::I1 | LlTy::I8 => 1,
+        LlTy::I16 => 2,
+        LlTy::I32 | LlTy::F32 | LlTy::Opaque => 4,
+        LlTy::I64 | LlTy::F64 | LlTy::Str | LlTy::Ptr(_) => 8,
+        LlTy::Array(elem, len) => type_size_bytes(elem) * (*len).max(1),
+        LlTy::Vec(len, elem) => type_size_bytes(elem) * (*len).max(1),
+        LlTy::Void => 0,
+    }
+}
+
+fn split_assignment(instr: &str) -> Option<(&str, &str)> {
+    if instr.starts_with('%') {
+        if let Some(eq) = instr.find(" = ") {
+            return Some((instr[..eq].trim(), instr[eq + 3..].trim()));
+        }
+    }
+    None
+}
+
+fn split_args(s: &str) -> Vec<&str> {
+    s.split(',')
+        .map(|a| a.trim())
+        .filter(|a| !a.is_empty())
+        .collect()
+}
+
+fn sanitize_ident(name: &str) -> String {
+    name.trim()
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '_' { c } else { '_' })
+        .collect()
+}
+
+fn sanitize_reg(r: &str) -> String {
+    sanitize_ident(r.trim().trim_start_matches('%'))
+}
+
+fn parse_fn_header(line: &str) -> Option<(String, LlFnSig)> {
+    let line = line.trim();
+    if !line.starts_with("fn ") {
+        return None;
+    }
+    let rest = &line[3..];
+    let colon = rest.find(" : ")?;
+    let name = rest[..colon].trim().to_string();
+
+    let paren_start = rest.find('(')?;
+    let paren_end = rest.find(')')?;
+    let params_inner = rest[paren_start + 1..paren_end].trim();
+    let mut params = Vec::new();
+    if !params_inner.is_empty() {
+        for (i, p) in params_inner.split(',').enumerate() {
+            let p = p.trim();
+            if p.is_empty() {
+                continue;
+            }
+            let (ty, pname) = split_type_and_name(p, i);
+            params.push((parse_ll_type(&ty), pname));
+        }
+    }
+
+    let arrow = rest.find("->")?;
+    let ret = rest[arrow + 2..].trim().trim_end_matches('{').trim();
+
+    Some((
+        name,
+        LlFnSig {
+            params,
+            ret: parse_ll_type(ret),
+        },
+    ))
+}
+
+fn split_type_and_name(raw: &str, index: usize) -> (String, String) {
+    if let Some(pos) = raw.rfind(' ') {
+        let ty = raw[..pos].trim();
+        let name = raw[pos + 1..].trim();
+        if !ty.is_empty() && !name.is_empty() {
+            return (ty.to_string(), name.to_string());
+        }
+    }
+    (raw.trim().to_string(), format!("arg{}", index))
+}
+
+fn extract_lir_string_bytes(line: &str) -> Option<Vec<u8>> {
+    let start = line.find('"')?;
+    let end = line.rfind('"')?;
+    if end <= start {
+        return None;
+    }
+    Some(decode_lir_escapes(&line[start + 1..end]))
+}
+
+fn decode_lir_escapes(raw: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            let mut buf = [0u8; 4];
+            out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+            continue;
+        }
+        let Some(esc) = chars.next() else {
+            out.push(b'\\');
+            break;
+        };
+        match esc {
+            'n' => out.push(b'\n'),
+            't' => out.push(b'\t'),
+            'r' => out.push(b'\r'),
+            '0' => out.push(0),
+            '\\' => out.push(b'\\'),
+            '"' => out.push(b'"'),
+            '\'' => out.push(b'\''),
+            'u' => {
+                if let Some('{') = chars.peek().copied() {
+                    chars.next();
+                    let mut hex = String::new();
+                    for c in chars.by_ref() {
+                        if c == '}' {
+                            break;
+                        }
+                        hex.push(c);
+                    }
+                    if let Ok(value) = u32::from_str_radix(&hex, 16) {
+                        if let Some(ch) = char::from_u32(value) {
+                            let mut buf = [0u8; 4];
+                            out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
+                        }
+                    }
+                } else {
+                    out.push(b'u');
+                }
+            }
+            other => {
+                let mut buf = [0u8; 4];
+                out.extend_from_slice(other.encode_utf8(&mut buf).as_bytes());
+            }
+        }
+    }
+    out
+}
+
+fn llvm_escape_bytes(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    for &b in bytes {
+        match b {
+            b'\\' => out.push_str("\\\\"),
+            b'"' => out.push_str("\\22"),
+            0x20..=0x7e => out.push(b as char),
+            _ => out.push_str(&format!("\\{:02X}", b)),
+        }
+    }
+    out
+}
+
+fn quantum_intrinsic(name: &str) -> Option<(&'static str, usize)> {
+    match name {
+        "alloc_qubit" => Some(("lo_q_alloc", 0)),
+        "KW_MEASURE" | "measure" => Some(("lo_q_measure", 1)),
+        "H" => Some(("lo_q_h", 1)),
+        "CNOT" => Some(("lo_q_cnot", 2)),
+        _ => None,
+    }
+}
+
+fn parse_char_literal(raw: &str) -> i64 {
+    let raw = raw.trim().trim_matches('\'');
+    let mut chars = raw.chars();
+    let Some(c) = chars.next() else {
+        return 0;
+    };
+    if c == '\\' {
+        match chars.next() {
+            Some('n') => 10,
+            Some('t') => 9,
+            Some('r') => 13,
+            Some('0') => 0,
+            Some('\\') => 92,
+            Some('\'') => 39,
+            Some(other) => other as i64,
+            None => 0,
+        }
+    } else {
+        c as i64
+    }
+}
+
+fn fmt_len(name: &str) -> usize {
+    match name {
+        ".fmt_i32" => 4,
+        ".fmt_i64" => 6,
+        ".fmt_f64" => 4,
+        ".fmt_str" => 4,
+        ".fmt_char" => 4,
+        ".fmt_ptr" => 4,
+        _ => 4,
     }
 }
 
 impl Backend for LlvmBackend {
-    fn name(&self) -> &'static str { "llvm" }
+    fn name(&self) -> &'static str {
+        "llvm"
+    }
+
     fn emit(&self, lir_source: &str) -> Result<Vec<u8>, BackendError> {
         let ir = self.emit_ir(lir_source)?;
         let tmp = std::env::temp_dir();
         let ll_path = tmp.join("loc-out.ll");
         let bin_path = tmp.join("loc-out-llvm");
-        std::fs::write(&ll_path, &ir).map_err(BackendError::IoError)?;
+        fs::write(&ll_path, &ir).map_err(BackendError::IoError)?;
         let mut compiled = false;
         for compiler in ["clang", "C:\\Program Files\\LLVM\\bin\\clang.exe"] {
             let result = Command::new(compiler)
-                .args(["-x", "ir", ll_path.to_str().unwrap(), "-o", bin_path.to_str().unwrap(), "-O3", "-march=native"])
+                .args([
+                    "-x",
+                    "ir",
+                    ll_path.to_str().unwrap(),
+                    "-o",
+                    bin_path.to_str().unwrap(),
+                    "-O3",
+                    "-march=native",
+                ])
                 .status();
             match result {
-                Ok(s) if s.success() => { compiled = true; break; }
+                Ok(s) if s.success() => {
+                    compiled = true;
+                    break;
+                }
                 _ => continue,
             }
         }
         if !compiled {
-            return Err(BackendError::LinkerError("no compiler found for LLVM IR".into()));
+            return Err(BackendError::LinkerError(
+                "no compiler found for LLVM IR".into(),
+            ));
         }
-        std::fs::read(&bin_path).map_err(BackendError::IoError)
+        fs::read(&bin_path).map_err(BackendError::IoError)
     }
 }

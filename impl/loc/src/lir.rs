@@ -1,5 +1,70 @@
 use crate::ast::*;
 
+/// Convert an LIR type name back to an AST type for local inference.
+fn type_from_lir_name(name: &str) -> Type {
+    let name = name.trim();
+    if name.starts_with('[') && name.ends_with(']') {
+        let inner = &name[1..name.len() - 1];
+        let elem = inner.split(';').next().unwrap_or(inner).trim();
+        return Type::Array(Box::new(type_from_lir_name(elem)));
+    }
+    if let Some(rest) = name.strip_prefix("&mut ") {
+        return Type::MutRef(Box::new(type_from_lir_name(rest)));
+    }
+    if let Some(rest) = name.strip_prefix('&') {
+        return Type::Ref(Box::new(type_from_lir_name(rest)));
+    }
+    match name {
+        "i8" | "int8" => Type::Int8,
+        "i16" | "int16" => Type::Int16,
+        "i32" | "int32" => Type::Int32,
+        "i64" | "int64" => Type::Int64,
+        "i128" | "int128" => Type::Int128,
+        "u8" => Type::Uint8,
+        "u16" => Type::Uint16,
+        "u32" => Type::Uint32,
+        "u64" => Type::Uint64,
+        "u128" => Type::Uint128,
+        "f32" => Type::F32,
+        "f64" | "double" => Type::F64,
+        "bool" => Type::Bool,
+        "char" => Type::Char,
+        "byte" => Type::Byte,
+        "unit" => Type::Unit,
+        "string" | "str" => Type::String,
+        "v4f32" => Type::VecF32x4,
+        "v8f32" => Type::VecF32x8,
+        "v2f64" => Type::VecF64x2,
+        "v4i32" => Type::VecI32x4,
+        "v8i32" => Type::VecI32x8,
+        "v2i64" => Type::VecI64x2,
+        other => Type::Path(other.to_string()),
+    }
+}
+
+fn is_vec_type(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::VecF32x4
+            | Type::VecF32x8
+            | Type::VecF64x2
+            | Type::VecI32x4
+            | Type::VecI32x8
+            | Type::VecI64x2
+    )
+}
+
+/// A closure lowered to an ordinary function. Captured values are passed as
+/// leading arguments; calls built from the closure variable are rewritten to
+/// direct calls of this function.
+#[derive(Clone)]
+struct ClosureInfo {
+    fn_name: String,
+    captures: Vec<String>,
+    ret: Type,
+    is_void: bool,
+}
+
 /// Emit LIR text from an AST (SPEC-06).
 /// Uses canonical register names (%r1, %r2, ...) for byte-identical output across languages.
 pub struct LirEmitter {
@@ -10,6 +75,9 @@ pub struct LirEmitter {
     var_map: std::collections::HashMap<String, String>,
     var_types: std::collections::HashMap<String, Type>,
     fn_returns: std::collections::HashMap<String, String>,
+    closure_fns: Vec<String>,
+    closure_vars: std::collections::HashMap<String, ClosureInfo>,
+    closure_counter: usize,
 }
 
 impl LirEmitter {
@@ -21,6 +89,9 @@ impl LirEmitter {
             var_map: std::collections::HashMap::new(),
             var_types: std::collections::HashMap::new(),
             fn_returns: std::collections::HashMap::new(),
+            closure_fns: Vec::new(),
+            closure_vars: std::collections::HashMap::new(),
+            closure_counter: 0,
         }
     }
 
@@ -45,6 +116,9 @@ impl LirEmitter {
         self.output.push_str(&format!("module {} {{\n", "main"));
         for item in &file.items {
             self.emit_item(item);
+        }
+        for closure_fn in &self.closure_fns {
+            self.output.push_str(closure_fn);
         }
         self.output.push_str("}\n");
         self.output.clone()
@@ -161,109 +235,75 @@ impl LirEmitter {
     fn emit_statement(&mut self, stmt: &Statement) {
         match stmt {
             Statement::VarDecl(v) => {
-                let slot = self.new_reg();
-                let ty_name = v.ty.as_ref().map(|t| t.lir_name()).unwrap_or_else(|| {
-                    // infer from value
-                    if let Some(val) = &v.value {
-                        match val {
-                            Expr::VecLit { elements, .. } => {
-                                let n = elements.len();
-                                if n == 4 { "v4f32".to_string() }
-                                else if n == 8 { "v8f32".to_string() }
-                                else if n == 2 { "v2f64".to_string() }
-                                else { "i32".to_string() }
-                            }
-                            Expr::BinaryOp { left, right, .. } => {
-                                // Check if either operand is a vector
-                                let left_vec = if let Expr::Ident(name, _) = left.as_ref() {
-                                    self.var_types.get(name).map(|t| matches!(t, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2)).unwrap_or(false)
-                                } else if matches!(left.as_ref(), Expr::VecLit { .. }) {
-                                    true
-                                } else { false };
-                                let right_vec = if let Expr::Ident(name, _) = right.as_ref() {
-                                    self.var_types.get(name).map(|t| matches!(t, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2)).unwrap_or(false)
-                                } else if matches!(right.as_ref(), Expr::VecLit { .. }) {
-                                    true
-                                } else { false };
-                                if left_vec || right_vec {
-                                    "v4f32".to_string()
-                                } else {
-                                    "i32".to_string()
-                                }
-                            }
-                            Expr::Ident(name, _) => {
-                                self.var_types.get(name).map(|t| t.lir_name()).unwrap_or_else(|| "i32".to_string())
-                            }
-                            Expr::Call { callee, .. } => {
-                                if let Expr::Ident(name, _) = callee.as_ref() {
-                                    match name.as_str() {
-                                        "read_file" | "c_read_file" | "generate" | "generate_text" => "string".to_string(),
-                                        "create_mutex" | "new_mutex" => "i64".to_string(),
-                                        "cpu_count" => "i32".to_string(),
-                                        _ => "i32".to_string(),
-                                    }
-                                } else {
-                                    "i32".to_string()
-                                }
-                            }
-                            _ => "i32".to_string(),
-                        }
-                    } else {
-                        "i32".to_string()
+                // Closures are lowered to ordinary functions. The closure
+                // variable itself has no runtime representation in this
+                // non-escaping subset; calls through it become direct calls.
+                if let Some(Expr::Closure { params, captured_vars, body, .. }) = &v.value {
+                    let captured = self.closure_captures(params, captured_vars, body);
+                    let mut cap_regs = Vec::new();
+                    let mut cap_types = Vec::new();
+                    for var in &captured {
+                        let ty = self.var_types.get(var).cloned().unwrap_or(Type::Int32);
+                        let reg = if let Some(slot) = self.var_map.get(var).cloned() {
+                            let r = self.new_reg();
+                            self.output.push_str(&format!("    {} = load {}\n", r, slot));
+                            r
+                        } else {
+                            format!("%{}", var)
+                        };
+                        cap_regs.push(reg);
+                        cap_types.push(ty);
                     }
-                });
+                    let info = self.lower_closure(params, &captured, body, &cap_types, cap_regs);
+                    self.closure_vars.insert(v.name.clone(), info);
+                    return;
+                }
+
+                let slot = self.new_reg();
+
+                // Array literals need an allocation with a known length and
+                // one store per element. A scalar `store` would lose the
+                // elements (and make every backend see a unit value).
+                if let Some(Expr::ArrayLit { elements, .. }) = &v.value {
+                    let elem_ty = if let Some(Type::Array(inner)) = &v.ty {
+                        inner.as_ref().clone()
+                    } else if let Some(first) = elements.first() {
+                        self.infer_expr_type(first)
+                    } else {
+                        Type::Int32
+                    };
+                    let len = elements.len().max(1);
+                    self.output.push_str(&format!(
+                        "    {} = alloca [{}; {}]\n",
+                        slot,
+                        elem_ty.lir_name(),
+                        len
+                    ));
+                    for (i, elem) in elements.iter().enumerate() {
+                        let idx = self.new_reg();
+                        self.output.push_str(&format!("    {} = const.int {}\n", idx, i));
+                        let val = self.emit_expr(elem);
+                        self.output.push_str(&format!("    store {}, {}, {}\n", slot, idx, val));
+                    }
+                    self.var_map.insert(v.name.clone(), slot);
+                    self.var_types.insert(v.name.clone(), Type::Array(Box::new(elem_ty)));
+                    return;
+                }
+
+                let ty = if let Some(ty) = &v.ty {
+                    ty.clone()
+                } else if let Some(val) = &v.value {
+                    self.infer_expr_type(val)
+                } else {
+                    Type::Int32
+                };
+                let ty_name = ty.lir_name();
                 self.output.push_str(&format!("    {} = alloca {}\n", slot, ty_name));
                 if let Some(val) = &v.value {
                     let val_reg = self.emit_expr(val);
                     self.output.push_str(&format!("    store {}, {}\n", slot, val_reg));
                 }
                 self.var_map.insert(v.name.clone(), slot);
-                let ty = if let Some(ty) = &v.ty {
-                    ty.clone()
-                } else if let Some(val) = &v.value {
-                    match val {
-                        Expr::VecLit { elements, .. } => {
-                            let n = elements.len();
-                            if n == 2 { Type::VecF64x2 }
-                            else if n == 8 { Type::VecF32x8 }
-                            else { Type::VecF32x4 }
-                        }
-                        Expr::BinaryOp { left, right, .. } => {
-                            let left_vec = if let Expr::Ident(name, _) = left.as_ref() {
-                                self.var_types.get(name).map(|t| matches!(t, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2)).unwrap_or(false)
-                            } else if matches!(left.as_ref(), Expr::VecLit { .. }) {
-                                true
-                            } else { false };
-                            let right_vec = if let Expr::Ident(name, _) = right.as_ref() {
-                                self.var_types.get(name).map(|t| matches!(t, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2)).unwrap_or(false)
-                            } else if matches!(right.as_ref(), Expr::VecLit { .. }) {
-                                true
-                            } else { false };
-                            if left_vec || right_vec {
-                                Type::VecF32x4
-                            } else {
-                                Type::Int32
-                            }
-                        }
-                        Expr::Ident(name, _) => {
-                            self.var_types.get(name).cloned().unwrap_or(Type::Int32)
-                        }
-                        Expr::Call { callee, .. } => {
-                            if let Expr::Ident(name, _) = callee.as_ref() {
-                                match name.as_str() {
-                                    "create_mutex" | "new_mutex" => Type::Int64,
-                                    "read_file" | "c_read_file" | "generate" | "generate_text" => Type::String,
-                                    _ => Type::Int32,
-                                }
-                            } else {
-                                Type::Int32
-                            }
-                        }
-                        _ => Type::Int32,
-                    }
-                } else {
-                    Type::Int32
-                };
                 self.var_types.insert(v.name.clone(), ty);
             }
             Statement::ConstDecl(c) => {
@@ -334,6 +374,261 @@ impl LirEmitter {
         }
     }
 
+    /// Discover the free variables of a closure body.
+    ///
+    /// The parser does not populate `captured_vars` for implicit captures, so
+    /// the emitter walks the body and keeps identifiers that resolve to a
+    /// variable in the enclosing function. Parameters and names declared
+    /// inside the closure are excluded.
+    fn closure_captures(
+        &self,
+        params: &[Param],
+        explicit: &[String],
+        body: &Block,
+    ) -> Vec<String> {
+        let mut bound: std::collections::HashSet<String> =
+            params.iter().map(|p| p.name.clone()).collect();
+        collect_bound_names(body, &mut bound);
+
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut captured: Vec<String> = Vec::new();
+
+        for name in explicit {
+            if !bound.contains(name)
+                && (self.var_map.contains_key(name) || self.var_types.contains_key(name))
+                && seen.insert(name.clone())
+            {
+                captured.push(name.clone());
+            }
+        }
+
+        let mut used: Vec<String> = Vec::new();
+        collect_expr_idents_block(body, &mut used);
+        for name in used {
+            if bound.contains(&name) || seen.contains(&name) {
+                continue;
+            }
+            if self.var_map.contains_key(&name) || self.var_types.contains_key(&name) {
+                seen.insert(name.clone());
+                captured.push(name);
+            }
+        }
+
+        // Deterministic order keeps LIR byte-identical across languages and
+        // keeps the generated signature stable.
+        captured.sort();
+        captured
+    }
+
+    fn lower_closure(
+        &mut self,
+        params: &[Param],
+        captured_vars: &[String],
+        body: &Block,
+        cap_types: &[Type],
+        cap_regs: Vec<String>,
+    ) -> ClosureInfo {
+        self.closure_counter += 1;
+        let fn_name = format!("__closure_{}", self.closure_counter);
+
+        let saved_output = std::mem::take(&mut self.output);
+        let saved_reg = self.reg_counter;
+        let saved_label = self.label_counter;
+        let saved_vars = std::mem::take(&mut self.var_map);
+        let saved_types = std::mem::take(&mut self.var_types);
+
+        self.reg_counter = 0;
+
+        let mut sig_params = Vec::new();
+        for (i, ty) in cap_types.iter().enumerate() {
+            sig_params.push(format!("{} cap{}", ty.lir_name(), i));
+        }
+        for p in params {
+            sig_params.push(format!("{} {}", p.ty.lir_name(), p.name));
+        }
+
+        let mut prelude = String::new();
+        for (i, (name, ty)) in captured_vars.iter().zip(cap_types.iter()).enumerate() {
+            let slot = self.new_reg();
+            prelude.push_str(&format!("    {} = alloca {}\n", slot, ty.lir_name()));
+            prelude.push_str(&format!("    store {}, %cap{}\n", slot, i));
+            self.var_map.insert(name.clone(), slot);
+            self.var_types.insert(name.clone(), ty.clone());
+        }
+        for p in params {
+            self.var_types.insert(p.name.clone(), p.ty.clone());
+        }
+
+        self.output = prelude;
+        let (ret, is_void) = self.emit_closure_body(body);
+
+        let body_text = std::mem::take(&mut self.output);
+        let text = format!(
+            "  fn {} : ({}) -> {}\n  entry:\n{}  }}\n",
+            fn_name,
+            sig_params.join(", "),
+            ret.lir_name(),
+            body_text
+        );
+        self.closure_fns.push(text);
+
+        self.output = saved_output;
+        self.reg_counter = saved_reg;
+        self.label_counter = saved_label;
+        self.var_map = saved_vars;
+        self.var_types = saved_types;
+
+        ClosureInfo {
+            fn_name,
+            captures: cap_regs,
+            ret,
+            is_void,
+        }
+    }
+
+    fn emit_closure_body(&mut self, body: &Block) -> (Type, bool) {
+        let trailing_expr = match body.statements.last() {
+            Some(Statement::ExprStmt(e, _)) => Some(e),
+            _ => None,
+        };
+
+        if let Some(expr) = trailing_expr {
+            let last = body.statements.len().saturating_sub(1);
+            for stmt in &body.statements[..last] {
+                self.emit_statement(stmt);
+            }
+            let ret_ty = self.infer_expr_type(expr);
+            let reg = self.emit_expr(expr);
+            if ret_ty == Type::Unit {
+                self.output.push_str("    ret unit\n");
+                (Type::Unit, true)
+            } else {
+                self.output.push_str(&format!("    ret {}\n", reg));
+                (ret_ty, false)
+            }
+        } else {
+            let has_return = self.block_has_return(body);
+            self.emit_block(body);
+            if !has_return {
+                self.output.push_str("    ret unit\n");
+            }
+            let ret = match body.statements.last() {
+                Some(Statement::ReturnStmt(r)) => r
+                    .value
+                    .as_ref()
+                    .map(|v| self.infer_expr_type(v))
+                    .unwrap_or(Type::Unit),
+                _ => Type::Unit,
+            };
+            let is_void = ret == Type::Unit;
+            (ret, is_void)
+        }
+    }
+
+    fn infer_expr_type(&self, e: &Expr) -> Type {
+        match e {
+            Expr::Literal(Literal::Int(_), _) => Type::Int32,
+            Expr::Literal(Literal::Float(_), _) => Type::F64,
+            Expr::Literal(Literal::Bool(_), _) => Type::Bool,
+            Expr::Literal(Literal::String(_), _) => Type::String,
+            Expr::Literal(Literal::Char(_), _) => Type::Char,
+            Expr::Literal(Literal::Byte(_), _) => Type::Byte,
+            Expr::Literal(Literal::Null, _) => Type::Path("null".into()),
+            Expr::Literal(Literal::Unit, _) => Type::Unit,
+            Expr::Ident(name, _) => self.var_types.get(name).cloned().unwrap_or(Type::Int32),
+            Expr::BinaryOp { op, left, right, .. } => {
+                let lt = self.infer_expr_type(left);
+                let rt = self.infer_expr_type(right);
+                match op {
+                    BinaryOp::Eq
+                    | BinaryOp::Ne
+                    | BinaryOp::Lt
+                    | BinaryOp::Le
+                    | BinaryOp::Gt
+                    | BinaryOp::Ge
+                    | BinaryOp::And
+                    | BinaryOp::Or => Type::Bool,
+                    _ => {
+                        if lt == Type::F64 || rt == Type::F64 {
+                            Type::F64
+                        } else if lt == Type::F32 || rt == Type::F32 {
+                            Type::F32
+                        } else if lt == Type::Int64 || rt == Type::Int64 {
+                            Type::Int64
+                        } else if is_vec_type(&lt) {
+                            lt
+                        } else if is_vec_type(&rt) {
+                            rt
+                        } else {
+                            Type::Int32
+                        }
+                    }
+                }
+            }
+            Expr::UnaryOp { op, operand, .. } => match op {
+                UnaryOp::Not => Type::Bool,
+                _ => self.infer_expr_type(operand),
+            },
+            Expr::Borrow { operand, .. } => self.infer_expr_type(operand),
+            Expr::Index { object, .. } => match self.infer_expr_type(object) {
+                Type::Array(inner) => *inner,
+                Type::String => Type::Char,
+                other => other,
+            },
+            Expr::FieldAccess { .. } => Type::Int32,
+            Expr::ArrayLit { elements, .. } => {
+                let elem = elements
+                    .first()
+                    .map(|e| self.infer_expr_type(e))
+                    .unwrap_or(Type::Int32);
+                Type::Array(Box::new(elem))
+            }
+            Expr::VecLit { elements, .. } => {
+                let n = elements.len();
+                let elem = elements
+                    .first()
+                    .map(|e| self.infer_expr_type(e))
+                    .unwrap_or(Type::F32);
+                match (elem, n) {
+                    (Type::F64, 2) => Type::VecF64x2,
+                    (Type::Int32, 4) => Type::VecI32x4,
+                    (Type::Int32, 8) => Type::VecI32x8,
+                    (Type::Int64, 2) => Type::VecI64x2,
+                    (_, 8) => Type::VecF32x8,
+                    (_, 4) => Type::VecF32x4,
+                    (_, 2) => Type::VecF64x2,
+                    _ => Type::VecF32x4,
+                }
+            }
+            Expr::Call { callee, .. } => {
+                if let Expr::Ident(name, _) = callee.as_ref() {
+                    if let Some(info) = self.closure_vars.get(name) {
+                        return info.ret.clone();
+                    }
+                    if let Some(ret) = self.fn_returns.get(name) {
+                        return type_from_lir_name(ret);
+                    }
+                    match name.as_str() {
+                        "read_file" | "c_read_file" | "generate" | "generate_text" => Type::String,
+                        "create_mutex" | "new_mutex" => Type::Int64,
+                        "cpu_count" => Type::Int32,
+                        _ => Type::Int32,
+                    }
+                } else {
+                    Type::Int32
+                }
+            }
+            Expr::MethodCall { method, .. } => self
+                .fn_returns
+                .get(method)
+                .map(|r| type_from_lir_name(r))
+                .unwrap_or(Type::Int32),
+            Expr::Cast { target_type, .. } => target_type.clone(),
+            Expr::Assign { value, .. } => self.infer_expr_type(value),
+            _ => Type::Int32,
+        }
+    }
+
     fn emit_expr(&mut self, e: &Expr) -> String {
         match e {
             Expr::Literal(Literal::Int(v), _) => {
@@ -392,6 +687,32 @@ impl LirEmitter {
                 self.output.push_str(&format!("    {} = const.unit\n", reg));
                 reg
             }
+            Expr::ArrayLit { elements, .. } => {
+                // Materialize a temporary array and return a pointer to its
+                // first element. VarDecl has a faster path that avoids this
+                // extra load, but this keeps array literals usable elsewhere.
+                let slot = self.new_reg();
+                let elem_ty = elements
+                    .first()
+                    .map(|e| self.infer_expr_type(e))
+                    .unwrap_or(Type::Int32);
+                let len = elements.len().max(1);
+                self.output.push_str(&format!(
+                    "    {} = alloca [{}; {}]\n",
+                    slot,
+                    elem_ty.lir_name(),
+                    len
+                ));
+                for (i, elem) in elements.iter().enumerate() {
+                    let idx = self.new_reg();
+                    self.output.push_str(&format!("    {} = const.int {}\n", idx, i));
+                    let val = self.emit_expr(elem);
+                    self.output.push_str(&format!("    store {}, {}, {}\n", slot, idx, val));
+                }
+                let reg = self.new_reg();
+                self.output.push_str(&format!("    {} = load {}\n", reg, slot));
+                reg
+            }
             Expr::VecLit { elements, .. } => {
                 let reg = self.new_reg();
                 let elems: Vec<String> = elements.iter().map(|e| self.emit_expr(e)).collect();
@@ -399,6 +720,11 @@ impl LirEmitter {
                 reg
             }
             Expr::Ident(name, _) => {
+                if self.closure_vars.contains_key(name) {
+                    let reg = self.new_reg();
+                    self.output.push_str(&format!("    {} = const.int 0\n", reg));
+                    return reg;
+                }
                 // Use canonical register from var_map if available
                 if let Some(slot) = self.var_map.get(name).cloned() {
                     // Slot-based variable: load from slot
@@ -497,6 +823,31 @@ impl LirEmitter {
                 reg
             }
             Expr::Call { callee, args, .. } => {
+                if let Expr::Ident(name, _) = callee.as_ref() {
+                    if let Some(info) = self.closure_vars.get(name).cloned() {
+                        let arg_strs: Vec<String> =
+                            args.iter().map(|a| self.emit_expr(a)).collect();
+                        let mut all_args = info.captures.clone();
+                        all_args.extend(arg_strs);
+                        let reg = self.new_reg();
+                        if info.is_void {
+                            self.output.push_str(&format!(
+                                "    call %{}({})\n",
+                                info.fn_name,
+                                all_args.join(", ")
+                            ));
+                            self.output.push_str(&format!("    {} = const.int 0\n", reg));
+                        } else {
+                            self.output.push_str(&format!(
+                                "    {} = call %{}({})\n",
+                                reg,
+                                info.fn_name,
+                                all_args.join(", ")
+                            ));
+                        }
+                        return reg;
+                    }
+                }
                 let callee_name = if let Expr::Ident(n, _) = callee.as_ref() { n.clone() } else { String::new() };
                 let callee_str = self.emit_expr(callee);
                 let arg_strs: Vec<String> = args.iter().map(|a| self.emit_expr(a)).collect();
@@ -581,5 +932,173 @@ impl LirEmitter {
     fn new_label(&mut self) -> String {
         self.label_counter += 1;
         format!("L{}", self.label_counter)
+    }
+}
+
+/// Collect names declared inside a block (variables, constants, loop and
+/// pattern bindings). Used to distinguish closure locals from free variables.
+fn collect_bound_names(block: &Block, out: &mut std::collections::HashSet<String>) {
+    for stmt in &block.statements {
+        match stmt {
+            Statement::VarDecl(v) => {
+                out.insert(v.name.clone());
+            }
+            Statement::ConstDecl(c) => {
+                out.insert(c.name.clone());
+            }
+            Statement::IfStmt(i) => {
+                collect_bound_names(&i.then_block, out);
+                if let Some(else_block) = &i.else_block {
+                    collect_bound_names(else_block, out);
+                }
+            }
+            Statement::WhileStmt(w) => collect_bound_names(&w.body, out),
+            Statement::ForStmt(f) => {
+                out.insert(f.pattern.clone());
+                collect_bound_names(&f.body, out);
+            }
+            Statement::MatchStmt(m) => {
+                for arm in &m.arms {
+                    collect_pattern_bindings(&arm.pattern, out);
+                    collect_bound_names(&arm.body, out);
+                }
+            }
+            Statement::QuantumBlock(b) => collect_bound_names(b, out),
+            _ => {}
+        }
+    }
+}
+
+fn collect_pattern_bindings(pattern: &Pattern, out: &mut std::collections::HashSet<String>) {
+    match pattern {
+        Pattern::Ident(name) => {
+            out.insert(name.clone());
+        }
+        Pattern::Tuple(items) => {
+            for item in items {
+                collect_pattern_bindings(item, out);
+            }
+        }
+        Pattern::Struct { fields, .. } => {
+            for (_, item) in fields {
+                collect_pattern_bindings(item, out);
+            }
+        }
+        Pattern::Or(left, right) => {
+            collect_pattern_bindings(left, out);
+            collect_pattern_bindings(right, out);
+        }
+        Pattern::Wildcard | Pattern::Literal(_) => {}
+    }
+}
+
+fn collect_expr_idents_block(block: &Block, out: &mut Vec<String>) {
+    for stmt in &block.statements {
+        collect_expr_idents_stmt(stmt, out);
+    }
+}
+
+fn collect_expr_idents_stmt(stmt: &Statement, out: &mut Vec<String>) {
+    match stmt {
+        Statement::VarDecl(v) => {
+            if let Some(value) = &v.value {
+                collect_expr_idents(value, out);
+            }
+        }
+        Statement::ConstDecl(c) => collect_expr_idents(&c.value, out),
+        Statement::IfStmt(i) => {
+            collect_expr_idents(&i.cond, out);
+            collect_expr_idents_block(&i.then_block, out);
+            if let Some(else_block) = &i.else_block {
+                collect_expr_idents_block(else_block, out);
+            }
+        }
+        Statement::WhileStmt(w) => {
+            collect_expr_idents(&w.cond, out);
+            collect_expr_idents_block(&w.body, out);
+        }
+        Statement::ForStmt(f) => {
+            collect_expr_idents(&f.iterable, out);
+            collect_expr_idents_block(&f.body, out);
+        }
+        Statement::MatchStmt(m) => {
+            collect_expr_idents(&m.expr, out);
+            for arm in &m.arms {
+                collect_expr_idents_block(&arm.body, out);
+            }
+        }
+        Statement::ReturnStmt(r) => {
+            if let Some(value) = &r.value {
+                collect_expr_idents(value, out);
+            }
+        }
+        Statement::QuantumBlock(b) => collect_expr_idents_block(b, out),
+        Statement::ExprStmt(e, _) => collect_expr_idents(e, out),
+        Statement::BreakStmt(_) | Statement::ContinueStmt(_) | Statement::AsmStmt(_, _) => {}
+    }
+}
+
+fn collect_expr_idents(expr: &Expr, out: &mut Vec<String>) {
+    match expr {
+        Expr::Ident(name, _) => out.push(name.clone()),
+        Expr::Literal(_, _) => {}
+        Expr::BinaryOp { left, right, .. } => {
+            collect_expr_idents(left, out);
+            collect_expr_idents(right, out);
+        }
+        Expr::UnaryOp { operand, .. } => collect_expr_idents(operand, out),
+        Expr::Borrow { operand, .. } => collect_expr_idents(operand, out),
+        Expr::Assign { target, value, .. } => {
+            collect_expr_idents(target, out);
+            collect_expr_idents(value, out);
+        }
+        Expr::Call { callee, args, .. } => {
+            collect_expr_idents(callee, out);
+            for arg in args {
+                collect_expr_idents(arg, out);
+            }
+        }
+        Expr::MethodCall { object, args, .. } => {
+            collect_expr_idents(object, out);
+            for arg in args {
+                collect_expr_idents(arg, out);
+            }
+        }
+        Expr::FieldAccess { object, .. } => collect_expr_idents(object, out),
+        Expr::Index { object, index, .. } => {
+            collect_expr_idents(object, out);
+            collect_expr_idents(index, out);
+        }
+        Expr::StructLit { fields, .. } => {
+            for (_, value) in fields {
+                collect_expr_idents(value, out);
+            }
+        }
+        Expr::ArrayLit { elements, .. }
+        | Expr::VecLit { elements, .. }
+        | Expr::TupleLit { elements, .. } => {
+            for element in elements {
+                collect_expr_idents(element, out);
+            }
+        }
+        Expr::IfExpr { cond, then, else_, .. } => {
+            collect_expr_idents(cond, out);
+            collect_expr_idents(then, out);
+            collect_expr_idents(else_, out);
+        }
+        Expr::Block(b) => collect_expr_idents_block(b, out),
+        Expr::Cast { expr, .. } => collect_expr_idents(expr, out),
+        Expr::Closure { params, body, .. } => {
+            let mut nested_bound: std::collections::HashSet<String> =
+                params.iter().map(|p| p.name.clone()).collect();
+            collect_bound_names(body, &mut nested_bound);
+            let mut inner = Vec::new();
+            collect_expr_idents_block(body, &mut inner);
+            for name in inner {
+                if !nested_bound.contains(&name) {
+                    out.push(name);
+                }
+            }
+        }
     }
 }
