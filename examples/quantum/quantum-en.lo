@@ -1,5 +1,5 @@
 #lingua: EN
-function main() returns Unit:
+function main() returns Unit with [QUANTUM]:
     quantum:
         var q = alloc_qubit()
         var r = measure(q)

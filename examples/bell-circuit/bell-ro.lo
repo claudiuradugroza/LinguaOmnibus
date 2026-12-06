@@ -1,5 +1,5 @@
 #lingua: RO
-funcție main() returnează Unit:
+funcție main() returnează Unit cu [QUANTUM]:
     quantum:
         variabilă q1 = alloc_qubit()
         variabilă q2 = alloc_qubit()

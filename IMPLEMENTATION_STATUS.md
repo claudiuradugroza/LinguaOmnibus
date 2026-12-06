@@ -122,7 +122,7 @@ Notes:
    be saved as UTF-8 without BOM. `ci/verify-utf8.py` enforces BOM-free UTF-8
    and rejects common mojibake signatures in sources, language packs, and
    public Markdown/HTML documents.
-5. **Effects are tracked, not enforced.**
+5. **Effects enforced** at type-check time: undeclared effects rejected (E0501), effect mismatch on assignment rejected (E0101). Quantum blocks require [QUANTUM]; file I/O builtins require [IO].
 6. **Async/await/spawn** are parsed but not implemented.
 7. **25 language packs** have translated keywords only.
 8. **Type checker, canonical AST, and LIR** remain partial.

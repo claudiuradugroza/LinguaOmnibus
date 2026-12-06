@@ -299,24 +299,23 @@ The following are explicitly **not** guaranteed today:
 3. **All 30 language packs are production-tested.** Five packs (en, ro, fr,
    ar, zh) are exercised by examples; the other 25 have translated keywords
    only.
-4. **Effect enforcement.** Effects are parsed and tracked, but not enforced.
-5. **Async/await/spawn.** Parsed, not implemented.
-6. **Complete type checking, canonical AST, or LIR.** These remain partial; see
+4. **Async/await/spawn.** Parsed, not implemented.
+5. **Complete type checking, canonical AST, or LIR.** These remain partial; see
    `IMPLEMENTATION_STATUS.md`. In particular, module-scope constants in the
    JSON parser example are not yet lowered to defined LIR registers.
-7. **Escaping or higher-order closures.** Closures are lowered to direct calls
+6. **Escaping or higher-order closures.** Closures are lowered to direct calls
    with captured values as arguments. Storing a closure in a data structure,
    returning it, or calling it through a function pointer is not supported.
-8. **Full quantum semantics.** The C/LLVM path is a deterministic state-vector
+7. **Full quantum semantics.** The C/LLVM path is a deterministic state-vector
    simulator with most-probable measurement; it does not model shot sampling,
    noise, or hardware execution. The x86_64 backend rejects quantum intrinsics.
-9. **Native x86_64 coverage beyond the scalar subset.** Arrays, aggregates and
+8. **Native x86_64 coverage beyond the scalar subset.** Arrays, aggregates and
    quantum are rejected there by design; the 33-example check covers scalars,
    strings, functions, recursion, loops and branches.
-10. **Benchmark superiority.** The benchmarks are indicative, not a rigorous
-    comparison; current output is slower than hand-written C/Rust.
-11. **QASM integration into `loc build`.** The emitter is a separate tool.
-12. **WASM, ARM64, RISC-V, PowerPC production readiness.** WASM is
+9. **Benchmark superiority.** The benchmarks are indicative, not a rigorous
+   comparison; current output is slower than hand-written C/Rust.
+10. **QASM integration into `loc build`.** The emitter is a separate tool.
+11. **WASM, ARM64, RISC-V, PowerPC production readiness.** WASM is
     experimental; the other targets are stubs. Their GitHub workflows are
     manual-only status notices, not tests: ARM64/RISC-V/PowerPC report that
     code generation is absent, and WASM only checks that the WAT emitter

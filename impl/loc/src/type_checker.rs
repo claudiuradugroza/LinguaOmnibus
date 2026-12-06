@@ -440,7 +440,12 @@ impl TypeChecker {
             }
             Statement::BreakStmt(_) | Statement::ContinueStmt(_) => Ok(()),
             Statement::AsmStmt(_, _) => Ok(()),
-            Statement::QuantumBlock(b) => self.check_block(b),
+            Statement::QuantumBlock(b) => {
+                if !self.current_effects.contains(&Effect::Quantum) {
+                    self.errors.push(LocError::UndeclaredEffect);
+                }
+                self.check_block(b)
+            }
             Statement::ExprStmt(e, _) => {
                 let _ = self.check_expr(e);
                 Ok(())
@@ -789,7 +794,7 @@ impl TypeChecker {
                     // Effect checking: verify caller declares required effects
                     for eff in &effects {
                         if !self.current_effects.contains(eff) {
-                            self.errors.push(LocError::UnhandledEffect);
+                            self.errors.push(LocError::UndeclaredEffect);
                         }
                     }
                     // Check args and ownership
@@ -828,6 +833,20 @@ impl TypeChecker {
                 // Extern/builtin/stdlib known functions
                 for arg in args {
                     let _ = self.infer_expr(arg);
+                }
+                // Effect checking for builtins with known effects
+                match name.as_str() {
+                    "read_file" | "c_read_file" | "write_file" | "c_write_file" => {
+                        if !self.current_effects.contains(&Effect::Io) {
+                            self.errors.push(LocError::UndeclaredEffect);
+                        }
+                    }
+                    "alloc_qubit" | "KW_MEASURE" | "measure" | "H" | "CNOT" => {
+                        if !self.current_effects.contains(&Effect::Quantum) {
+                            self.errors.push(LocError::UndeclaredEffect);
+                        }
+                    }
+                    _ => {}
                 }
                 match name.as_str() {
                     "sqrt" | "exp" | "log" | "sin" | "cos" | "pow" | "abs" | "floor" | "ceil" => Type::F64,

@@ -19,7 +19,7 @@ funcție count_words(text: string) returnează int32:
         i = i + 1
     return n
 
-funcție main() returnează int32:
+funcție main() returnează int32 cu [IO]:
     variabilă path: string = "input.txt"
     variabilă content: string = read_file(path)
     variabilă lines: int32 = count_lines(content)

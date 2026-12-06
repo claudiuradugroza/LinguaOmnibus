@@ -203,7 +203,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | File I/O | ✅ (read_file, write_file via FFI; backend coverage partial) |
 | Threading | ✅ (mutexes, sleep, cpu_count via FFI) |
 | Math (sqrt, exp, sin, cos, etc.) | ✅ (via FFI to libm) |
-| Effect system (IO, DB, Network, etc.) | ⚠️ Syntax + tracking (not enforced) |
+| Effect system (IO, DB, Network, Quantum) | ✅ Enforced | Effects declared on functions; caller must declare callee's effects (E0501_undeclared_effect). Effect mismatch on assignment rejected (E0101_effect_mismatch). Quantum blocks require [QUANTUM]. File I/O builtins require [IO]. |
 | Ownership/borrowing | Implemented (move semantics, shared & mutable borrows, aliasing rules enforced, NLL release at last use) |
 | Async/await, spawn | 🔜 Parsed (not implemented) |
 | Pattern matching (match) | ⚠️ Basic |

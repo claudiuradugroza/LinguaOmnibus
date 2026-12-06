@@ -20,7 +20,7 @@ function count_words(text: string) returns int32:
         i = i + 1
     return n
 
-function main() returns int32:
+function main() returns int32 with [IO]:
     var path: string = "input.txt"
     var content: string = read_file(path)
     var lines: int32 = count_lines(content)
