@@ -176,7 +176,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | LLVM | ✅ Functional (core) | LIR → LLVM IR → clang. Same 39-example subset; typed registers/slots, typed `printf`, arrays, closures, deterministic quantum simulator. |
 | x86_64 native | ✅ Functional (scalar core) | Direct x86_64 assembly via clang. 33-example C equivalence subset: scalars, strings, functions (≤4 params), recursion, loops, branches. Rejects arrays/aggregates/quantum explicitly. |
 | OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build`. |
-| WASM | ⚠️ Experimental | WAT emitter only; hello WAT does not implement printing yet. |
+| WASM | ✅ Functional (WAT) | LIR → WAT → wasm2wasm. WASI `fd_write` for output, i64 integers, f64 floats, i32 string pointers. Integer-to-string conversion included. Control flow (br/br.cond) marked as not yet structured. |
 | ARM64 | 🔜 Planned | Stub. |
 | RISC-V | 🔜 Planned | Stub. |
 | PowerPC | 🔜 Planned | Stub. |

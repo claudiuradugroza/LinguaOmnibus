@@ -23,6 +23,8 @@ jobs:
         run: cargo build --release --manifest-path impl/lotest/Cargo.toml
       - name: Build qasm3
         run: cargo build --release --manifest-path impl/qasm3/Cargo.toml
+      - name: Build wasm
+        run: cargo build --release --manifest-path impl/wasm/Cargo.toml
       - name: Run conformance tests
         run: impl/target/release/lotest.exe
       - name: Check examples
@@ -65,5 +67,13 @@ jobs:
           $qasm = (impl/target/release/qasm3.exe bell.lir) -join "`n"
           if ($qasm -notmatch "OPENQASM 3.0") { exit 1 }
           if ($qasm -notmatch "cx q\[0\], q\[1\]") { exit 1 }
+      - name: Check WASM emitter
+        run: |
+          impl/target/release/loc.exe emit-lir examples/hello-world/hello-en.lo | Out-File -Encoding utf8 hello.lir
+          $wat = impl/target/release/wasm.exe hello.lir --wat
+          if ($wat -notmatch "module") { exit 1 }
+          if ($wat -notmatch "fd_write") { exit 1 }
+          if ($wat -notmatch "print_str") { exit 1 }
+          if ($wat -notmatch "print_i64") { exit 1 }
       - name: Validate UTF-8 encoding
         run: python ci/verify-utf8.py
