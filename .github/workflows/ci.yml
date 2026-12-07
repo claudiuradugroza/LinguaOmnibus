@@ -65,6 +65,12 @@ jobs:
         run: python ci/verify-capabilities.py
       - name: Validate lofmt / lopm / lolsp
         run: python ci/verify-tools.py
+      - name: Build lodoc
+        run: cargo build --release --manifest-path impl/lodoc/Cargo.toml
+      - name: Validate lodoc
+        run: python ci/verify-lodoc.py
+      - name: Run lodoc unit tests
+        run: cargo test --release --manifest-path impl/lodoc/Cargo.toml
       - name: Validate linguadb
         run: python ci/verify-linguadb.py
       - name: Run linguadb unit tests

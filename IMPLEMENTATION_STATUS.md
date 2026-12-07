@@ -85,7 +85,7 @@ Notes:
 | loc (compiler) | ✅ Functional (check, run, build, emit-lir, dump-ast) |
 | lotest (test runner) | ✅ Functional (121 tests) |
 | lofmt (formatter) | ⚠️ Safe formatting + `--check` + `--ast` (re-parse verify); leading indentation preserved |
-| lodoc (doc generator) | ⚠️ Basic |
+| lodoc (doc generator) | ✅ Implemented (LEX-084 + LEX-085; `///` + `/** */`; fn/struct/enum/interface/impl; Markdown; `--output`; `--preserve-bidi`; BOM-free UTF-8; e2e tested) |
 | lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install; local packaging + vendor; no remote registry or signing; end-to-end tested) |
 | lolsp (language server) | ⚠️ Implemented subset (diagnostics; completion; hover; definition; formatting; end-to-end tested) |
 | runtime | ⚠️ Partial (panic handler, GC, alloc tracker, threading via FFI) |

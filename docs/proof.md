@@ -25,6 +25,7 @@ python ci/keyword_collision_check.py
 python ci/verify-capabilities.py
 python ci/verify-tools.py
 python ci/verify-linguadb.py
+python ci/verify-lodoc.py
 ```
 
 On Linux/macOS, drop the `.exe` suffix. The C and LLVM checks require
@@ -46,6 +47,7 @@ x86_64 check requires `clang` as the assembler/linker driver.
 | Capability checking (SPEC-11) | `verify-capabilities.py` | sandbox + grants, lopm.toml, CLI, effect↔capability map, E0401 |
 | lofmt / lopm / lolsp | `verify-tools.py` | formatting + `--check` + `--ast`; package init/check/publish/install; LSP diagnostics/completion/hover/definition/formatting; 51 checks |
 | linguadb | `verify-linguadb.py` + `cargo test` | embedded persistent tables; WHERE; type checks; update/delete; Unicode; restart; ACID tx rollback/commit; concurrency; format; CLI |
+| lodoc | `verify-lodoc.py` + `cargo test` | `///` + `/** */`; rendering; `--output`; `--preserve-bidi`; Bidi strip; BOM-free UTF-8; multi-language keyword; no-docs |
 | Arabic / Chinese end-to-end | `loc check` + `loc run` | **both pass, C/LLVM/x86_64** |
 
 ## Claim 1: Keyword language does not change program structure

@@ -8,4 +8,8 @@ description = "Lingua Omnibus doc generator"
 name = "lodoc"
 path = "src/main.rs"
 
+[lib]
+name = "lodoc"
+path = "src/lib.rs"
+
 [dependencies]
