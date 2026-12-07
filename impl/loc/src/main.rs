@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 mod ast;
+mod capabilities;
 mod backend;
 mod error;
 mod langpack;
@@ -28,6 +29,12 @@ enum Commands {
     Check {
         #[arg(value_name = "FILE")]
         file: PathBuf,
+        /// Enable capability checking (SPEC-11 default-deny sandbox)
+        #[arg(long)]
+        sandbox: bool,
+        /// Capabilities to grant: io, database, network, filesystem, quantum
+        #[arg(long, value_delimiter = ',')]
+        capabilities: Vec<String>,
     },
     /// Build a .lo source file (emit LIR + native binary)
     Build {
@@ -37,6 +44,12 @@ enum Commands {
         backend: String,
         #[arg(long, default_value = "x86_64")]
         target: String,
+        /// Enable capability checking (SPEC-11 default-deny sandbox)
+        #[arg(long)]
+        sandbox: bool,
+        /// Capabilities to grant: io, database, network, filesystem, quantum
+        #[arg(long, value_delimiter = ',')]
+        capabilities: Vec<String>,
     },
     /// Run a .lo source file (build + execute)
     Run {
@@ -44,6 +57,12 @@ enum Commands {
         file: PathBuf,
         #[arg(long, default_value = "c")]
         backend: String,
+        /// Enable capability checking (SPEC-11 default-deny sandbox)
+        #[arg(long)]
+        sandbox: bool,
+        /// Capabilities to grant: io, database, network, filesystem, quantum
+        #[arg(long, value_delimiter = ',')]
+        capabilities: Vec<String>,
     },
     /// Emit LIR text for a .lo source file
     EmitLir {
@@ -95,10 +114,40 @@ fn main() {
     }
 }
 
+fn load_capabilities(
+    repo_root: &std::path::Path,
+    file: &std::path::Path,
+    sandbox: bool,
+    cli_capabilities: &[String],
+) -> capabilities::Capabilities {
+    if !sandbox {
+        return capabilities::Capabilities::permissive();
+    }
+    let extra: Vec<String> = cli_capabilities
+        .iter()
+        .flat_map(|s| s.split(',').map(|x| x.trim().to_string()))
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let mut manifest = String::new();
+    let file_dir = file.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let candidates = [
+        file_dir.join("lopm.toml"),
+        repo_root.join("lopm.toml"),
+    ];
+    for candidate in &candidates {
+        if let Ok(text) = std::fs::read_to_string(candidate) {
+            manifest.push_str(&text);
+            manifest.push('\n');
+        }
+    }
+    capabilities::Capabilities::from_manifest_sandboxed(&manifest, &extra)
+}
+
 fn run_command(cmd: Commands) -> LocResult<()> {
     let repo_root = find_repo_root(&std::env::current_dir().unwrap_or_default());
     match cmd {
-        Commands::Check { file } => {
+        Commands::Check { file, sandbox, capabilities } => {
             let source = std::fs::read_to_string(&file)
                 .map_err(|e| error::LocError::IoError(format!("cannot read {:?}: {}", file, e)))?;
             let pack = detect_pack(&source, &repo_root)?;
@@ -106,11 +155,12 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             let parser = parser::Parser::new(lexer);
             let file_ast = parser.parse()?;
             let mut tc = type_checker::TypeChecker::new();
+            tc.set_capabilities(load_capabilities(&repo_root, &file, sandbox, &capabilities));
             tc.check(&file_ast)?;
             println!("check: OK");
             Ok(())
         }
-        Commands::Build { file, backend, target: _target } => {
+        Commands::Build { file, backend, target: _target, sandbox, capabilities } => {
             let source = std::fs::read_to_string(&file)
                 .map_err(|e| error::LocError::IoError(format!("cannot read {:?}: {}", file, e)))?;
             let pack = detect_pack(&source, &repo_root)?;
@@ -118,6 +168,7 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             let parser = parser::Parser::new(lexer);
             let file_ast = parser.parse()?;
             let mut tc = type_checker::TypeChecker::new();
+            tc.set_capabilities(load_capabilities(&repo_root, &file, sandbox, &capabilities));
             tc.check(&file_ast)?;
             let mut emitter = lir::LirEmitter::new();
             let lir = emitter.emit(&file_ast);
@@ -147,7 +198,7 @@ fn run_command(cmd: Commands) -> LocResult<()> {
                 }
             }
         }
-        Commands::Run { file, backend } => {
+        Commands::Run { file, backend, sandbox, capabilities } => {
             let source = std::fs::read_to_string(&file)
                 .map_err(|e| error::LocError::IoError(format!("cannot read {:?}: {}", file, e)))?;
             let pack = detect_pack(&source, &repo_root)?;
@@ -155,6 +206,7 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             let parser = parser::Parser::new(lexer);
             let file_ast = parser.parse()?;
             let mut tc = type_checker::TypeChecker::new();
+            tc.set_capabilities(load_capabilities(&repo_root, &file, sandbox, &capabilities));
             tc.check(&file_ast)?;
             let mut emitter = lir::LirEmitter::new();
             let lir = emitter.emit(&file_ast);

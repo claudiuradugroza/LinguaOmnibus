@@ -53,6 +53,8 @@ jobs:
           }
       - name: Validate keyword collisions
         run: python ci/keyword_collision_check.py
+      - name: Validate capability checking (SPEC-11)
+        run: python ci/verify-capabilities.py
       - name: Validate LIR parity across languages
         run: python ci/verify-lir-parity.py
       - name: Validate semantic parity across languages

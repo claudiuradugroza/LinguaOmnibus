@@ -9,13 +9,13 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Check | Result (2026-12-06) |
 |---|---|
-| `lotest` | **120 / 120 pass** (110 conformance, 10 negative) |
+| `lotest` | **121 / 121 pass** (111 conformance, 10 negative) |
 | Cross-language LIR parity | **20 / 20** groups |
 | Cross-language AST/LIR parity | **20 / 20** groups |
 | C vs LLVM backend equivalence | **41 examples agree**, 10 skipped |
 | C vs native x86_64 equivalence | **35 examples agree**, 16 skipped |
 | `loc check` over examples | **51 / 51** files |
-| UTF-8 validity | **310 files valid, no BOM/mojibake** |
+| UTF-8 validity | **311 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
@@ -68,22 +68,22 @@ Notes:
 | `type` | 8 | `tool` | 2 |
 | `back` | 1 | `comp` | 1 |
 | `gov` | 1 | `ldb` | 2 |
-| `sec` | 1 | `std` | 2 |
+| `sec` | 2 | `std` | 2 |
 
-- **110** conformance tests, all passing.
+- **111** conformance tests, all passing.
 - **10** negative tests, all correctly rejected:
   `001_type_mismatch`, `002_undefined_var`, `003_missing_colon`,
   `004_bad_indent`, `005_type_mismatch`, `006_borrow_conflict`,
   `007_return_local_ref`, `008_return_mut_local_ref`,
   `009_return_borrowed_var`, `010_await_outside_async`.
-- **Total: 120 / 120.**
+- **Total: 121 / 121.**
 
 ## Toolchain
 
 | Component | Status |
 |---|---|
 | loc (compiler) | ✅ Functional (check, run, build, emit-lir, dump-ast) |
-| lotest (test runner) | ✅ Functional (120 tests) |
+| lotest (test runner) | ✅ Functional (121 tests) |
 | lofmt (formatter) | ⚠️ Basic (basic + `--check` + `--ast`) |
 | lodoc (doc generator) | ⚠️ Basic |
 | lopm (package manager) | ⚠️ Partial (init, install, publish, list, check, version; not end-to-end tested) |
@@ -98,7 +98,7 @@ Notes:
 | FFI (extern function) | ⚠️ Partial (declarations parsed/emitted; linking depends on symbols) |
 | linguadb | ⚠️ Partial (in-memory, ACID transactions) |
 | stdlib | ⚠️ Partial (core, io, string, math, simd, thread) |
-| security | ⚠️ Partial (default-deny, capabilities, lopm.toml parsing) |
+| security | ✅ Capability checking + standalone checker (SPEC-11; opt-in `--sandbox`; `lopm.toml` + CLI grants); no OS-level syscall sandbox or package signing |
 | LLM engine | Prototype (char-level bigram, file I/O, generation) — **not** a real transformer LLM |
 | Hybrid quantum runtime | ✅ Functional (deterministic state-vector simulator in C/LLVM backends: alloc_qubit, H, CNOT, measure; measurement = most probable outcome, reproducible) |
 

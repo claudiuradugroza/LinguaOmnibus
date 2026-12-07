@@ -3,6 +3,8 @@ use crate::error::{LocError, LocResult};
 
 /// Type checker implementing SPEC-03 / SPEC-04 rules with NLL (Non-Lexical Lifetimes).
 pub struct TypeChecker {
+    /// Capability profile (SPEC-11). Permissive unless sandboxed.
+    capabilities: crate::capabilities::Capabilities,
     errors: Vec<LocError>,
     /// Scoped variable environments: name -> (type, ownership state)
     env: Vec<std::collections::HashMap<String, (Type, Ownership)>>,
@@ -62,6 +64,7 @@ enum Ownership {
 impl TypeChecker {
     pub fn new() -> Self {
         TypeChecker {
+            capabilities: crate::capabilities::Capabilities::permissive(),
             errors: Vec::new(),
             env: vec![std::collections::HashMap::new()],
             borrow_stack: vec![std::collections::HashMap::new()],
@@ -76,6 +79,11 @@ impl TypeChecker {
             moved: std::collections::HashSet::new(),
             current_params: Vec::new(),
         }
+    }
+
+    /// Set the capability profile (SPEC-11). Default: permissive.
+    pub fn set_capabilities(&mut self, capabilities: crate::capabilities::Capabilities) {
+        self.capabilities = capabilities;
     }
 
     pub fn check(&mut self, file: &File) -> LocResult<()> {
@@ -202,6 +210,13 @@ impl TypeChecker {
         self.in_async = prev_async;
         self.current_params = prev_params;
         Ok(())
+    }
+
+    /// Check capability for `name`, reporting `MissingCapability` if denied.
+    fn require_capability(&mut self, capability: &str) {
+        if !self.capabilities.check(capability) {
+            self.errors.push(LocError::MissingCapability);
+        }
     }
 
     fn check_struct(&mut self, _s: &StructDecl) -> LocResult<()> { Ok(()) }
@@ -464,6 +479,7 @@ impl TypeChecker {
                 if !self.current_effects.contains(&Effect::Quantum) {
                     self.errors.push(LocError::UndeclaredEffect);
                 }
+                self.require_capability("quantum");
                 self.check_block(b)
             }
             Statement::ExprStmt(e, _) => {
@@ -823,6 +839,10 @@ impl TypeChecker {
                         if !self.current_effects.contains(eff) {
                             self.errors.push(LocError::UndeclaredEffect);
                         }
+                        // EFF-040 / SEC-001: program must hold capability.
+                        if let Some(cap) = capability_for_effect(eff) {
+                            self.require_capability(cap);
+                        }
                     }
                     // Check args and ownership
                     for (i, arg) in args.iter().enumerate() {
@@ -867,17 +887,23 @@ impl TypeChecker {
                         if !self.current_effects.contains(&Effect::Io) {
                             self.errors.push(LocError::UndeclaredEffect);
                         }
+                        self.require_capability("io");
                     }
                     "alloc_qubit" | "KW_MEASURE" | "measure" | "H" | "CNOT" => {
                         if !self.current_effects.contains(&Effect::Quantum) {
                             self.errors.push(LocError::UndeclaredEffect);
                         }
+                        self.require_capability("quantum");
                     }
                     // std.db
                     "db_create_table" | "db_insert" | "db_select" | "db_update" | "db_delete" => {
                         if !self.current_effects.contains(&Effect::Database) {
                             self.errors.push(LocError::UndeclaredEffect);
                         }
+                        self.require_capability("database");
+                    }
+                    "print" | "stdout" | "c_puts" => {
+                        self.require_capability("io");
                     }
                     _ => {}
                 }
@@ -1035,6 +1061,17 @@ impl TypeChecker {
 }
 
 /// Helper: is a type Copy (can be used multiple times without move).
+fn capability_for_effect(eff: &Effect) -> Option<&'static str> {
+    match eff {
+        Effect::Io => Some("io"),
+        Effect::Database => Some("database"),
+        Effect::Network => Some("network"),
+        Effect::Filesystem => Some("filesystem"),
+        Effect::Quantum => Some("quantum"),
+        Effect::Custom(_) => None,
+    }
+}
+
 fn insert_pattern_bindings(
     pattern: &Pattern,
     scrutinee_ty: &Type,

@@ -12,7 +12,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 
 [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-2c5282?style=flat-square)](LICENSE)
 [![spec-0.1](https://img.shields.io/badge/spec-0.1-2c5282?style=flat-square)](spec/00-conventions.md)
-[![tests](https://img.shields.io/badge/tests-120%20passing-2d6a4f?style=flat-square)](tests/)
+[![tests](https://img.shields.io/badge/tests-121%20passing-2d6a4f?style=flat-square)](tests/)
 [![backends](https://img.shields.io/badge/backends-4-2d6a4f?style=flat-square)](#backends)
 [![langpacks](https://img.shields.io/badge/langpacks-30-c9a961?style=flat-square)](langpacks/)
 [![Rust](https://img.shields.io/badge/Rust-1.75%2B-a8482a?style=flat-square)](impl/loc/)
@@ -57,7 +57,7 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 
 ### Verified capabilities
 
-- **120 tests** — 110 conformance + 10 negative, all passing (`lotest`)
+- **121 tests** — 111 conformance + 10 negative, all passing (`lotest`)
 - **Cross-language parity** — 20 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
 - **Backend equivalence** — C and LLVM agree on stdout and exit code for 41 supported-core examples; C and native x86_64 agree on 35 scalar-core examples
 - **30 language packs** — English, Romanian, French, Arabic, and Chinese are exercised by examples; 25 packs have translated keywords only
@@ -232,13 +232,13 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | Tool | Status | Notes |
 |---|---|---|
 | loc (compiler) | ✅ Functional | build, run, check, dump-ast, emit-lir |
-| lotest (test runner) | ✅ Functional | 120 tests (110 conformance + 10 negative), all passing |
+| lotest (test runner) | ✅ Functional | 121 tests (111 conformance + 10 negative), all passing |
 | lopm (package manager) | ⚠️ Partial | init, install, publish, list, check, version; not end-to-end tested |
 | lolsp (language server) | ⚠️ Partial | JSON-RPC, autocomplete, hover, diagnostics; not end-to-end tested |
 | lofmt (formatter) | ⚠️ Basic | basic + --check + --ast |
 | lodoc (doc generator) | ⚠️ Basic | basic |
 | linguadb | ⚠️ Partial | in-memory, ACID transactions |
-| security | ⚠️ Partial | default-deny, capabilities, lopm.toml parsing |
+| security | ✅ Capability checking + standalone checker | SPEC-11 default-deny sandbox for `loc check/build/run --sandbox`, grants `io,database,network,filesystem,quantum`, `lopm.toml [capabilities]`, CLI `--capabilities`, effect↔capability mapping; `CapabilityChecker` in impl/security. No OS-level syscall sandbox; package signing not implemented. |
 
 ---
 

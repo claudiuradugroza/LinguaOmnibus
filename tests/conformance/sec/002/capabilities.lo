@@ -1,0 +1,25 @@
+# conformance/sec/002/capabilities.lo
+# covers: SEC-001, SEC-002, SEC-003, SEC-004, SEC-005, EFF-040, EFF-041, EFF-042
+# Source itself needs no capability grants; `loc check --sandbox` verifies.
+# This file checks effectful declarations + calls are capability-checkable;
+# grant verification is exercised by `ci/verify-capabilities.py`.
+#lingua: EN
+
+function fs_fn() returns Unit with [FILESYSTEM]:
+    return Unit
+
+function db_fn() returns Unit with [DATABASE]:
+    print("x")
+    return Unit
+
+function quantum_fn() returns Unit with [QUANTUM]:
+    quantum:
+        var q = alloc_qubit()
+        var r = measure(q)
+    return Unit
+
+function caller() returns Unit with [FILESYSTEM, DATABASE, QUANTUM, IO]:
+    fs_fn()
+    db_fn()
+    quantum_fn()
+    return Unit
