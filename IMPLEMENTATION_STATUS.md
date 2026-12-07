@@ -9,13 +9,13 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Check | Result (2026-12-06) |
 |---|---|
-| `lotest` | **118 / 118 pass** (108 conformance, 10 negative) |
+| `lotest` | **119 / 119 pass** (109 conformance, 10 negative) |
 | Cross-language LIR parity | **20 / 20** groups |
 | Cross-language AST/LIR parity | **20 / 20** groups |
 | C vs LLVM backend equivalence | **41 examples agree**, 10 skipped |
 | C vs native x86_64 equivalence | **35 examples agree**, 16 skipped |
 | `loc check` over examples | **51 / 51** files |
-| UTF-8 validity | **307 files valid, no BOM/mojibake** |
+| UTF-8 validity | **308 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
@@ -68,22 +68,22 @@ Notes:
 | `type` | 8 | `tool` | 2 |
 | `back` | 1 | `comp` | 1 |
 | `gov` | 1 | `ldb` | 1 |
-| `sec` | 1 | `std` | 1 |
+| `sec` | 1 | `std` | 2 |
 
-- **108** conformance tests, all passing.
+- **109** conformance tests, all passing.
 - **10** negative tests, all correctly rejected:
   `001_type_mismatch`, `002_undefined_var`, `003_missing_colon`,
   `004_bad_indent`, `005_type_mismatch`, `006_borrow_conflict`,
   `007_return_local_ref`, `008_return_mut_local_ref`,
   `009_return_borrowed_var`, `010_await_outside_async`.
-- **Total: 118 / 118.**
+- **Total: 119 / 119.**
 
 ## Toolchain
 
 | Component | Status |
 |---|---|
 | loc (compiler) | ✅ Functional (check, run, build, emit-lir, dump-ast) |
-| lotest (test runner) | ✅ Functional (118 tests) |
+| lotest (test runner) | ✅ Functional (119 tests) |
 | lofmt (formatter) | ⚠️ Basic (basic + `--check` + `--ast`) |
 | lodoc (doc generator) | ⚠️ Basic |
 | lopm (package manager) | ⚠️ Partial (init, install, publish, list, check, version; not end-to-end tested) |

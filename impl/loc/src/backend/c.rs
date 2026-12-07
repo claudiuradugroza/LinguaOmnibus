@@ -14,6 +14,70 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::process::Command;
 
+/// Embedded string kernels for `std.string`. Returned strings are freshly
+/// allocated (never freed in spec-0.1; process-lifetime allocations).
+const STRING_RUNTIME_C: &str = r#"
+static int32_t lo_str_len(const char* s) {
+    if (!s) return 0;
+    int32_t n = 0;
+    const unsigned char* p = (const unsigned char*)s;
+    while (*p) {
+        if (*p < 0x80) p += 1;
+        else if ((*p >> 5) == 0x6) p += 2;
+        else if ((*p >> 4) == 0xE) p += 3;
+        else if ((*p >> 3) == 0x1E) p += 4;
+        else p += 1;  /* invalid byte counts as one */
+        n++;
+    }
+    return n;
+}
+
+static char* lo_str_concat(const char* a, const char* b) {
+    if (!a) a = "";
+    if (!b) b = "";
+    size_t la = strlen(a);
+    size_t lb = strlen(b);
+    char* out = (char*)malloc(la + lb + 1);
+    if (!out) return (char*)a;
+    memcpy(out, a, la);
+    memcpy(out + la, b, lb + 1);
+    return out;
+}
+
+static int lo_str_contains(const char* s, const char* sub) {
+    if (!s || !sub) return 0;
+    return strstr(s, sub) != NULL ? 1 : 0;
+}
+
+static char* lo_str_to_upper(const char* s) {
+    if (!s) return (char*)"";
+    size_t n = strlen(s);
+    char* out = (char*)malloc(n + 1);
+    if (!out) return (char*)s;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c >= 'a' && c <= 'z') c = (unsigned char)(c - 'a' + 'A');
+        out[i] = (char)c;
+    }
+    out[n] = '\0';
+    return out;
+}
+
+static char* lo_str_to_lower(const char* s) {
+    if (!s) return (char*)"";
+    size_t n = strlen(s);
+    char* out = (char*)malloc(n + 1);
+    if (!out) return (char*)s;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c >= 'A' && c <= 'Z') c = (unsigned char)(c - 'A' + 'a');
+        out[i] = (char)c;
+    }
+    out[n] = '\0';
+    return out;
+}
+"#;
+
 pub struct CBackend;
 
 /// Deterministic state-vector quantum simulator embedded in generated C.
@@ -167,6 +231,7 @@ impl CBackend {
              #include <math.h>\n"
         );
         header.push_str(QUANTUM_RUNTIME_C);
+        header.push_str(STRING_RUNTIME_C);
         header
     }
 
@@ -672,6 +737,15 @@ impl CBackend {
             return Err(BackendError::ParseError(format!("malformed call: {}", instr)));
         };
         let raw_name = rhs[..paren_start].trim().trim_start_matches('%');
+        // std.string builtins map to embedded lo_str_* kernels.
+        let call_name = match raw_name {
+            "len" => "lo_str_len",
+            "concat" => "lo_str_concat",
+            "contains" => "lo_str_contains",
+            "to_upper" => "lo_str_to_upper",
+            "to_lower" => "lo_str_to_lower",
+            other => other,
+        };
         let args_inner = rhs[paren_start + 1..]
             .trim_end()
             .trim_end_matches(')')
@@ -704,8 +778,8 @@ impl CBackend {
             return Ok(format!("    printf(\"{}\", {});", fmt, expr));
         }
 
-        let sanitized = self.sanitize_ident(raw_name);
-        let c_func = if ctx.externs.contains(raw_name) || !ctx.defined.contains(raw_name) {
+        let sanitized = self.sanitize_ident(call_name);
+        let c_func = if ctx.externs.contains(raw_name) || ctx.externs.contains(call_name) || !ctx.defined.contains(call_name) {
             sanitized.clone()
         } else {
             format!("lo_{}", sanitized)
@@ -715,7 +789,12 @@ impl CBackend {
             .sigs
             .get(raw_name)
             .map(|s| s.ret.clone())
-            .unwrap_or_else(|| extern_return_type(raw_name));
+            .unwrap_or_else(|| match raw_name {
+                "len" => CType::I32,
+                "concat" | "to_upper" | "to_lower" => CType::Str,
+                "contains" => CType::Bool,
+                _ => extern_return_type(raw_name),
+            });
         let c_args = args.join(", ");
 
         if let Some(lhs) = lhs {

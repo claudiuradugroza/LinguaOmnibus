@@ -8,6 +8,123 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::process::Command;
 
+/// Embedded string kernels for `std.string` (mirrors `STRING_RUNTIME_C`).
+/// `lo_str_contains` returns i1 for LLVM (`bool` in LIR); C uses int.
+const STRING_RUNTIME_LLVM: &str = r#"
+declare i64 @strlen(i8*)
+declare i8* @malloc(i64)
+declare i8* @strstr(i8*, i8*)
+
+define i32 @lo_str_len(i8* %s) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %inext, %body ]
+  %n = phi i32 [ 0, %entry ], [ %nnext, %body ]
+  %p = getelementptr inbounds i8, i8* %s, i64 %i
+  %c = load i8, i8* %p
+  %c32 = zext i8 %c to i32
+  %done = icmp eq i32 %c32, 0
+  br i1 %done, label %exit, label %body
+body:
+  %top5 = lshr i32 %c32, 5
+  %is1 = icmp eq i32 %top5, 6
+  %top4 = lshr i32 %c32, 4
+  %is2 = icmp eq i32 %top4, 14
+  %top3 = lshr i32 %c32, 3
+  %is3 = icmp eq i32 %top3, 30
+  %len4 = select i1 %is3, i32 4, i32 1
+  %len3 = select i1 %is2, i32 3, i32 %len4
+  %len2 = select i1 %is1, i32 2, i32 %len3
+  %ascii = icmp slt i32 %c32, 128
+  %adv = select i1 %ascii, i32 1, i32 %len2
+  %adv64 = zext i32 %adv to i64
+  %inext = add i64 %i, %adv64
+  %nnext = add i32 %n, 1
+  br label %loop
+exit:
+  ret i32 %n
+}
+
+define i8* @lo_str_concat(i8* %a, i8* %b) {
+entry:
+  %la = call i64 @strlen(i8* %a)
+  %lb = call i64 @strlen(i8* %b)
+  %total = add i64 %la, %lb
+  %total1 = add i64 %total, 1
+  %mem = call i8* @malloc(i64 %total1)
+  call void @llvm.memcpy.p0i8.p0i8.i64(i8* %mem, i8* %a, i64 %la, i1 false)
+  %dst1 = getelementptr inbounds i8, i8* %mem, i64 %la
+  call void @llvm.memcpy.p0i8.p0i8.i64(i8* %dst1, i8* %b, i64 %lb, i1 false)
+  %nul = getelementptr inbounds i8, i8* %mem, i64 %total
+  store i8 0, i8* %nul
+  ret i8* %mem
+}
+
+define i1 @lo_str_contains(i8* %s, i8* %sub) {
+entry:
+  %found = call i8* @strstr(i8* %s, i8* %sub)
+  %nonnull = icmp ne i8* %found, null
+  ret i1 %nonnull
+}
+
+define i8* @lo_str_to_upper(i8* %s) {
+entry:
+  %n = call i64 @strlen(i8* %s)
+  %n1 = add i64 %n, 1
+  %mem = call i8* @malloc(i64 %n1)
+  call void @llvm.memcpy.p0i8.p0i8.i64(i8* %mem, i8* %s, i64 %n1, i1 false)
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %inext, %body ]
+  %done = icmp sge i64 %i, %n
+  br i1 %done, label %exit, label %body
+body:
+  %srcp = getelementptr inbounds i8, i8* %mem, i64 %i
+  %c = load i8, i8* %srcp
+  %c32 = zext i8 %c to i32
+  %islo = icmp sge i32 %c32, 97
+  %islo2 = icmp sle i32 %c32, 122
+  %lower = and i1 %islo, %islo2
+  %upperc = sub i32 %c32, 32
+  %sel = select i1 %lower, i32 %upperc, i32 %c32
+  %trunc = trunc i32 %sel to i8
+  store i8 %trunc, i8* %srcp
+  %inext = add i64 %i, 1
+  br label %loop
+exit:
+  ret i8* %mem
+}
+
+define i8* @lo_str_to_lower(i8* %s) {
+entry:
+  %n = call i64 @strlen(i8* %s)
+  %n1 = add i64 %n, 1
+  %mem = call i8* @malloc(i64 %n1)
+  call void @llvm.memcpy.p0i8.p0i8.i64(i8* %mem, i8* %s, i64 %n1, i1 false)
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %inext, %body ]
+  %done = icmp sge i64 %i, %n
+  br i1 %done, label %exit, label %body
+body:
+  %srcp = getelementptr inbounds i8, i8* %mem, i64 %i
+  %c = load i8, i8* %srcp
+  %c32 = zext i8 %c to i32
+  %isup = icmp sge i32 %c32, 65
+  %isup2 = icmp sle i32 %c32, 90
+  %upper = and i1 %isup, %isup2
+  %lowerc = add i32 %c32, 32
+  %sel = select i1 %upper, i32 %lowerc, i32 %c32
+  %trunc = trunc i32 %sel to i8
+  store i8 %trunc, i8* %srcp
+  %inext = add i64 %i, 1
+  br label %loop
+exit:
+  ret i8* %mem
+}
+"#;
+
 pub struct LlvmBackend;
 
 /// Deterministic state-vector simulator emitted as LLVM IR.
@@ -1108,6 +1225,15 @@ impl<'a> FnGen<'a> {
             )));
         };
         let raw_name = rest[..paren].trim().trim_start_matches('%');
+        // std.string builtins map to embedded lo_str_* kernels.
+        let call_name = match raw_name {
+            "len" => "lo_str_len",
+            "concat" => "lo_str_concat",
+            "contains" => "lo_str_contains",
+            "to_upper" => "lo_str_to_upper",
+            "to_lower" => "lo_str_to_lower",
+            other => other,
+        };
         let args_inner = rest[paren + 1..].trim_end().trim_end_matches(')').trim();
         let arg_names: Vec<String> = split_args(args_inner)
             .into_iter()
@@ -1183,8 +1309,11 @@ impl<'a> FnGen<'a> {
         }
 
         let sig = self.sigs.get(raw_name).cloned();
-        let sanitized = sanitize_ident(raw_name);
-        let c_func = if self.externs.contains(raw_name) || !self.sigs.contains_key(raw_name) {
+        let sanitized = sanitize_ident(call_name);
+        let c_func = if self.externs.contains(raw_name)
+            || self.externs.contains(call_name)
+            || !self.sigs.contains_key(call_name)
+        {
             sanitized
         } else {
             format!("lo_{}", sanitized)
@@ -1201,7 +1330,12 @@ impl<'a> FnGen<'a> {
             call_args.push(format!("{} {}", target.ir(), expr));
         }
 
-        let ret = sig.as_ref().map(|s| s.ret.clone()).unwrap_or(LlTy::I64);
+        let ret = sig.as_ref().map(|s| s.ret.clone()).unwrap_or_else(|| match raw_name {
+            "len" => LlTy::I32,
+            "concat" | "to_upper" | "to_lower" => LlTy::Str,
+            "contains" => LlTy::I1,
+            _ => LlTy::I64,
+        });
         let call = format!("call {} @{}({})", ret.ir(), c_func, call_args.join(", "));
         if let Some(lhs) = lhs {
             if ret == LlTy::Void {
@@ -1240,6 +1374,7 @@ impl LlvmBackend {
         ir.push_str("declare i32 @strcmp(i8*, i8*)\n");
         ir.push_str("declare void @llvm.memcpy.p0i8.p0i8.i64(i8*, i8*, i64, i1)\n");
         ir.push_str(QUANTUM_RUNTIME_LLVM);
+        ir.push_str(STRING_RUNTIME_LLVM);
         ir.push('\n');
 
         let mut sigs: HashMap<String, LlFnSig> = HashMap::new();

@@ -1,0 +1,14 @@
+# conformance/std/002/string.lo
+# covers: STD-001 (std written in LO + builtin string kernels); std.string API
+#lingua: EN
+
+import std.string
+
+function main() returns Unit:
+    print(len("hello"))            # Unicode scalar count
+    print(len("你好"))              # 2
+    print(concat("a", "b"))        # ab
+    print(contains("abc", "b"))    # 1
+    print(to_upper("abc"))         # ABC
+    print(to_lower("ABC"))         # abc
+    return Unit

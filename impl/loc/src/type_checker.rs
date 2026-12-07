@@ -882,6 +882,11 @@ impl TypeChecker {
                     "read_file" | "c_read_file" => Type::String,
                     "write_file" | "c_write_file" => Type::Unit,
                     "file_size" | "file_exists" => Type::Int32,
+                    // std.string
+                    "len" => Type::Int32,
+                    "concat" => Type::String,
+                    "contains" => Type::Bool,
+                    "to_upper" | "to_lower" => Type::String,
                     "dot" | "dot4" => Type::F64,
                     "scale4" => Type::VecF32x4,
                     "make_f32x4" => Type::VecF32x4,

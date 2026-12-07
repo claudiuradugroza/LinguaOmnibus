@@ -734,6 +734,9 @@ impl LirEmitter {
                         "read_file" | "c_read_file" | "generate" | "generate_text" => Type::String,
                         "create_mutex" | "new_mutex" => Type::Int64,
                         "cpu_count" => Type::Int32,
+                        // std.string
+                        "concat" | "to_upper" | "to_lower" => Type::String,
+                        "contains" => Type::Bool,
                         _ => Type::Int32,
                     }
                 } else {

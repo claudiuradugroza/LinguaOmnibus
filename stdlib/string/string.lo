@@ -6,17 +6,29 @@
 
 import std.core
 
+// Extern declarations for embedded string kernels.
+extern function lo_str_len(s: string) returns int32
+extern function lo_str_concat(a: string, b: string) returns string
+extern function lo_str_contains(s: string, sub: string) returns bool
+extern function lo_str_to_upper(s: string) returns string
+extern function lo_str_to_lower(s: string) returns string
+
+/// Number of Unicode scalar values (characters), not bytes.
 pub function len(s: string) returns int32:
-    return 0
+    return lo_str_len(s)
 
+/// Return a newly allocated string a followed by b.
 pub function concat(a: string, b: string) returns string:
-    return a
+    return lo_str_concat(a, b)
 
+/// True if `sub` occurs in `s`.
 pub function contains(s: string, sub: string) returns bool:
-    return false
+    return lo_str_contains(s, sub)
 
+/// ASCII-letter uppercasing; UTF-8 bytes for other scripts are passed through.
 pub function to_upper(s: string) returns string:
-    return s
+    return lo_str_to_upper(s)
 
+/// ASCII-letter lowercasing; UTF-8 bytes for other scripts are passed through.
 pub function to_lower(s: string) returns string:
-    return s
+    return lo_str_to_lower(s)
