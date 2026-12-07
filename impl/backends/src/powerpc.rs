@@ -26,7 +26,6 @@ struct FnState {
     asm_name: String,
     slots: HashMap<String, i32>,   // reg -> byte offset from r1
     next_offset: i32,              // next free slot offset
-    strings: Vec<String>,          // not used here; strings collected globally
     id: usize,
     str_regs: std::collections::HashSet<String>,   // regs holding string pointers
 }
@@ -37,7 +36,6 @@ impl FnState {
             asm_name: asm_name.to_string(),
             slots: HashMap::new(),
             next_offset: 32,
-            strings: Vec::new(),
             id: 0,
             str_regs: std::collections::HashSet::new(),
         }
