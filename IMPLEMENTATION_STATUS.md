@@ -1,13 +1,13 @@
 # Lingua Omnibus — Implementation Status
 
-Last updated: **2026-12-06**
+Last updated: **2026-12-07**
 
 This document describes what is implemented and tested, not what is specified.
 The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md).
 
 ## Verification snapshot
 
-| Check | Result (2026-12-06) |
+| Check | Result (2026-12-07) |
 |---|---|
 | `lotest` | **122 / 122 pass** (112 conformance, 10 negative) |
 | Cross-language LIR parity | **20 / 20** groups |
@@ -32,7 +32,8 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | x86_64 native backend | Yes | Partial | No (hello only; fib/while incorrect) |
 | OpenQASM 3.0 emitter | Yes | Yes | Partial (Bell circuit) |
 | WASM backend | Yes | Partial | No |
-| ARM64 / RISC-V | Yes | Stub | No |
+| ARM64 scalar emission | Partial | Scalar emission only | Yes (instruction patterns; clang `-c` where target available; no QEMU/cross-linker; rejects arrays/floats/quantum; not runnable) |
+| RISC-V scalar emission | Partial | Scalar emission only | Yes (instruction patterns; clang `-c` where target available; no QEMU/cross-linker; rejects arrays/floats/quantum; not runnable) |
 | PowerPC64 native emission | Partial | Scalar emission only | No (no PowerPC toolchain/QEMU; verified instruction patterns) |
 | Package manager (lopm) | Yes | Partial | Yes (local; remote registry no) |
 | LSP (lolsp) | Yes | Partial | Yes (end-to-end tested) |
@@ -95,7 +96,7 @@ Notes:
 | x86_64 native backend | ✅ Functional for scalar subset (hello, fib, while, functions, variables, closure, borrow); rejects arrays/quantum with explicit error |
 | OpenQASM 3.0 emitter | ✅ Separate `qasm3` tool (Bell verified) |
 | WASM backend | ⚠️ Experimental (WAT + wat2wasm) |
-| ARM64 / RISC-V | 🔜 Stub |
+| ARM64 + RISC-V | ✅ Scalar emission (not runnable; no QEMU/cross-linker; verified instruction patterns + clang `-c`; `backend-arm64.yml` + `backend-riscv.yml`; `Validate ARM64 + RISC-V emission` in `ci.yml`) |
 | PowerPC64 native emission | ✅ Scalar emission (not runnable; no PowerPC toolchain; verified instruction patterns; `backend-powerpc.yml` manual) |
 | FFI (extern function) | ⚠️ Partial (declarations parsed/emitted; linking depends on symbols) |
 | linguadb | ⚠️ Implemented subset (embedded persistent tables; WHERE; per-process ACID tx; atomic rename; no client-server / full SQL) |

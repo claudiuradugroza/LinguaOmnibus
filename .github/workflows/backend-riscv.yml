@@ -1,17 +1,24 @@
-name: Backend RISC-V (not implemented)
+name: Backend RISC-V (emission; no runnable target)
 
-# The RISC-V backend is a stub: impl/backends prints a placeholder and no
-# code is generated. This workflow is manual-only so it does not report a
-# false failure on every push. See docs/proof.md, "What is not claimed".
+# RV64 scalar assembly emission for a subset; NOT runnable in spec-0.1:
+# no QEMU / RISC-V sysroot / cross-linker. Verification checks emitted
+# instruction patterns + clang `-c` syntax checks where available + honest
+# rejection. See impl/backends/src/riscv64.rs. Manual-only; no runnable claim.
 on:
   workflow_dispatch:
 
 jobs:
-  status:
+  verify-emission:
     runs-on: ubuntu-latest
     steps:
-      - name: Report backend status
-        run: |
-          echo "RISC-V code generation is not implemented yet."
-          echo "The RISC-V entry in impl/backends is a placeholder; no binary can be produced."
-          echo "See docs/proof.md and IMPLEMENTATION_STATUS.md."
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build loc
+        run: cargo build --release --manifest-path impl/loc/Cargo.toml
+      - name: Build backends
+        run: cargo build --release --manifest-path impl/backends/Cargo.toml
+      - name: Run RISC-V unit tests
+        run: cargo test --release --manifest-path impl/backends/Cargo.toml riscv64
+      - name: Verify ARM64 + RISC-V emission
+        run: python ci/verify-arm64-riscv.py

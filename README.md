@@ -160,7 +160,7 @@ Three layers. Natural language stops at layer 1. Everything below sees only the 
 │  LAYER 3 — Multi-target backends                                │
 │                                                                 │
 │  C → x86_64 · LLVM (verified core) · x86_64 (verified scalar core)      │
-│  OpenQASM 3.0 · WASM (experimental) · ARM64/RISC-V (planned)    │
+│  OpenQASM 3.0 · WASM (experimental) · ARM64/RISC-V scalar emission      │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -177,8 +177,8 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | x86_64 native | ✅ Functional (scalar core) | Direct x86_64 assembly via clang. 35-example C equivalence subset: scalars, strings, functions (≤4 params), recursion, loops, branches. Rejects arrays/aggregates/quantum explicitly. |
 | OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build`. |
 | WASM | ✅ Functional (WAT) | LIR → WAT → wasm2wasm. WASI `fd_write` for output, i64 integers, f64 floats, i32 string pointers. Integer-to-string conversion included. Control flow (br/br.cond) marked as not yet structured. |
-| ARM64 | 🔜 Planned | Stub. |
-| RISC-V | 🔜 Planned | Stub. |
+| ARM64 | ✅ Scalar emission (not runnable) | AArch64 AAPCS64 scalar-core assembly; recursion, loops, branches, `%ld` / `%s`; clang `-c` syntax checks where target available; no QEMU/cross-linker; rejects arrays/floats/quantum explicitly. `backend-arm64.yml`. |
+| RISC-V | ✅ Scalar emission (not runnable) | RV64 LP64 scalar-core assembly; recursion, loops, calls, `%ld` / `%s`; clang `-c` syntax checks where target available; no QEMU/cross-linker; rejects arrays/floats/quantum explicitly. `backend-riscv.yml`. |
 | PowerPC | ✅ Scalar emission (not runnable) | PowerPC64 ELFv2 assembly for scalar core; no PowerPC toolchain/QEMU; rejects arrays/floats/quantum explicitly; verified instruction patterns. `backend-powerpc.yml` manual. |
 
 ---

@@ -1,6 +1,8 @@
 use std::env;
 
+mod arm64;
 mod powerpc;
+mod riscv64;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -18,15 +20,33 @@ fn main() {
             println!("// Input: {}", input);
             println!("// Status: stub — full codegen deferred to spec-1.0");
         }
-        "arm64" => {
-            println!("// Backend: ARM64 (AAPCS64)");
-            println!("// Input: {}", input);
-            println!("// Status: stub — full codegen deferred to spec-1.0");
+        "arm64" | "aarch64" => {
+            // Read LIR source file and emit ARM64 / AArch64 scalar assembly.
+            let lir = std::fs::read_to_string(input).unwrap_or_else(|e| {
+                eprintln!("cannot read LIR file {}: {}", input, e);
+                std::process::exit(1);
+            });
+            match arm64::emit_arm64(&lir) {
+                Ok(asm) => println!("{}", asm),
+                Err(e) => {
+                    eprintln!("ARM64 backend error: {}", e);
+                    std::process::exit(1);
+                }
+            }
         }
         "riscv64" => {
-            println!("// Backend: RISC-V (RISC-V ELF ABI)");
-            println!("// Input: {}", input);
-            println!("// Status: stub — full codegen deferred to spec-1.0");
+            // Read LIR source file and emit RV64 scalar assembly.
+            let lir = std::fs::read_to_string(input).unwrap_or_else(|e| {
+                eprintln!("cannot read LIR file {}: {}", input, e);
+                std::process::exit(1);
+            });
+            match riscv64::emit_riscv64(&lir) {
+                Ok(asm) => println!("{}", asm),
+                Err(e) => {
+                    eprintln!("RISC-V backend error: {}", e);
+                    std::process::exit(1);
+                }
+            }
         }
         "powerpc64" | "powerpc" | "ppc64" => {
             // Read LIR source file and emit PowerPC64 ELFv2 scalar assembly.

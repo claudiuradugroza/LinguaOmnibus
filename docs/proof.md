@@ -4,7 +4,7 @@ This document records what is **actually verified** in this repository, how to
 reproduce each check, and what is **not** claimed. It is the source of truth for
 the verification claims in `README.md`.
 
-Last validated: **2026-12-04** on Windows 11 with Rust stable, clang/LLVM, and
+Last validated: **2026-12-07** on Windows 11 with Rust stable, clang/LLVM, and
 Python 3. CI runs the same checks on `windows-latest`.
 
 ## Reproduce everything
@@ -28,6 +28,7 @@ python ci/verify-linguadb.py
 python ci/verify-lodoc.py
 python ci/verify-macros.py
 python ci/verify-powerpc.py
+python ci/verify-arm64-riscv.py
 ```
 
 On Linux/macOS, drop the `.exe` suffix. The C and LLVM checks require
@@ -36,7 +37,7 @@ x86_64 check requires `clang` as the assembler/linker driver.
 
 ## Verified today
 
-| Check | Command | Result (2026-12-04) |
+| Check | Command | Result (2026-12-07) |
 |---|---|---|
 | Conformance + negative tests | `lotest` | **122 / 122 pass** (112 conformance, 10 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **20 / 20** multi-language groups |
@@ -52,6 +53,7 @@ x86_64 check requires `clang` as the assembler/linker driver.
 | lodoc | `verify-lodoc.py` + `cargo test` | `///` + `/** */`; rendering; `--output`; `--preserve-bidi`; Bidi strip; BOM-free UTF-8; multi-language keyword; no-docs |
 | macros | `verify-macros.py` | `macro` + `name!`; expression + block bodies; nested; shadowing; arity; unknown; recursion; C/LLVM/x86_64 |
 | PowerPC64 | `verify-powerpc.py` + `cargo test` + `backend-powerpc.yml` | scalar emission; prologue/epilogue; recursion; loops; calls; printf; reject arrays/float; not runnable |
+| ARM64 + RISC-V | `verify-arm64-riscv.py` + `cargo test` + `backend-arm64.yml` + `backend-riscv.yml` + `ci.yml` `Validate ARM64 + RISC-V emission` | scalar emission; prologue/epilogue; recursion; loops; calls; printf; `%ld` + `%s`; back-branches; string constants; reject arrays/floats/quantum; `clang -c` syntax checks where target available; no QEMU/cross-linker; not runnable |
 | Arabic / Chinese end-to-end | `loc check` + `loc run` | **both pass, C/LLVM/x86_64** |
 
 ## Claim 1: Keyword language does not change program structure
@@ -335,12 +337,14 @@ The following are explicitly **not** guaranteed today:
    comparison; current output is slower than hand-written C/Rust.
 10. **QASM integration into `loc build`.** The emitter is a separate tool.
 11. **WASM, ARM64, RISC-V, PowerPC production readiness.** WASM
-    (experimental) + PowerPC64 scalar emission verified in-repo. **WASM**
-    checks WAT emission; PowerPC64 checks emitted instruction patterns +
-    honest rejection (no PowerPC toolchain/QEMU, no runnable binary, no
-    machine-code checks). **ARM64** / **RISC-V** remain stubs; their GitHub
-    workflows are manual-only. No ARM64/RISC-V/PowerPC claim of runnable
-    binary; PowerPC only claims scalar-core *assembly emission*.
+    (experimental) + **ARM64 / RISC-V scalar emission** + PowerPC64 scalar
+    emission verified in-repo. **WASM** checks WAT emission; **ARM64** checks
+    AArch64 instruction patterns; **RISC-V** checks RV64 instruction patterns;
+    PowerPC64 checks emitted instruction patterns; honest rejection. Where
+    clang has `aarch64` / `riscv64` targets, `clang -c` syntax checks run;
+    PowerPC checks emission only. **No QEMU, no cross-linker, no runnable
+    binary, no machine-output checks.** No ARM64/RISC-V/PowerPC claim of
+    runnable binary; only scalar-core *assembly emission*.
 
 If a claim in the README is not backed by a row in this document, treat it as
 aspirational rather than verified.

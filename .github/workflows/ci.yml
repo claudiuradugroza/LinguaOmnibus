@@ -77,6 +77,8 @@ jobs:
         run: python ci/verify-macros.py
       - name: Validate PowerPC emission
         run: python ci/verify-powerpc.py
+      - name: Validate ARM64 + RISC-V emission
+        run: python ci/verify-arm64-riscv.py
       - name: Validate linguadb
         run: python ci/verify-linguadb.py
       - name: Run linguadb unit tests
