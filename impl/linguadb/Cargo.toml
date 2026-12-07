@@ -8,4 +8,8 @@ description = "Lingua Omnibus integrated ACID database"
 name = "linguadb"
 path = "src/main.rs"
 
+[lib]
+name = "linguadb"
+path = "src/lib.rs"
+
 [dependencies]

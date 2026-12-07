@@ -222,7 +222,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | std.math | ✅ Functional | sqrt, exp, log, sin, cos, pow, abs, floor, ceil, min, max, clamp (via FFI to libm) |
 | std.simd | ✅ Functional | f32x4 operations, real SSE/AVX kernels |
 | std.thread | ✅ Functional | mutexes, sleep, cpu_count (via FFI to pthreads/Windows) |
-| std.db | ✅ Implemented (in-memory subset) | `db_create_table`, `db_insert`, `db_select`, `db_update`, `db_delete`. In-memory keyed-table; string values; `[DATABASE]`. No schema, `WHERE`, transactions (ACID), persistence, or concurrent access; separate full LinguaDB is not wired. |
+| std.db | ✅ Implemented (in-memory subset) | `db_create_table`, `db_insert`, `db_select`, `db_update`, `db_delete`. In-memory keyed-table; string values; `[DATABASE]`. No schema, `WHERE`, transactions (ACID), persistence, or concurrent access; separate `linguadb` embedded DB is implemented but `std.db` LO builtins are not wired to it. |
 | std.quantum | ✅ Deterministic state-vector simulator in C/LLVM backends (alloc_qubit, H, CNOT, measure; reproducible most-probable measurement) |
 
 ---
@@ -237,7 +237,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | lolsp (language server) | ✅ Implemented subset | JSON-RPC (Content-Length); diagnostics; completion (keywords + builtins + std.string/std.db + async/match/spawn); hover (builtins + local fn/var + keyword); definition (fn/var/struct/enum); full-document formatting; shutdown. Real-time incremental sync is full-document sync; no rename/refactor/code-actions; end-to-end tested. |
 | lofmt (formatter) | ✅ Safe formatting + `--check` + `--ast` | Trailing whitespace, leading/trailing blank lines, final newline, CRLF→LF. Leading indentation untouched. `--ast` verifies source + output re-parse. |
 | lodoc (doc generator) | ⚠️ Basic | basic |
-| linguadb | ⚠️ Partial | in-memory, ACID transactions |
+| linguadb | ✅ Implemented subset | Embedded persistent relational tables; `create_table`, `insert`, `select`, `update`, `delete`. `WHERE` (`=`,`!=`,`<`,`<=`,`>`,`>=`,`AND`,`OR`, parens); declared columns + type checks (Integer/Float/Boolean/String); per-process ACID `transaction` (atomicity/consistency/isolation/durability); atomic file replacement; process mutex. Simple documented `LINGUADB-TABLE v1` percent-escaped TSV. No client-server, cross-process locking, full SQL/JOIN/ORDER BY/GROUP BY, indexes, recovery journal, distributed. `std.db` LO builtins are separate in-memory. |
 | security | ✅ Capability checking + standalone checker | SPEC-11 default-deny sandbox for `loc check/build/run --sandbox`, grants `io,database,network,filesystem,quantum`, `lopm.toml [capabilities]`, CLI `--capabilities`, effect↔capability mapping; `CapabilityChecker` in impl/security. No OS-level syscall sandbox; package signing not implemented. |
 
 ---

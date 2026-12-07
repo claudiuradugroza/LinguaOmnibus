@@ -96,7 +96,7 @@ Notes:
 | WASM backend | ⚠️ Experimental (WAT + wat2wasm) |
 | ARM64 / RISC-V / PowerPC | 🔜 Stub |
 | FFI (extern function) | ⚠️ Partial (declarations parsed/emitted; linking depends on symbols) |
-| linguadb | ⚠️ Partial (in-memory, ACID transactions) |
+| linguadb | ⚠️ Implemented subset (embedded persistent tables; WHERE; per-process ACID tx; atomic rename; no client-server / full SQL) |
 | stdlib | ⚠️ Partial (core, io, string, math, simd, thread) |
 | security | ✅ Capability checking + standalone checker (SPEC-11; opt-in `--sandbox`; `lopm.toml` + CLI grants); no OS-level syscall sandbox or package signing |
 | LLM engine | Prototype (char-level bigram, file I/O, generation) — **not** a real transformer LLM |
