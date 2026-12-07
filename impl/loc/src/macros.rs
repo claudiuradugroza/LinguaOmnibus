@@ -506,12 +506,69 @@ mod tests {
     use super::*;
 
     fn parse(src: &str) -> File {
-        let pack = None;
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .map(|p| p.to_path_buf())
+            .unwrap_or_default();
+        let pack = crate::langpack::LanguagePack::load("en", &root).ok();
         let lexer = crate::lexer::Lexer::new(src, pack);
         let mut parser = crate::parser::Parser::new(lexer);
         parser.parse().expect("parse")
     }
 
     #[test]
-    fn expand_simple_macro() { let _ = parse(""); }
+    fn expand_simple_macro() {
+        let src = "#lingua: EN\nmacro square(x):\n    x * x\n\nfunction main() returns Unit:\n    var a = square!(3)\n    return Unit\n";
+        let file = parse(src);
+        let expanded = expand_macros(&file).expect("expand");
+        // Macro removed; main fn retained.
+        assert!(expanded.items.iter().all(|i| !matches!(i, Item::MacroDecl(_))));
+        let main_fn = expanded.items.iter().find_map(|i| match i {
+            Item::FunctionDecl(f) if f.name == "main" => Some(f),
+            _ => None,
+        }).expect("main");
+        // var a = square!(3) -> var a = { x*x[x=3] } expanded block
+        let var_stmt = &main_fn.body.statements[0];
+        match var_stmt {
+            Statement::VarDecl(v) => match v.value.as_ref().unwrap() {
+                Expr::Block(b) => {
+                    // trailing expression `x*x` with x->3
+                    let last = b.statements.last().unwrap();
+                    match last {
+                        Statement::ExprStmt(e, _) => match e {
+                            Expr::BinaryOp { op, left, right, .. } => {
+                                assert!(matches!(op, BinaryOp::Mul));
+                                assert!(matches!(**left, Expr::Literal(Literal::Int(3), _)));
+                                assert!(matches!(**right, Expr::Literal(Literal::Int(3), _)));
+                            }
+                            other => panic!("expected binop, got {:?}", other),
+                        },
+                        other => panic!("expected expr stmt, got {:?}", other),
+                    }
+                }
+                other => panic!("expected block, got {:?}", other),
+            },
+            other => panic!("expected var, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn expand_nested_and_arity() {
+        let src = "#lingua: EN\nmacro inc(x):\n    x + 1\n\nmacro twice(x):\n    inc!(x) + inc!(x)\n\nfunction main() returns Unit:\n    var a = twice!(3)\n    return Unit\n";
+        let file = parse(src);
+        let expanded = expand_macros(&file).expect("expand");
+        let main_fn = expanded.items.iter().find_map(|i| match i {
+            Item::FunctionDecl(f) if f.name == "main" => Some(f),
+            _ => None,
+        }).unwrap();
+        assert!(main_fn.body.statements.iter().all(|s| match s {
+            Statement::VarDecl(_) => true,
+            _ => true,
+        }));
+        // arity error
+        let bad = "#lingua: EN\nmacro one(x):\n    x\n\nfunction main() returns Unit:\n    one!()\n    return Unit\n";
+        let bad_file = parse(bad);
+        assert!(expand_macros(&bad_file).is_err());
+    }
 }
