@@ -365,6 +365,9 @@ impl LirEmitter {
                 self.output.push_str(&format!("    br {}\n", start_label));
                 self.output.push_str(&format!("  {}:\n", end_label));
             }
+            Statement::MatchStmt(m) => {
+                self.emit_match(m);
+            }
             Statement::QuantumBlock(b) => {
                 self.output.push_str("    effect.enter quantum\n");
                 self.emit_block(b);
@@ -418,6 +421,125 @@ impl LirEmitter {
         // keeps the generated signature stable.
         captured.sort();
         captured
+    }
+
+    fn emit_match(&mut self, m: &MatchStmt) {
+        let scrutinee = self.emit_expr(&m.expr);
+        let scrutinee_ty = self.infer_expr_type(&m.expr);
+        let end_label = self.new_label();
+        let total = m.arms.len();
+
+        for (i, arm) in m.arms.iter().enumerate() {
+            let arm_label = self.new_label();
+            let is_last = i + 1 == total;
+            let next_label = if is_last {
+                end_label.clone()
+            } else {
+                self.new_label()
+            };
+
+            // Bindings introduced by patterns are scoped to the arm.
+            let saved_vars: Vec<(String, Option<String>, Option<Type>)> =
+                pattern_binding_names(&arm.pattern)
+                    .into_iter()
+                    .map(|name| {
+                        (
+                            name.clone(),
+                            self.var_map.get(&name).cloned(),
+                            self.var_types.get(&name).cloned(),
+                        )
+                    })
+                    .collect();
+
+            match self.emit_pattern_cond(&arm.pattern, &scrutinee, &scrutinee_ty) {
+                Some(cond_reg) => {
+                    self.output.push_str(&format!(
+                        "    br.cond {} {}, {}\n",
+                        cond_reg, arm_label, next_label
+                    ));
+                }
+                None => {
+                    self.output.push_str(&format!("    br {}\n", arm_label));
+                }
+            }
+            self.output.push_str(&format!("  {}:\n", arm_label));
+            self.emit_block(&arm.body);
+            self.output.push_str(&format!("    br {}\n", end_label));
+            if !is_last {
+                self.output.push_str(&format!("  {}:\n", next_label));
+            }
+
+            // Restore shadowed bindings.
+            for (name, old_var, old_ty) in saved_vars {
+                match old_var {
+                    Some(slot) => { self.var_map.insert(name.clone(), slot); }
+                    None => { self.var_map.remove(&name); }
+                }
+                match old_ty {
+                    Some(ty) => { self.var_types.insert(name.clone(), ty); }
+                    None => { self.var_types.remove(&name); }
+                }
+            }
+        }
+        self.output.push_str(&format!("  {}:\n", end_label));
+    }
+
+    /// Emit code to test `pattern` against `scrutinee`. Returns `Some(cond_reg)`
+    /// for a conditional match, `None` for an always-match. Binds `Pattern::Ident`
+    /// names into scope. Unsupported pattern kinds (tuple/struct) are treated
+    /// as always-match? No — they are rejected as unsupported.
+    fn emit_pattern_cond(
+        &mut self,
+        pattern: &Pattern,
+        scrutinee: &str,
+        scrutinee_ty: &Type,
+    ) -> Option<String> {
+        match pattern {
+            Pattern::Wildcard => None,
+            Pattern::Ident(name) => {
+                let slot = self.new_reg();
+                let ty_name = scrutinee_ty.lir_name();
+                self.output.push_str(&format!("    {} = alloca {}\n", slot, ty_name));
+                self.output.push_str(&format!("    store {}, {}\n", slot, scrutinee));
+                self.var_map.insert(name.clone(), slot);
+                self.var_types.insert(name.clone(), scrutinee_ty.clone());
+                None
+            }
+            Pattern::Literal(lit) => {
+                let lit_reg = self.emit_expr(&Expr::Literal(lit.clone(), Span::default()));
+                let reg = self.new_reg();
+                self.output.push_str(&format!("    {} = eq {}, {}\n", reg, scrutinee, lit_reg));
+                Some(reg)
+            }
+            Pattern::Or(left, right) => {
+                if pattern_has_bindings(left) || pattern_has_bindings(right) {
+                    // Bindings inside or-patterns require same-names-on-both-sides
+                    // checks; not supported in spec-0.1 subset. Fall back to a
+                    // clearly failed match rather than silently miscompiling.
+                    let reg = self.new_reg();
+                    self.output.push_str(&format!("    {} = const.bool 0\n", reg));
+                    return Some(reg);
+                }
+                let cond_l = self.emit_pattern_cond(left, scrutinee, scrutinee_ty);
+                let cond_r = self.emit_pattern_cond(right, scrutinee, scrutinee_ty);
+                match (cond_l, cond_r) {
+                    (Some(a), Some(b)) => {
+                        let reg = self.new_reg();
+                        self.output.push_str(&format!("    {} = or {}, {}\n", reg, a, b));
+                        Some(reg)
+                    }
+                    (Some(_), None) | (None, Some(_)) | (None, None) => None,
+                }
+            }
+            Pattern::Tuple(_) | Pattern::Struct { .. } => {
+                // Tuple/enum/struct patterns require aggregate pattern matching;
+                // not implemented. Emit a clearly-failed match rather than
+                // silently accepting.
+                let reg = self.new_reg();
+                self.output.push_str(&format!("    {} = const.bool 0\n", reg));
+                Some(reg)
+            }
+        }
     }
 
     fn lower_closure(
@@ -1002,6 +1124,43 @@ impl LirEmitter {
 
 /// Collect names declared inside a block (variables, constants, loop and
 /// pattern bindings). Used to distinguish closure locals from free variables.
+fn pattern_has_bindings(pattern: &Pattern) -> bool {
+    match pattern {
+        Pattern::Ident(_) => true,
+        Pattern::Wildcard | Pattern::Literal(_) => false,
+        Pattern::Tuple(items) => items.iter().any(pattern_has_bindings),
+        Pattern::Struct { fields, .. } => fields.iter().any(|(_, p)| pattern_has_bindings(p)),
+        Pattern::Or(left, right) => pattern_has_bindings(left) || pattern_has_bindings(right),
+    }
+}
+
+fn pattern_binding_names(pattern: &Pattern) -> Vec<String> {
+    let mut names = Vec::new();
+    collect_pattern_binding_names(pattern, &mut names);
+    names
+}
+
+fn collect_pattern_binding_names(pattern: &Pattern, out: &mut Vec<String>) {
+    match pattern {
+        Pattern::Ident(name) => out.push(name.clone()),
+        Pattern::Wildcard | Pattern::Literal(_) => {}
+        Pattern::Tuple(items) => {
+            for item in items {
+                collect_pattern_binding_names(item, out);
+            }
+        }
+        Pattern::Struct { fields, .. } => {
+            for (_, item) in fields {
+                collect_pattern_binding_names(item, out);
+            }
+        }
+        Pattern::Or(left, right) => {
+            collect_pattern_binding_names(left, out);
+            collect_pattern_binding_names(right, out);
+        }
+    }
+}
+
 fn collect_bound_names(block: &Block, out: &mut std::collections::HashSet<String>) {
     for stmt in &block.statements {
         match stmt {

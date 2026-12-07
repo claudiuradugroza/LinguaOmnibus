@@ -387,9 +387,18 @@ impl TypeChecker {
                 Ok(())
             }
             Statement::MatchStmt(m) => {
-                let _ = self.infer_expr(&m.expr);
+                let scrutinee_ty = self.infer_expr(&m.expr);
                 for arm in &m.arms {
+                    // Bindings introduced by patterns are scoped to the arm.
+                    let mut scope = std::collections::HashMap::new();
+                    insert_pattern_bindings(&arm.pattern, &scrutinee_ty, &mut scope);
+                    self.env.push(scope);
+                    self.borrow_stack.push(std::collections::HashMap::new());
+                    self.last_use_stack.push(std::collections::HashMap::new());
                     self.check_block(&arm.body)?;
+                    self.borrow_stack.pop();
+                    self.last_use_stack.pop();
+                    self.env.pop();
                 }
                 Ok(())
             }
@@ -1007,6 +1016,34 @@ impl TypeChecker {
                 // Full function type inference (Fn/FnMut/FnOnce) is Faza 2+.
                 Type::Path("closure".into())
             }
+        }
+    }
+}
+
+/// Helper: is a type Copy (can be used multiple times without move).
+fn insert_pattern_bindings(
+    pattern: &Pattern,
+    scrutinee_ty: &Type,
+    scope: &mut std::collections::HashMap<String, (Type, Ownership)>,
+) {
+    match pattern {
+        Pattern::Ident(name) => {
+            scope.insert(name.clone(), (scrutinee_ty.clone(), Ownership::Owned));
+        }
+        Pattern::Wildcard | Pattern::Literal(_) => {}
+        Pattern::Tuple(items) => {
+            for item in items {
+                insert_pattern_bindings(item, scrutinee_ty, scope);
+            }
+        }
+        Pattern::Struct { fields, .. } => {
+            for (_, item) in fields {
+                insert_pattern_bindings(item, scrutinee_ty, scope);
+            }
+        }
+        Pattern::Or(left, right) => {
+            insert_pattern_bindings(left, scrutinee_ty, scope);
+            insert_pattern_bindings(right, scrutinee_ty, scope);
         }
     }
 }

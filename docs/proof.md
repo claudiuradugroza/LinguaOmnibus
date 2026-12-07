@@ -32,13 +32,13 @@ x86_64 check requires `clang` as the assembler/linker driver.
 
 | Check | Command | Result (2026-12-04) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **117 / 117 pass** (107 conformance, 10 negative) |
-| Cross-language LIR parity | `verify-lir-parity.py` | **19 / 19** multi-language groups |
-| Cross-language AST/LIR parity | `verify-semantic-parity.py` | **19 / 19** groups |
-| C vs LLVM behavior | `verify-backend-equivalence.py` | **39 examples agree**, 10 skipped |
-| C vs native x86_64 behavior | `verify-x86_64.py` | **33 examples agree**, 16 skipped |
-| `loc check` over examples | `loc check` loop | **49 / 49** files |
-| UTF-8 validity | `verify-utf8.py` | **304 files valid, no BOM/mojibake** |
+| Conformance + negative tests | `lotest` | **118 / 118 pass** (108 conformance, 10 negative) |
+| Cross-language LIR parity | `verify-lir-parity.py` | **20 / 20** multi-language groups |
+| Cross-language AST/LIR parity | `verify-semantic-parity.py` | **20 / 20** groups |
+| C vs LLVM behavior | `verify-backend-equivalence.py` | **41 examples agree**, 10 skipped |
+| C vs native x86_64 behavior | `verify-x86_64.py` | **35 examples agree**, 16 skipped |
+| `loc check` over examples | `loc check` loop | **51 / 51** files |
+| UTF-8 validity | `verify-utf8.py` | **307 files valid, no BOM/mojibake** |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** |
 | Arabic / Chinese end-to-end | `loc check` + `loc run` | **both pass, C/LLVM/x86_64** |
 
@@ -66,7 +66,7 @@ operators, control flow, calls, and register numbering. Registers are allocated
 deterministically as `%r1`, `%r2`, … per function, so LIR is byte-identical
 after string normalization.
 
-**Result:** all 19 multi-language example groups pass. This includes:
+**Result:** all 20 multi-language example groups pass. This includes:
 
 - `hello-world`: **5 variants** — English, Romanian, French, Arabic, Chinese.
 - `fibonacci`: **4 variants** — English, Romanian, Arabic, Chinese.
@@ -135,7 +135,7 @@ $ loc run langpacks/zh/tests/hello.lo
 
 **Recursion and control flow:** `examples/fibonacci/fibonacci-ar.lo` and
 `fibonacci-zh.lo` both print `55`, and both agree between the C and LLVM
-backends. They are part of the 39-example C/LLVM run and the 33-example
+backends. They are part of the 41-example C/LLVM run and the 35-example
 native x86_64 run.
 
 **Files:** `langpacks/ar/tests/hello.lo`, `langpacks/zh/tests/hello.lo`,
@@ -151,7 +151,7 @@ same stdout and exit code for the same LIR.
 a private temporary directory with both backends, runs both binaries with a
 10-second timeout, and compares `(exit code, stdout)`.
 
-**Result:** 39 examples agree; 10 are skipped.
+**Result:** 41 examples agree; 10 are skipped.
 
 Supported stems:
 
@@ -197,7 +197,7 @@ The native backend is checked separately by `ci/verify-x86_64.py`, which
 compiles each scalar example with both C and x86_64 and compares
 `(exit code, stdout)`.
 
-**Result:** 33 examples agree; 16 are skipped (arrays, quantum, bell, plus the
+**Result:** 35 examples agree; 16 are skipped (arrays, quantum, bell, plus the
 same I/O/FFI examples skipped by the C/LLVM check).
 
 | Program | Expected | x86_64 result |
@@ -247,7 +247,7 @@ tool on `loc emit-lir` output instead.
 runs the negative tests and requires them to fail.
 
 ```text
-Total: 117, Passed: 117, Failed: 0
+Total: 118, Passed: 118, Failed: 0
 ```
 
 Conformance tests by prefix (107 total):
@@ -255,7 +255,7 @@ Conformance tests by prefix (107 total):
 | Prefix | Tests | Prefix | Tests |
 |---|---:|---|---:|
 | `conv` | 37 | `mem` | 7 |
-| `gram` | 19 | `lir` | 5 |
+| `gram` | 20 | `lir` | 5 |
 | `lex` | 19 | `eff` | 4 |
 | `type` | 8 | `tool` | 2 |
 | `back` | 1 | `comp` | 1 |
@@ -273,7 +273,7 @@ Negative tests (10 total), all rejected as required:
 
 ## Claim 5: Encoding and keyword hygiene
 
-- `ci/verify-utf8.py`: **304 files** are valid UTF-8 without a BOM or common
+- `ci/verify-utf8.py`: **307 files** are valid UTF-8 without a BOM or common
   mojibake signatures (all `.lo` files, `keywords.json` packs, and public
   Markdown/HTML documents).
 - `ci/keyword_collision_check.py`: **30 packs** validated. One warning:
@@ -317,7 +317,7 @@ The following are explicitly **not** guaranteed today:
    simulator with most-probable measurement; it does not model shot sampling,
    noise, or hardware execution. The x86_64 backend rejects quantum intrinsics.
 8. **Native x86_64 coverage beyond the scalar subset.** Arrays, aggregates and
-   quantum are rejected there by design; the 33-example check covers scalars,
+   quantum are rejected there by design; the 35-example check covers scalars,
    strings, functions, recursion, loops and branches.
 9. **Benchmark superiority.** The benchmarks are indicative, not a rigorous
    comparison; current output is slower than hand-written C/Rust.

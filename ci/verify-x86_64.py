@@ -30,6 +30,7 @@ SUPPORTED_STEMS = {
     "fibonacci",
     "variables",
     "closure",
+    "match",
     "borrow",
     "database",
     "option",

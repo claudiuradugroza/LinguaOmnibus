@@ -480,6 +480,18 @@ impl CBackend {
                     let args = split_args(rhs[op.len()..].trim());
                     let a = self.sanitize_reg(args.first().map(|s| *s).unwrap_or("0"));
                     let b = self.sanitize_reg(args.get(1).map(|s| *s).unwrap_or("0"));
+                    let a_ty = ctx.values.get(&a).cloned().unwrap_or(CType::I64);
+                    let b_ty = ctx.values.get(&b).cloned().unwrap_or(CType::I64);
+                    let a_str = matches!(a_ty, CType::Str);
+                    let b_str = matches!(b_ty, CType::Str);
+                    ctx.values.insert(lhs.clone(), CType::Bool);
+                    if a_str && b_str && (op == "eq" || op == "ne") {
+                        let cmp_op = if op == "eq" { "==" } else { "!=" };
+                        return Ok(format!(
+                            "    int {} = (strcmp({}, {}) {} 0);",
+                            lhs, a, b, cmp_op
+                        ));
+                    }
                     let c_op = match op {
                         "eq" => "==",
                         "ne" => "!=",
@@ -489,7 +501,6 @@ impl CBackend {
                         "ge" => ">=",
                         _ => unreachable!(),
                     };
-                    ctx.values.insert(lhs.clone(), CType::Bool);
                     return Ok(format!(
                         "    int {} = ({} {} {});",
                         lhs, a, c_op, b

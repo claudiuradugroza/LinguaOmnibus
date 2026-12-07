@@ -1,0 +1,24 @@
+# conformance/gram/match/match.lo
+# covers: GRAM-030 (match_stmt), pattern matching (literal, wildcard, or, binding)
+#lingua: EN
+
+function main() returns Unit:
+    var x: int32 = 4
+    match x:
+        1 | 2 | 3:
+            print("small")
+        4 | 5 | 6:
+            print("mid")
+        _:
+            print("big")
+    match x:
+        y:
+            print(y)
+    match "hello":
+        "world":
+            print("no")
+        "hello":
+            print("hi")
+        _:
+            print("none")
+    return Unit

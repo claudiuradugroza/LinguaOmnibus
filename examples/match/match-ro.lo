@@ -1,0 +1,11 @@
+#lingua: RO
+funcție main() returnează Unit:
+    variabilă x: int32 = 2
+    potriveste x:
+        1:
+            print("unu")
+        2:
+            print("doi")
+        _:
+            print("altul")
+    return ()

@@ -1056,10 +1056,18 @@ impl Parser {
         let expr = self.parse_expr()?;
         self.expect(&Token::Colon)?;
         self.eat_newlines();
+        // match_stmt = KW_MATCH expr ":" NEWLINE INDENT match_arm+ DEDENT
+        if matches!(self.peek(), Token::Indent) {
+            self.advance(); // consume match-level INDENT
+        }
         let mut arms = Vec::new();
         loop {
             self.eat_newlines();
             if self.is_eof() {
+                break;
+            }
+            if matches!(self.peek(), Token::Dedent) {
+                self.advance(); // close match-level block
                 break;
             }
             let pattern = self.parse_pattern()?;
@@ -1067,16 +1075,25 @@ impl Parser {
             self.eat_newlines();
             let body = self.parse_block()?;
             arms.push(MatchArm { pattern, body, span: Span::default() });
-            if self.is_eof() {
-                break;
-            }
         }
         Ok(MatchStmt { expr, arms, span: Span::default() })
     }
 
     fn parse_pattern(&mut self) -> LocResult<Pattern> {
+        let first = self.parse_pattern_atom()?;
+        // GRAM: pattern "\|" pattern — or-pattern
+        if matches!(self.peek(), Token::BitOr) {
+            self.advance(); // consume '|'
+            let second = self.parse_pattern()?;
+            return Ok(Pattern::Or(Box::new(first), Box::new(second)));
+        }
+        Ok(first)
+    }
+
+    fn parse_pattern_atom(&mut self) -> LocResult<Pattern> {
         let tok = self.advance();
         match tok {
+            Token::Ident(s) if s == "_" => Ok(Pattern::Wildcard),
             Token::Ident(s) => Ok(Pattern::Ident(s)),
             Token::Keyword(slot) => match slot.as_str() {
                 "KW_TRUE" => Ok(Pattern::Literal(Literal::Bool(true))),
@@ -1085,7 +1102,9 @@ impl Parser {
                 other => Ok(Pattern::Ident(other.to_string())),
             },
             Token::Int(v, _) => Ok(Pattern::Literal(Literal::Int(v as i128))),
+            Token::Float(v, _) => Ok(Pattern::Literal(Literal::Float(v))),
             Token::Str(s) => Ok(Pattern::Literal(Literal::String(s))),
+            Token::Char(c) => Ok(Pattern::Literal(Literal::Char(c))),
             _ => Ok(Pattern::Wildcard),
         }
     }

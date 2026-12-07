@@ -12,7 +12,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 
 [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-2c5282?style=flat-square)](LICENSE)
 [![spec-0.1](https://img.shields.io/badge/spec-0.1-2c5282?style=flat-square)](spec/00-conventions.md)
-[![tests](https://img.shields.io/badge/tests-117%20passing-2d6a4f?style=flat-square)](tests/)
+[![tests](https://img.shields.io/badge/tests-118%20passing-2d6a4f?style=flat-square)](tests/)
 [![backends](https://img.shields.io/badge/backends-4-2d6a4f?style=flat-square)](#backends)
 [![langpacks](https://img.shields.io/badge/langpacks-30-c9a961?style=flat-square)](langpacks/)
 [![Rust](https://img.shields.io/badge/Rust-1.75%2B-a8482a?style=flat-square)](impl/loc/)
@@ -57,9 +57,9 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 
 ### Verified capabilities
 
-- **117 tests** — 107 conformance + 10 negative, all passing (`lotest`)
-- **Cross-language parity** — 19 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
-- **Backend equivalence** — C and LLVM agree on stdout and exit code for 39 supported-core examples; C and native x86_64 agree on 33 scalar-core examples
+- **118 tests** — 108 conformance + 10 negative, all passing (`lotest`)
+- **Cross-language parity** — 20 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
+- **Backend equivalence** — C and LLVM agree on stdout and exit code for 41 supported-core examples; C and native x86_64 agree on 35 scalar-core examples
 - **30 language packs** — English, Romanian, French, Arabic, and Chinese are exercised by examples; 25 packs have translated keywords only
 - **Arabic and Chinese** — parse, type-check, run, and print correct output; both are in the backend-equivalence set
 - **FFI** — `extern function` declarations are parsed and emitted; linking depends on the external symbols
@@ -172,9 +172,9 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 
 | Backend | Status | Notes |
 |---|---|---|
-| C → x86_64 | ✅ Functional | LIR → C99 → clang. Reference backend; 39-example C/LLVM equivalence subset. Typed registers/slots, typed `printf`, arrays, closures, deterministic quantum simulator. |
-| LLVM | ✅ Functional (core) | LIR → LLVM IR → clang. Same 39-example subset; typed registers/slots, typed `printf`, arrays, closures, deterministic quantum simulator. |
-| x86_64 native | ✅ Functional (scalar core) | Direct x86_64 assembly via clang. 33-example C equivalence subset: scalars, strings, functions (≤4 params), recursion, loops, branches. Rejects arrays/aggregates/quantum explicitly. |
+| C → x86_64 | ✅ Functional | LIR → C99 → clang. Reference backend; 41-example C/LLVM equivalence subset. Typed registers/slots, typed `printf`, arrays, closures, deterministic quantum simulator. |
+| LLVM | ✅ Functional (core) | LIR → LLVM IR → clang. Same 41-example subset; typed registers/slots, typed `printf`, arrays, closures, deterministic quantum simulator. |
+| x86_64 native | ✅ Functional (scalar core) | Direct x86_64 assembly via clang. 35-example C equivalence subset: scalars, strings, functions (≤4 params), recursion, loops, branches. Rejects arrays/aggregates/quantum explicitly. |
 | OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build`. |
 | WASM | ✅ Functional (WAT) | LIR → WAT → wasm2wasm. WASI `fd_write` for output, i64 integers, f64 floats, i32 string pointers. Integer-to-string conversion included. Control flow (br/br.cond) marked as not yet structured. |
 | ARM64 | 🔜 Planned | Stub. |
@@ -206,7 +206,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | Effect system (IO, DB, Network, Quantum) | ✅ Enforced | Effects declared on functions; caller must declare callee's effects (E0501_undeclared_effect). Effect mismatch on assignment rejected (E0101_effect_mismatch). Quantum blocks require [QUANTUM]. File I/O builtins require [IO]. |
 | Ownership/borrowing | Implemented (move semantics, shared & mutable borrows, aliasing rules enforced, NLL release at last use) |
 | Async/await, spawn | ✅ Implemented (synchronous lowering) | `async function`, `await`, `spawn(closure)`, `JoinHandle.join()`. Async functions auto-carry `[IO]`; `await` only inside async (E0201); effects checked. `await` returns the already-computed value; `spawn` evaluates the closure immediately and returns a completed handle; no true concurrency in spec-0.1. |
-| Pattern matching (match) | ⚠️ Basic |
+| Pattern matching (match) | ✅ Implemented | Literal patterns (int, float, string, bool, char, null), `_` wildcard, identifier binding, or-patterns `a \| b`. First matching arm runs; arms checked in order. Tuple/struct/enum patterns are not implemented. |
 | Closures/lambdas | ✅ Frontend + LIR + backend codegen; non-escaping closures lowered to direct calls of `__closure_N` with captures as leading arguments |
 | Macros | 🔜 Planned |
 
@@ -232,7 +232,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | Tool | Status | Notes |
 |---|---|---|
 | loc (compiler) | ✅ Functional | build, run, check, dump-ast, emit-lir |
-| lotest (test runner) | ✅ Functional | 117 tests (107 conformance + 10 negative), all passing |
+| lotest (test runner) | ✅ Functional | 118 tests (108 conformance + 10 negative), all passing |
 | lopm (package manager) | ⚠️ Partial | init, install, publish, list, check, version; not end-to-end tested |
 | lolsp (language server) | ⚠️ Partial | JSON-RPC, autocomplete, hover, diagnostics; not end-to-end tested |
 | lofmt (formatter) | ⚠️ Basic | basic + --check + --ast |
@@ -244,7 +244,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 
 ## Examples
 
-20 example programs, 49 `.lo` files, across English, Romanian, French, Arabic, and Chinese. All 49 pass `loc check`.
+21 example programs, 51 `.lo` files, across English, Romanian, French, Arabic, and Chinese. All 51 pass `loc check`.
 
 | Example | Languages | Description |
 |---|---|---|
@@ -252,6 +252,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | fibonacci | EN, RO, AR, ZH | Recursive Fibonacci; prints 55 |
 | variables | EN, RO | Variable declarations and typed printing (int, float, string, bool) |
 | if-else | EN, RO | Nested conditionals |
+| match | EN, RO | Pattern matching (literal, `_`, or-pattern; C/LLVM/x86_64 agree) |
 | while-loop | EN, RO | Loop with counter |
 | functions | EN, RO | Function calls |
 | arrays | EN, RO | `alloca [elem; len]`, per-element `store`, typed `index`; C/LLVM/x86_64 agree |
@@ -369,7 +370,7 @@ LinguaOmnibus/
 ├── tests/
 │   ├── conformance/         107 conformance tests
 │   └── negative/            10 negative tests
-├── examples/                20 programs, 49 .lo files (EN/RO/FR/AR/ZH)
+├── examples/                21 programs, 51 .lo files (EN/RO/FR/AR/ZH)
 ├── docs/                    Quick start, proof, book, tutorials
 ├── governance/              CHARTER, CONTRIBUTING, MAINTAINERS
 └── ci/                      Parity, backend, UTF-8, and keyword checks
