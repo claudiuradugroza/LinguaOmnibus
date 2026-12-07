@@ -11,6 +11,7 @@
 //! silently wrong code.
 
 use crate::backend::{Backend, BackendError};
+use crate::backend::temp::TempDir;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::process::Command;
@@ -966,9 +967,9 @@ impl Backend for X86_64Backend {
     fn emit(&self, lir_source: &str) -> Result<Vec<u8>, BackendError> {
         let asm_source = self.emit_asm(lir_source)?;
 
-        let temp_dir = std::env::temp_dir();
-        let temp_asm = temp_dir.join("loc-gen.s");
-        let temp_bin = temp_dir.join("loc-gen-x86_64");
+        let td = TempDir::new("loc-x86_64")?;
+        let temp_asm = td.path().join("loc-gen.s");
+        let temp_bin = td.path().join("loc-gen-x86_64");
 
         fs::write(&temp_asm, &asm_source).map_err(BackendError::IoError)?;
 
@@ -990,7 +991,7 @@ impl Backend for X86_64Backend {
         #[cfg(target_os = "windows")]
         args.push("-Wl,/SUBSYSTEM:CONSOLE");
         args.push("-O3");
-        args.push("-march=native");
+        args.push("-march=x86-64");
         args.push("-o");
         args.push(temp_bin.to_str().unwrap());
         args.push(temp_asm.to_str().unwrap());

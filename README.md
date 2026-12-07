@@ -160,7 +160,7 @@ Three layers. Natural language stops at layer 1. Everything below sees only the 
 │  LAYER 3 — Multi-target backends                                │
 │                                                                 │
 │  C → x86_64 · LLVM (verified core) · x86_64 (verified scalar core)      │
-│  OpenQASM 3.0 · WASM (experimental) · ARM64/RISC-V scalar emission      │
+│  OpenQASM 3.0 · WASM (experimental) · ARM64/RISC-V/PowerPC scalar emission│
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -176,7 +176,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | LLVM | ✅ Functional (core) | LIR → LLVM IR → clang. Same 41-example subset; typed registers/slots, typed `printf`, arrays, closures, deterministic quantum simulator. |
 | x86_64 native | ✅ Functional (scalar core) | Direct x86_64 assembly via clang. 35-example C equivalence subset: scalars, strings, functions (≤4 params), recursion, loops, branches. Rejects arrays/aggregates/quantum explicitly. |
 | OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build`. |
-| WASM | ✅ Functional (WAT) | LIR → WAT → wasm2wasm. WASI `fd_write` for output, i64 integers, f64 floats, i32 string pointers. Integer-to-string conversion included. Control flow (br/br.cond) marked as not yet structured. |
+| WASM | ✅ Functional (WAT) | LIR → WAT → wat2wasm (optional external tool). WASI `fd_write` for output, i64 integers, f64 floats, i32 string pointers. Integer-to-string conversion included. Control flow (br/br.cond) marked as not yet structured. |
 | ARM64 | ✅ Scalar emission (not runnable) | AArch64 AAPCS64 scalar-core assembly; recursion, loops, branches, `%ld` / `%s`; clang `-c` syntax checks where target available; no QEMU/cross-linker; rejects arrays/floats/quantum explicitly. `backend-arm64.yml`. |
 | RISC-V | ✅ Scalar emission (not runnable) | RV64 LP64 scalar-core assembly; recursion, loops, calls, `%ld` / `%s`; clang `-c` syntax checks where target available; no QEMU/cross-linker; rejects arrays/floats/quantum explicitly. `backend-riscv.yml`. |
 | PowerPC | ✅ Scalar emission (not runnable) | PowerPC64 ELFv2 assembly for scalar core; no PowerPC toolchain/QEMU; rejects arrays/floats/quantum explicitly; verified instruction patterns. `backend-powerpc.yml` manual. |
@@ -195,8 +195,8 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | Variables, constants | ✅ |
 | Assignment (including in loops) | ✅ (memory slots) |
 | Arrays (syntax) | ✅ syntax/type-check; C and LLVM lower `alloca [elem; len]` plus per-element `store`, typed `index` |
-| SIMD vector types (f32x4, i32x4, ...) | ✅ |
-| SIMD operations (+, -, *, / on vectors) | ✅ (SSE/AVX kernels via FFI; not in backend-equivalence) |
+| SIMD vector types (f32x4, i32x4, ...) | ⚠️ Syntax parsed; C/LLVM backends reject SIMD LIR ops (`vconst`, `vadd`, etc.) explicitly; standalone SIMD C kernels exist in `stdlib/simd/` but are not wired into backend codegen. |
+| SIMD operations (+, -, *, / on vectors) | ⚠️ Rejected by C and LLVM backends with explicit error; not in backend-equivalence testing. |
 | Generics (basic) | ✅ (type params on functions/structs) |
 | Interfaces/traits | ✅ basic (parse, type-check, codegen) |
 | FFI (extern function) | ✅ declarations; linking depends on external symbols |

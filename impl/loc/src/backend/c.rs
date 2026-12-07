@@ -10,6 +10,7 @@
 //! - Reproducible (byte-identical given identical LIR)
 
 use crate::backend::{Backend, BackendError};
+use crate::backend::temp::TempDir;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::process::Command;
@@ -516,6 +517,13 @@ impl CBackend {
             match op {
                 "alloca" => {
                     let ty = parse_lir_type(rhs["alloca".len()..].trim());
+                    if matches!(ty, CType::Opaque) {
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "unsupported alloca type `{}` in `{}`",
+                            rhs["alloca".len()..].trim(),
+                            instr
+                        )));
+                    }
                     ctx.values.insert(lhs.clone(), ty.clone());
                     return Ok(format!("    {}{}", c_decl(&lhs, &ty), c_default_init(&ty)));
                 }
@@ -559,7 +567,12 @@ impl CBackend {
                 }
                 "load" => {
                     let slot = self.sanitize_reg(rhs["load".len()..].trim());
-                    let slot_ty = ctx.values.get(&slot).cloned().unwrap_or(CType::I64);
+                    let slot_ty = ctx.values.get(&slot).cloned().ok_or_else(|| {
+                        BackendError::UnsupportedInstruction(format!(
+                            "unknown type for slot `%{}` in `{}`",
+                            slot, instr
+                        ))
+                    })?;
                     let value_ty = match &slot_ty {
                         CType::Array(elem, _) => CType::Ptr(elem.clone()),
                         other => other.clone(),
@@ -594,10 +607,26 @@ impl CBackend {
                 "add" | "sub" | "mul" | "div" | "rem" | "bitand" | "bitor" | "bitxor"
                 | "shl" | "shr" => {
                     let args = split_args(rhs[op.len()..].trim());
-                    let a = self.sanitize_reg(args.first().map(|s| *s).unwrap_or("0"));
-                    let b = self.sanitize_reg(args.get(1).map(|s| *s).unwrap_or("0"));
-                    let a_ty = ctx.values.get(&a).cloned().unwrap_or(CType::I64);
-                    let b_ty = ctx.values.get(&b).cloned().unwrap_or(CType::I64);
+                    if args.len() < 2 {
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "malformed binary op (expected 2 args): {}",
+                            instr
+                        )));
+                    }
+                    let a = self.sanitize_reg(args[0]);
+                    let b = self.sanitize_reg(args[1]);
+                    let a_ty = ctx.values.get(&a).cloned().ok_or_else(|| {
+                        BackendError::UnsupportedInstruction(format!(
+                            "unknown type for operand `%{}` in `{}`",
+                            a, instr
+                        ))
+                    })?;
+                    let b_ty = ctx.values.get(&b).cloned().ok_or_else(|| {
+                        BackendError::UnsupportedInstruction(format!(
+                            "unknown type for operand `%{}` in `{}`",
+                            b, instr
+                        ))
+                    })?;
                     let res_ty = c_promote(&a_ty, &b_ty);
                     let c_op = match op {
                         "add" => "+",
@@ -623,18 +652,40 @@ impl CBackend {
                 }
                 "and" | "or" => {
                     let args = split_args(rhs[op.len()..].trim());
-                    let a = self.sanitize_reg(args.first().map(|s| *s).unwrap_or("0"));
-                    let b = self.sanitize_reg(args.get(1).map(|s| *s).unwrap_or("0"));
+                    if args.len() < 2 {
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "malformed boolean op (expected 2 args): {}",
+                            instr
+                        )));
+                    }
+                    let a = self.sanitize_reg(args[0]);
+                    let b = self.sanitize_reg(args[1]);
                     let c_op = if op == "and" { "&&" } else { "||" };
                     ctx.values.insert(lhs.clone(), CType::Bool);
                     return Ok(format!("    int {} = ({} {} {});", lhs, a, c_op, b));
                 }
                 "eq" | "ne" | "lt" | "le" | "gt" | "ge" => {
                     let args = split_args(rhs[op.len()..].trim());
-                    let a = self.sanitize_reg(args.first().map(|s| *s).unwrap_or("0"));
-                    let b = self.sanitize_reg(args.get(1).map(|s| *s).unwrap_or("0"));
-                    let a_ty = ctx.values.get(&a).cloned().unwrap_or(CType::I64);
-                    let b_ty = ctx.values.get(&b).cloned().unwrap_or(CType::I64);
+                    if args.len() < 2 {
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "malformed comparison op (expected 2 args): {}",
+                            instr
+                        )));
+                    }
+                    let a = self.sanitize_reg(args[0]);
+                    let b = self.sanitize_reg(args[1]);
+                    let a_ty = ctx.values.get(&a).cloned().ok_or_else(|| {
+                        BackendError::UnsupportedInstruction(format!(
+                            "unknown type for operand `%{}` in `{}`",
+                            a, instr
+                        ))
+                    })?;
+                    let b_ty = ctx.values.get(&b).cloned().ok_or_else(|| {
+                        BackendError::UnsupportedInstruction(format!(
+                            "unknown type for operand `%{}` in `{}`",
+                            b, instr
+                        ))
+                    })?;
                     let a_str = matches!(a_ty, CType::Str);
                     let b_str = matches!(b_ty, CType::Str);
                     ctx.values.insert(lhs.clone(), CType::Bool);
@@ -661,7 +712,12 @@ impl CBackend {
                 }
                 "neg" => {
                     let a = self.sanitize_reg(rhs["neg".len()..].trim());
-                    let ty = ctx.values.get(&a).cloned().unwrap_or(CType::I64);
+                    let ty = ctx.values.get(&a).cloned().ok_or_else(|| {
+                        BackendError::UnsupportedInstruction(format!(
+                            "unknown type for operand `%{}` in `{}`",
+                            a, instr
+                        ))
+                    })?;
                     ctx.values.insert(lhs.clone(), ty.clone());
                     return Ok(format!(
                         "    {} = -{};",
@@ -686,7 +742,12 @@ impl CBackend {
                 }
                 "move" | "copy" => {
                     let src = self.sanitize_reg(rhs[op.len()..].trim());
-                    let ty = ctx.values.get(&src).cloned().unwrap_or(CType::I64);
+                    let ty = ctx.values.get(&src).cloned().ok_or_else(|| {
+                        BackendError::UnsupportedInstruction(format!(
+                            "unknown type for source `%{}` in `{}`",
+                            src, instr
+                        ))
+                    })?;
                     ctx.values.insert(lhs.clone(), ty.clone());
                     if let CType::Array(_, _) = ty {
                         return Ok(format!(
@@ -699,35 +760,11 @@ impl CBackend {
                 "call" => {
                     return self.emit_call(Some(&lhs), instr, ctx);
                 }
-                "vconst" => {
-                    let rest = rhs["vconst".len()..].trim();
-                    let elems: Vec<&str> = rest.split(',').map(|s| s.trim()).collect();
-                    ctx.values.insert(lhs.clone(), CType::Simd("__m128".into()));
-                    if elems.len() == 4 {
-                        let e0 = self.sanitize_reg(elems[0]);
-                        let e1 = self.sanitize_reg(elems[1]);
-                        let e2 = self.sanitize_reg(elems[2]);
-                        let e3 = self.sanitize_reg(elems[3]);
-                        return Ok(format!(
-                            "    __m128 {} = _mm_set_ps({}, {}, {}, {});",
-                            lhs, e3, e2, e1, e0
-                        ));
-                    }
-                    return Ok(format!("    __m128 {} = _mm_setzero_ps();", lhs));
-                }
-                "vadd" | "vsub" | "vmul" | "vdiv" => {
-                    let args = split_args(rhs[op.len()..].trim());
-                    let a = self.sanitize_reg(args.first().map(|s| *s).unwrap_or("0"));
-                    let b = self.sanitize_reg(args.get(1).map(|s| *s).unwrap_or("0"));
-                    let intrinsic = match op {
-                        "vadd" => "_mm_add_ps",
-                        "vsub" => "_mm_sub_ps",
-                        "vmul" => "_mm_mul_ps",
-                        "vdiv" => "_mm_div_ps",
-                        _ => unreachable!(),
-                    };
-                    ctx.values.insert(lhs.clone(), CType::Simd("__m128".into()));
-                    return Ok(format!("    __m128 {} = {}({}, {});", lhs, intrinsic, a, b));
+                "vconst" | "vadd" | "vsub" | "vmul" | "vdiv" => {
+                    return Err(BackendError::UnsupportedInstruction(format!(
+                        "SIMD operation `{}` is not implemented in scalar C backend; use `--backend llvm`",
+                        op
+                    )));
                 }
                 other => {
                     return Err(BackendError::UnsupportedInstruction(format!(
@@ -777,6 +814,10 @@ impl CBackend {
                         self.c_label(func_name, label)
                     ));
                 }
+                return Err(BackendError::UnsupportedInstruction(format!(
+                    "malformed br (missing label): {}",
+                    instr
+                )));
             }
             "br.cond" => {
                 if parts.len() >= 4 {
@@ -785,6 +826,10 @@ impl CBackend {
                     let f = self.c_label(func_name, parts[3]);
                     return Ok(format!("    if ({}) goto {}; else goto {};", cond, t, f));
                 }
+                return Err(BackendError::UnsupportedInstruction(format!(
+                    "malformed br.cond (expected 3 args): {}",
+                    instr
+                )));
             }
             "call" => {
                 return self.emit_call(None, instr, ctx);
@@ -862,8 +907,19 @@ impl CBackend {
         }
 
         if raw_name == "print" {
-            let arg = args.first().cloned().unwrap_or_else(|| "0".to_string());
-            let ty = ctx.values.get(&arg).cloned().unwrap_or(CType::I64);
+            if args.is_empty() {
+                return Err(BackendError::UnsupportedInstruction(format!(
+                    "print requires an argument: {}",
+                    instr
+                )));
+            }
+            let arg = args.first().cloned().unwrap();
+            let ty = ctx.values.get(&arg).cloned().ok_or_else(|| {
+                BackendError::UnsupportedInstruction(format!(
+                    "unknown type for print argument `%{}` in `{}`",
+                    arg, instr
+                ))
+            })?;
             let (fmt, expr) = c_print_format(&ty, &arg);
             if let Some(lhs) = lhs {
                 ctx.values.insert(lhs.to_string(), CType::I32);
@@ -1213,12 +1269,17 @@ impl Backend for CBackend {
     fn emit(&self, lir_source: &str) -> Result<Vec<u8>, BackendError> {
         let c_source = self.emit_c_source(lir_source)?;
 
-        // Write to temp file
-        let temp_dir = std::env::temp_dir();
-        let temp_c = temp_dir.join("loc-gen.c");
-        let temp_bin = temp_dir.join("loc-gen");
+        // Unique temp directory per invocation: avoids races between
+        // concurrent `loc run`/`loc build` calls on shared %TEMP% paths.
+        let td = TempDir::new("loc")?;
+        let temp_c = td.path().join("loc-gen.c");
+        let temp_bin = td.path().join("loc-gen");
 
         fs::write(&temp_c, &c_source).map_err(BackendError::IoError)?;
+
+        // Explicit x86-64 target instead of `-march=native`: reproducible
+        // across machines (no host-tuned instructions).
+        let march = "-march=x86-64";
 
         // Try multiple compilers: clang, gcc, cc, tcc
         let compilers = ["clang", "gcc", "cc", "tcc"];
@@ -1227,7 +1288,7 @@ impl Backend for CBackend {
             let result = Command::new(compiler)
                 .args(&[
                     "-O3",
-                    "-march=native",
+                    march,
                     "-std=c99",
                     "-D_CRT_SECURE_NO_WARNINGS",
                     "-o",
@@ -1250,7 +1311,7 @@ impl Backend for CBackend {
             let result = Command::new(clang_path)
                 .args(&[
                     "-O3",
-                    "-march=native",
+                    march,
                     "-std=c99",
                     "-D_CRT_SECURE_NO_WARNINGS",
                     "-o",
@@ -1322,7 +1383,9 @@ mod tests {
     #[test]
     fn test_emit_instruction_call() {
         let backend = CBackend::new();
-        let result = backend.emit_instruction("    %r2 = call %print(%r1)", "test", &mut ctx());
+        let mut ctx = ctx();
+        ctx.values.insert("r1".to_string(), CType::I64);
+        let result = backend.emit_instruction("    %r2 = call %print(%r1)", "test", &mut ctx);
         assert!(result.is_ok());
         assert!(result.unwrap().contains("printf"));
     }

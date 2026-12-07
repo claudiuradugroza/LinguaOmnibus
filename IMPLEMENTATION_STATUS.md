@@ -29,12 +29,12 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | LIR (`emit-lir`) | Yes | Partial | Partial |
 | C backend | Yes | Yes | Yes (supported core) |
 | LLVM backend | Yes | Partial | Partial (supported core) |
-| x86_64 native backend | Yes | Partial | No (hello only; fib/while incorrect) |
+| x86_64 native backend | Yes | Partial | Yes (35-example C equivalence subset; scalars, strings, functions ≤4 params, recursion, loops, branches) |
 | OpenQASM 3.0 emitter | Yes | Yes | Partial (Bell circuit) |
-| WASM backend | Yes | Partial | No |
+| WASM backend | Yes | Partial | Yes (WAT emission; wasm2wasm optional; scalar + print basics verified) |
 | ARM64 scalar emission | Partial | Scalar emission only | Yes (instruction patterns; clang `-c` where target available; no QEMU/cross-linker; rejects arrays/floats/quantum; not runnable) |
 | RISC-V scalar emission | Partial | Scalar emission only | Yes (instruction patterns; clang `-c` where target available; no QEMU/cross-linker; rejects arrays/floats/quantum; not runnable) |
-| PowerPC64 native emission | Partial | Scalar emission only | No (no PowerPC toolchain/QEMU; verified instruction patterns) |
+| PowerPC64 native emission | Partial | Scalar emission only | Yes (verify-powerpc.py; 38 checks; no PowerPC toolchain/QEMU; verified instruction patterns) |
 | Package manager (lopm) | Yes | Partial | Yes (local; remote registry no) |
 | LSP (lolsp) | Yes | Partial | Yes (end-to-end tested) |
 | Runtime (GC, alloc) | Yes | Partial | No |

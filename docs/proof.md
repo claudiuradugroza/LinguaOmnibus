@@ -306,10 +306,12 @@ The following are explicitly **not** guaranteed today:
 
 1. **Byte-identical machine code** across languages or backends. Only
    normalized LIR structure and supported-core behavior are verified.
-2. **Reproducible builds across machines.** All native backends invoke
-   `clang -O3 -march=native` and use fixed temporary paths (`loc-gen.c`,
-   `loc-out.ll`, `loc-gen.s`), so binaries are host-tuned and parallel builds
-   can race.
+2. **Reproducible builds across machines.** Native backends now use
+   `-march=x86-64` (explicit target) instead of `-march=native` (host-tuned),
+   and each compilation gets a unique temporary directory instead of shared
+   fixed paths (`%TEMP%/loc-gen.c`, etc.). Parallel builds no longer race on
+   temp files. Byte-identical LIR still produces byte-identical compiler input,
+   though the final binary may still differ due to clang version differences.
 3. **All 30 language packs are production-tested.** Five packs (en, ro, fr,
    ar, zh) are exercised by examples; the other 25 have translated keywords
    only.

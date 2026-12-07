@@ -82,14 +82,14 @@ llc -verify-machineinstrs < ir.ll
 
 | Backend | Status | Targets | Verified |
 |---------|--------|---------|----------|
-| C (Phase 1) | ✅ Functional | x86_64 (via C) | Hello World, Fibonacci |
-| x86_64 (Phase 2) | ✅ Functional | x86_64 (native) | Hello World, Fibonacci |
+| C (Phase 1) | ✅ Functional | x86_64 (via C) | 41-example C/LLVM equivalence subset |
+| x86_64 (Phase 2) | ✅ Functional | x86_64 (native) | 35-example C equivalence subset |
 | OpenQASM 3.0 | ✅ Functional | Quantum | Bell circuit, Hadamard |
-| WASM | ⚠️ Stub | wasm32 | WAT emitter only |
-| LLVM | 📋 Planned | All | Not started |
-| ARM64 | 📋 Planned | ARM64 | QEMU CI ready |
-| RISC-V | 📋 Planned | RISC-V | QEMU CI ready |
-| PowerPC | 📋 Planned | PowerPC | QEMU CI ready |
+| WASM | ⚠️ Experimental | wasm32 | WAT emission verified |
+| LLVM | ✅ Functional (core) | All targets | Same 41-example subset as C |
+| ARM64 | ✅ Scalar emission | AArch64 | Instruction patterns + clang -c; not runnable |
+| RISC-V | ✅ Scalar emission | RISC-V | Instruction patterns + clang -c; not runnable |
+| PowerPC | ✅ Scalar emission | PowerPC64 | Instruction patterns; not runnable |
 
 ## Roadmap
 
@@ -97,5 +97,6 @@ llc -verify-machineinstrs < ir.ll
 |-------|---------|-----------|--------|
 | 1 | C-transpiler | M2 (Hello World runs) | ✅ Complete |
 | 2 | x86_64 native | M2 (no C dependency) | ✅ Complete |
-| 3 | LLVM | v0.5 (optimizations) | 📋 Planned |
-| 4 | Multi-arch + Quantum | v1.0 (all targets) | 📋 Planned |
+| 3 | LLVM IR | v0.5 (optimizations) | ✅ Implemented (core) |
+| 4 | Multi-arch scalar | ARM64, RISC-V, PowerPC | ✅ Implemented (scalar emission only; not runnable) |
+| 5 | Full targets + Quantum | v1.0 (all targets, QEMU) | 📋 Planned |

@@ -55,5 +55,6 @@ pub fn select_backend(name: &str) -> Box<dyn Backend> {
 }
 
 pub mod c;
+pub mod temp;
 pub mod x86_64;
 pub mod llvm;

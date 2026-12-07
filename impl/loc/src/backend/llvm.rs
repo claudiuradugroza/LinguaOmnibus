@@ -4,6 +4,7 @@
 //! both emit the same observable behavior for the supported LIR subset.
 
 use crate::backend::{Backend, BackendError};
+use crate::backend::temp::TempDir;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::process::Command;
@@ -627,8 +628,13 @@ impl<'a> FnGen<'a> {
         format!("t{}", self.tmp)
     }
 
-    fn value_type(&self, reg: &str) -> LlTy {
-        self.values.get(reg).cloned().unwrap_or(LlTy::I64)
+    fn value_type(&self, reg: &str) -> Result<LlTy, BackendError> {
+        self.values.get(reg).cloned().ok_or_else(|| {
+            BackendError::UnsupportedInstruction(format!(
+                "unknown type for register `%{}`",
+                reg
+            ))
+        })
     }
 
     fn convert(
@@ -637,9 +643,9 @@ impl<'a> FnGen<'a> {
         val: &str,
         from: &LlTy,
         to: &LlTy,
-    ) -> String {
+    ) -> Result<String, BackendError> {
         if from == to {
-            return format!("%{}", val);
+            return Ok(format!("%{}", val));
         }
         let tmp = self.fresh();
         match (from, to) {
@@ -720,7 +726,7 @@ impl<'a> FnGen<'a> {
             }
             (LlTy::Ptr(from_inner), LlTy::Ptr(to_inner)) => {
                 if **from_inner == **to_inner {
-                    return format!("%{}", val);
+                    return Ok(format!("%{}", val));
                 }
                 out.push_str(&format!(
                     "  %{} = bitcast {} %{} to {}\n",
@@ -731,22 +737,16 @@ impl<'a> FnGen<'a> {
                 ));
             }
             _ => {
-                // Last-resort bitcast for pointer-shaped values; otherwise
-                // keep the original value (the LIR is expected to be typed).
-                if from.ir().ends_with('*') && to.ir().ends_with('*') {
-                    out.push_str(&format!(
-                        "  %{} = bitcast {} %{} to {}\n",
-                        tmp,
-                        from.ir(),
-                        val,
-                        to.ir()
-                    ));
-                } else {
-                    return format!("%{}", val);
-                }
+                // No safe conversion exists: reject instead of silently
+                // passing the wrongly-typed value through.
+                return Err(BackendError::UnsupportedInstruction(format!(
+                    "cannot convert {} to {}",
+                    from.ir(),
+                    to.ir()
+                )));
             }
         }
-        format!("%{}", tmp)
+        Ok(format!("%{}", tmp))
     }
 
     fn emit_instr(
@@ -871,9 +871,9 @@ impl<'a> FnGen<'a> {
                     }
                     let obj = sanitize_reg(args[0]);
                     let idx = sanitize_reg(args[1]);
-                    let idx_ty = self.value_type(&idx);
-                    let idx_expr = self.convert(out, &idx, &idx_ty, &LlTy::I64);
-                    let obj_ty = self.value_type(&obj);
+                    let idx_ty = self.value_type(&idx)?;
+                    let idx_expr = self.convert(out, &idx, &idx_ty, &LlTy::I64)?;
+                    let obj_ty = self.value_type(&obj)?;
                     let elem_ty = match obj_ty {
                         LlTy::Ptr(inner) => match *inner {
                             LlTy::Array(ref elem, len) => {
@@ -951,12 +951,18 @@ impl<'a> FnGen<'a> {
                 }
                 "and" | "or" => {
                     let args = split_args(rhs[op.len()..].trim());
-                    let a = sanitize_reg(args.first().copied().unwrap_or("0"));
-                    let b = sanitize_reg(args.get(1).copied().unwrap_or("0"));
-                    let a_ty = self.value_type(&a);
-                    let b_ty = self.value_type(&b);
-                    let a_expr = self.convert(out, &a, &a_ty, &LlTy::I1);
-                    let b_expr = self.convert(out, &b, &b_ty, &LlTy::I1);
+                    if args.len() < 2 {
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "malformed boolean op (expected 2 args): {}",
+                            line
+                        )));
+                    }
+                    let a = sanitize_reg(args[0]);
+                    let b = sanitize_reg(args[1]);
+                    let a_ty = self.value_type(&a)?;
+                    let b_ty = self.value_type(&b)?;
+                    let a_expr = self.convert(out, &a, &a_ty, &LlTy::I1)?;
+                    let b_expr = self.convert(out, &b, &b_ty, &LlTy::I1)?;
                     let llvm_op = if op == "and" { "and" } else { "or" };
                     out.push_str(&format!(
                         "  %{} = {} i1 {}, {}\n",
@@ -969,7 +975,7 @@ impl<'a> FnGen<'a> {
                 }
                 "neg" => {
                     let a = sanitize_reg(rhs["neg".len()..].trim());
-                    let ty = self.value_type(&a);
+                    let ty = self.value_type(&a)?;
                     if ty.is_float() {
                         out.push_str(&format!(
                             "  %{} = fneg {} %{}\n",
@@ -989,14 +995,14 @@ impl<'a> FnGen<'a> {
                 }
                 "not" => {
                     let a = sanitize_reg(rhs["not".len()..].trim());
-                    let ty = self.value_type(&a);
-                    let expr = self.convert(out, &a, &ty, &LlTy::I1);
+                    let ty = self.value_type(&a)?;
+                    let expr = self.convert(out, &a, &ty, &LlTy::I1)?;
                     out.push_str(&format!("  %{} = xor i1 {}, true\n", lhs, expr));
                     self.values.insert(lhs, LlTy::I1);
                 }
                 "bitnot" => {
                     let a = sanitize_reg(rhs["bitnot".len()..].trim());
-                    let ty = self.value_type(&a);
+                    let ty = self.value_type(&a)?;
                     out.push_str(&format!(
                         "  %{} = xor {} %{}, -1\n",
                         lhs,
@@ -1007,7 +1013,7 @@ impl<'a> FnGen<'a> {
                 }
                 "move" | "copy" => {
                     let src = sanitize_reg(rhs[op.len()..].trim());
-                    let ty = self.value_type(&src);
+                    let ty = self.value_type(&src)?;
                     if let LlTy::Array(elem, len) = &ty {
                         let bytes = type_size_bytes(&LlTy::Array(elem.clone(), *len));
                         let ptr = self.fresh();
@@ -1030,7 +1036,7 @@ impl<'a> FnGen<'a> {
                             .insert(lhs.clone(), LlTy::Ptr(Box::new(ty.clone())));
                         self.slots.insert(lhs, ty);
                     } else {
-                        let expr = self.convert(out, &src, &ty, &ty);
+                        let expr = self.convert(out, &src, &ty, &ty)?;
                         if matches!(ty, LlTy::Str | LlTy::Ptr(_)) {
                             out.push_str(&format!(
                                 "  %{} = bitcast {} {} to {}\n",
@@ -1060,13 +1066,11 @@ impl<'a> FnGen<'a> {
                 "call" => {
                     self.emit_call(Some(&lhs), line, out)?;
                 }
-                "vconst" => {
-                    out.push_str(&format!("  %{} = add i32 0, 0\n", lhs));
-                    self.values.insert(lhs, LlTy::I32);
-                }
-                "vadd" | "vsub" | "vmul" | "vdiv" => {
-                    out.push_str(&format!("  %{} = add i32 0, 0\n", lhs));
-                    self.values.insert(lhs, LlTy::I32);
+                "vconst" | "vadd" | "vsub" | "vmul" | "vdiv" => {
+                    return Err(BackendError::UnsupportedInstruction(format!(
+                        "SIMD operation `{}` is not implemented in scalar LLVM backend",
+                        op
+                    )));
                 }
                 other => {
                     return Err(BackendError::UnsupportedInstruction(format!(
@@ -1092,8 +1096,8 @@ impl<'a> FnGen<'a> {
                     let cond = sanitize_reg(parts[1].trim_end_matches(','));
                     let t = sanitize_ident(parts[2].trim_end_matches(','));
                     let f = sanitize_ident(parts[3]);
-                    let cond_ty = self.value_type(&cond);
-                    let expr = self.convert(out, &cond, &cond_ty, &LlTy::I1);
+                    let cond_ty = self.value_type(&cond)?;
+                    let expr = self.convert(out, &cond, &cond_ty, &LlTy::I1)?;
                     out.push_str(&format!(
                         "  br i1 {}, label %{}, label %{}\n",
                         expr, t, f
@@ -1128,13 +1132,19 @@ impl<'a> FnGen<'a> {
         out: &mut String,
     ) -> Result<(), BackendError> {
         let args = split_args(rhs[op.len()..].trim());
-        let a = sanitize_reg(args.first().copied().unwrap_or("0"));
-        let b = sanitize_reg(args.get(1).copied().unwrap_or("0"));
-        let a_ty = self.value_type(&a);
-        let b_ty = self.value_type(&b);
+        if args.len() < 2 {
+            return Err(BackendError::UnsupportedInstruction(format!(
+                "malformed binary op (expected 2 args): {}",
+                op
+            )));
+        }
+        let a = sanitize_reg(args[0]);
+        let b = sanitize_reg(args[1]);
+        let a_ty = self.value_type(&a)?;
+        let b_ty = self.value_type(&b)?;
         let common = common_type(&a_ty, &b_ty);
-        let a_expr = self.convert(out, &a, &a_ty, &common);
-        let b_expr = self.convert(out, &b, &b_ty, &common);
+        let a_expr = self.convert(out, &a, &a_ty, &common)?;
+        let b_expr = self.convert(out, &b, &b_ty, &common)?;
         let instr = if common.is_float() {
             match op {
                 "add" => "fadd",
@@ -1189,10 +1199,16 @@ impl<'a> FnGen<'a> {
         out: &mut String,
     ) -> Result<(), BackendError> {
         let args = split_args(rhs[op.len()..].trim());
-        let a = sanitize_reg(args.first().copied().unwrap_or("0"));
-        let b = sanitize_reg(args.get(1).copied().unwrap_or("0"));
-        let a_ty = self.value_type(&a);
-        let b_ty = self.value_type(&b);
+        if args.len() < 2 {
+            return Err(BackendError::UnsupportedInstruction(format!(
+                "malformed comparison op (expected 2 args): {}",
+                op
+            )));
+        }
+        let a = sanitize_reg(args[0]);
+        let b = sanitize_reg(args[1]);
+        let a_ty = self.value_type(&a)?;
+        let b_ty = self.value_type(&b)?;
 
         if matches!(a_ty, LlTy::Str) && matches!(b_ty, LlTy::Str) {
             let pred = match op {
@@ -1220,8 +1236,8 @@ impl<'a> FnGen<'a> {
         }
 
         let common = common_type(&a_ty, &b_ty);
-        let a_expr = self.convert(out, &a, &a_ty, &common);
-        let b_expr = self.convert(out, &b, &b_ty, &common);
+        let a_expr = self.convert(out, &a, &a_ty, &common)?;
+        let b_expr = self.convert(out, &b, &b_ty, &common)?;
         let pred = if common.is_float() {
             match op {
                 "eq" => "oeq",
@@ -1263,9 +1279,9 @@ impl<'a> FnGen<'a> {
             let obj = sanitize_reg(args[0]);
             let idx = sanitize_reg(args[1]);
             let val = sanitize_reg(args[2]);
-            let idx_ty = self.value_type(&idx);
-            let idx_expr = self.convert(out, &idx, &idx_ty, &LlTy::I64);
-            let val_ty = self.value_type(&val);
+            let idx_ty = self.value_type(&idx)?;
+            let idx_expr = self.convert(out, &idx, &idx_ty, &LlTy::I64)?;
+            let val_ty = self.value_type(&val)?;
 
             if let Some(LlTy::Array(elem, len)) = self.slots.get(&obj).cloned() {
                 let ptr = self.fresh();
@@ -1279,7 +1295,7 @@ impl<'a> FnGen<'a> {
                     obj,
                     idx_expr
                 ));
-                let val_expr = self.convert(out, &val, &val_ty, &elem);
+                let val_expr = self.convert(out, &val, &val_ty, &elem)?;
                 out.push_str(&format!(
                     "  store {} {}, {}* %{}\n",
                     elem.ir(),
@@ -1290,7 +1306,7 @@ impl<'a> FnGen<'a> {
                 return Ok(());
             }
 
-            if let LlTy::Ptr(elem) = self.value_type(&obj) {
+            if let LlTy::Ptr(elem) = self.value_type(&obj)? {
                 let ptr = self.fresh();
                 out.push_str(&format!(
                     "  %{} = getelementptr inbounds {}, {}* %{}, i64 {}\n",
@@ -1300,7 +1316,7 @@ impl<'a> FnGen<'a> {
                     obj,
                     idx_expr
                 ));
-                let val_expr = self.convert(out, &val, &val_ty, &elem);
+                let val_expr = self.convert(out, &val, &val_ty, &elem)?;
                 out.push_str(&format!(
                     "  store {} {}, {}* %{}\n",
                     elem.ir(),
@@ -1320,11 +1336,11 @@ impl<'a> FnGen<'a> {
         if args.len() == 2 {
             let slot = sanitize_reg(args[0]);
             let val = sanitize_reg(args[1]);
-            let val_ty = self.value_type(&val);
+            let val_ty = self.value_type(&val)?;
 
             if let Some(LlTy::Array(elem, len)) = self.slots.get(&slot).cloned() {
                 let bytes = type_size_bytes(&LlTy::Array(elem.clone(), len));
-                let src_ty = self.value_type(&val);
+                let src_ty = self.value_type(&val)?;
                 out.push_str(&format!(
                     "  call void @llvm.memcpy.p0i8.p0i8.i64(i8* bitcast ([{} x {}]* %{} to i8*), i8* bitcast ({} %{} to i8*), i64 {}, i1 false)\n",
                     len.max(1),
@@ -1338,7 +1354,7 @@ impl<'a> FnGen<'a> {
             }
 
             if let Some(slot_ty) = self.slots.get(&slot).cloned() {
-                let val_expr = self.convert(out, &val, &val_ty, &slot_ty);
+                let val_expr = self.convert(out, &val, &val_ty, &slot_ty)?;
                 out.push_str(&format!(
                     "  store {} {}, {}* %{}\n",
                     slot_ty.ir(),
@@ -1349,8 +1365,8 @@ impl<'a> FnGen<'a> {
                 return Ok(());
             }
 
-            if let LlTy::Ptr(inner) = self.value_type(&slot) {
-                let val_expr = self.convert(out, &val, &val_ty, &inner);
+            if let LlTy::Ptr(inner) = self.value_type(&slot)? {
+                let val_expr = self.convert(out, &val, &val_ty, &inner)?;
                 out.push_str(&format!(
                     "  store {} {}, {}* %{}\n",
                     inner.ir(),
@@ -1388,9 +1404,9 @@ impl<'a> FnGen<'a> {
             out.push_str("  ret void\n");
             return Ok(());
         }
-        let val_ty = self.value_type(&v);
+        let val_ty = self.value_type(&v)?;
         let ret_ty = self.ret.clone();
-        let expr = self.convert(out, &v, &val_ty, &ret_ty);
+        let expr = self.convert(out, &v, &val_ty, &ret_ty)?;
         out.push_str(&format!("  ret {} {}\n", self.ret.ir(), expr));
         Ok(())
     }
@@ -1440,8 +1456,8 @@ impl<'a> FnGen<'a> {
         if let Some((target, arity)) = quantum_intrinsic(raw_name) {
             let mut call_args = Vec::new();
             for arg in arg_names.iter().take(arity) {
-                let actual = self.value_type(arg);
-                let expr = self.convert(out, arg, &actual, &LlTy::I32);
+                let actual = self.value_type(arg)?;
+                let expr = self.convert(out, arg, &actual, &LlTy::I32)?;
                 call_args.push(format!("i32 {}", expr));
             }
             let call = format!("call i32 @{}({})", target, call_args.join(", "));
@@ -1455,31 +1471,37 @@ impl<'a> FnGen<'a> {
         }
 
         if raw_name == "print" {
-            let arg = arg_names.first().cloned().unwrap_or_else(|| "0".into());
-            let ty = self.value_type(&arg);
+            if arg_names.is_empty() {
+                return Err(BackendError::UnsupportedInstruction(format!(
+                    "print requires an argument: {}",
+                    line
+                )));
+            }
+            let arg = arg_names.first().cloned().unwrap();
+            let ty = self.value_type(&arg)?;
             let (fmt, arg_text) = match &ty {
                 LlTy::Str => (".fmt_str", format!("i8* %{}", arg)),
                 LlTy::F64 => (".fmt_f64", format!("double %{}", arg)),
                 LlTy::F32 => {
-                    let e = self.convert(out, &arg, &ty, &LlTy::F64);
+                    let e = self.convert(out, &arg, &ty, &LlTy::F64)?;
                     (".fmt_f64", format!("double {}", e))
                 }
                 LlTy::I1 => {
-                    let e = self.convert(out, &arg, &ty, &LlTy::I32);
+                    let e = self.convert(out, &arg, &ty, &LlTy::I32)?;
                     (".fmt_i32", format!("i32 {}", e))
                 }
                 LlTy::I64 => (".fmt_i64", format!("i64 %{}", arg)),
                 LlTy::I8 => {
-                    let e = self.convert(out, &arg, &ty, &LlTy::I32);
+                    let e = self.convert(out, &arg, &ty, &LlTy::I32)?;
                     (".fmt_char", format!("i32 {}", e))
                 }
                 LlTy::I16 | LlTy::I32 | LlTy::Opaque => {
-                    let e = self.convert(out, &arg, &ty, &LlTy::I32);
+                    let e = self.convert(out, &arg, &ty, &LlTy::I32)?;
                     (".fmt_i32", format!("i32 {}", e))
                 }
                 LlTy::Ptr(_) | LlTy::Array(_, _) => (
                     ".fmt_ptr",
-                    format!("i8* %{}", self.convert(out, &arg, &ty, &LlTy::Str)),
+                    format!("i8* %{}", self.convert(out, &arg, &ty, &LlTy::Str)?),
                 ),
                 LlTy::Void | LlTy::Vec(_, _) => (".fmt_i32", "i32 0".into()),
             };
@@ -1518,12 +1540,12 @@ impl<'a> FnGen<'a> {
 
         let mut call_args = Vec::new();
         for (i, arg) in arg_names.iter().enumerate() {
-            let actual = self.value_type(arg);
+            let actual = self.value_type(arg)?;
             let target = sig
                 .as_ref()
                 .and_then(|s| s.params.get(i).map(|(ty, _)| ty.clone()))
                 .unwrap_or(actual.clone());
-            let expr = self.convert(out, arg, &actual, &target);
+            let expr = self.convert(out, arg, &actual, &target)?;
             call_args.push(format!("{} {}", target.ir(), expr));
         }
 
@@ -2068,9 +2090,9 @@ impl Backend for LlvmBackend {
 
     fn emit(&self, lir_source: &str) -> Result<Vec<u8>, BackendError> {
         let ir = self.emit_ir(lir_source)?;
-        let tmp = std::env::temp_dir();
-        let ll_path = tmp.join("loc-out.ll");
-        let bin_path = tmp.join("loc-out-llvm");
+        let td = TempDir::new("loc-llvm")?;
+        let ll_path = td.path().join("loc-out.ll");
+        let bin_path = td.path().join("loc-out-llvm");
         fs::write(&ll_path, &ir).map_err(BackendError::IoError)?;
         let mut compiled = false;
         for compiler in ["clang", "C:\\Program Files\\LLVM\\bin\\clang.exe"] {
@@ -2082,7 +2104,7 @@ impl Backend for LlvmBackend {
                     "-o",
                     bin_path.to_str().unwrap(),
                     "-O3",
-                    "-march=native",
+                    "-march=x86-64",
                 ])
                 .status();
             match result {
