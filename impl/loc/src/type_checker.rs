@@ -873,6 +873,12 @@ impl TypeChecker {
                             self.errors.push(LocError::UndeclaredEffect);
                         }
                     }
+                    // std.db
+                    "db_create_table" | "db_insert" | "db_select" | "db_update" | "db_delete" => {
+                        if !self.current_effects.contains(&Effect::Database) {
+                            self.errors.push(LocError::UndeclaredEffect);
+                        }
+                    }
                     _ => {}
                 }
                 match name.as_str() {
@@ -887,6 +893,9 @@ impl TypeChecker {
                     "concat" => Type::String,
                     "contains" => Type::Bool,
                     "to_upper" | "to_lower" => Type::String,
+                    // std.db
+                    "db_create_table" | "db_insert" | "db_update" | "db_delete" => Type::Bool,
+                    "db_select" => Type::String,
                     "dot" | "dot4" => Type::F64,
                     "scale4" => Type::VecF32x4,
                     "make_f32x4" => Type::VecF32x4,

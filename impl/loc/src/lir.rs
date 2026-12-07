@@ -737,6 +737,9 @@ impl LirEmitter {
                         // std.string
                         "concat" | "to_upper" | "to_lower" => Type::String,
                         "contains" => Type::Bool,
+                        // std.db
+                        "db_select" => Type::String,
+                        "db_create_table" | "db_insert" | "db_update" | "db_delete" => Type::Bool,
                         _ => Type::Int32,
                     }
                 } else {

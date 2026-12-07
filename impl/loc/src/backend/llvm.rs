@@ -125,6 +125,197 @@ exit:
 }
 "#;
 
+/// Embedded in-memory keyed-table database for `std.db`. Spec-0.1 subset:
+/// string values keyed by (table, key); no schema, WHERE, persistence, or
+/// full ACID. Allocations returned/owned are process-lifetime (not freed).
+const DB_RUNTIME_LLVM: &str = r#"
+@lo_db_tables = internal global [128 x i8*] zeroinitializer
+@lo_db_tbl = internal global [1024 x i8*] zeroinitializer
+@lo_db_key = internal global [1024 x i8*] zeroinitializer
+@lo_db_val = internal global [1024 x i8*] zeroinitializer
+@lo_db_table_len = internal global i32 0
+@lo_db_row_len = internal global i32 0
+@lo_db_empty = internal constant [1 x i8] [i8 0]
+
+define i8* @lo_db_dup(i8* %s) {
+entry:
+  %n = call i64 @strlen(i8* %s)
+  %n1 = add i64 %n, 1
+  %mem = call i8* @malloc(i64 %n1)
+  call void @llvm.memcpy.p0i8.p0i8.i64(i8* %mem, i8* %s, i64 %n1, i1 false)
+  ret i8* %mem
+}
+
+define i32 @lo_db_table_exists(i8* %name) {
+entry:
+  %n = load i32, i32* @lo_db_table_len
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %inext, %nope ]
+  %done = icmp sge i32 %i, %n
+  br i1 %done, label %no, label %check
+check:
+  %ip = sext i32 %i to i64
+  %p = getelementptr inbounds [128 x i8*], [128 x i8*]* @lo_db_tables, i64 0, i64 %ip
+  %t = load i8*, i8** %p
+  %cmp = call i32 @strcmp(i8* %t, i8* %name)
+  %match = icmp eq i32 %cmp, 0
+  br i1 %match, label %yes, label %nope
+nope:
+  %inext = add i32 %i, 1
+  br label %loop
+yes:
+  ret i32 1
+no:
+  ret i32 0
+}
+
+define i32 @lo_db_find(i8* %table, i8* %key) {
+entry:
+  %n = load i32, i32* @lo_db_row_len
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %inext, %nope ]
+  %done = icmp sge i32 %i, %n
+  br i1 %done, label %notfound, label %check
+check:
+  %ip = sext i32 %i to i64
+  %tptr = getelementptr inbounds [1024 x i8*], [1024 x i8*]* @lo_db_tbl, i64 0, i64 %ip
+  %t = load i8*, i8** %tptr
+  %kptr = getelementptr inbounds [1024 x i8*], [1024 x i8*]* @lo_db_key, i64 0, i64 %ip
+  %k = load i8*, i8** %kptr
+  %tcmp = call i32 @strcmp(i8* %t, i8* %table)
+  %kcmp = call i32 @strcmp(i8* %k, i8* %key)
+  %tmatch = icmp eq i32 %tcmp, 0
+  %kmatch = icmp eq i32 %kcmp, 0
+  %both = and i1 %tmatch, %kmatch
+  br i1 %both, label %found, label %nope
+nope:
+  %inext = add i32 %i, 1
+  br label %loop
+found:
+  ret i32 %i
+notfound:
+  ret i32 -1
+}
+
+define i1 @lo_db_create_table(i8* %name) {
+entry:
+  %ex = call i32 @lo_db_table_exists(i8* %name)
+  %ex_b = icmp ne i32 %ex, 0
+  br i1 %ex_b, label %no, label %check_cap
+check_cap:
+  %n = load i32, i32* @lo_db_table_len
+  %cap_ok = icmp slt i32 %n, 128
+  br i1 %cap_ok, label %append, label %no
+append:
+  %np = sext i32 %n to i64
+  %dup = call i8* @lo_db_dup(i8* %name)
+  %p = getelementptr inbounds [128 x i8*], [128 x i8*]* @lo_db_tables, i64 0, i64 %np
+  store i8* %dup, i8** %p
+  %n1 = add i32 %n, 1
+  store i32 %n1, i32* @lo_db_table_len
+  ret i1 true
+no:
+  ret i1 false
+}
+
+define i1 @lo_db_insert(i8* %table, i8* %key, i8* %value) {
+entry:
+  %te = call i32 @lo_db_table_exists(i8* %table)
+  %te_b = icmp ne i32 %te, 0
+  br i1 %te_b, label %check_dup, label %no
+check_dup:
+  %existing = call i32 @lo_db_find(i8* %table, i8* %key)
+  %dup = icmp sge i32 %existing, 0
+  br i1 %dup, label %no, label %check_cap
+check_cap:
+  %n = load i32, i32* @lo_db_row_len
+  %cap_ok = icmp slt i32 %n, 1024
+  br i1 %cap_ok, label %append, label %no
+append:
+  %np = sext i32 %n to i64
+  %dup_table = call i8* @lo_db_dup(i8* %table)
+  %dup_key = call i8* @lo_db_dup(i8* %key)
+  %dup_val = call i8* @lo_db_dup(i8* %value)
+  %p1 = getelementptr inbounds [1024 x i8*], [1024 x i8*]* @lo_db_tbl, i64 0, i64 %np
+  store i8* %dup_table, i8** %p1
+  %p2 = getelementptr inbounds [1024 x i8*], [1024 x i8*]* @lo_db_key, i64 0, i64 %np
+  store i8* %dup_key, i8** %p2
+  %p3 = getelementptr inbounds [1024 x i8*], [1024 x i8*]* @lo_db_val, i64 0, i64 %np
+  store i8* %dup_val, i8** %p3
+  %n1 = add i32 %n, 1
+  store i32 %n1, i32* @lo_db_row_len
+  ret i1 true
+no:
+  ret i1 false
+}
+
+define i8* @lo_db_select(i8* %table, i8* %key) {
+entry:
+  %idx = call i32 @lo_db_find(i8* %table, i8* %key)
+  %isfound = icmp sge i32 %idx, 0
+  br i1 %isfound, label %found, label %notfound
+found:
+  %ip = sext i32 %idx to i64
+  %p = getelementptr inbounds [1024 x i8*], [1024 x i8*]* @lo_db_val, i64 0, i64 %ip
+  %v = load i8*, i8** %p
+  ret i8* %v
+notfound:
+  %e = getelementptr inbounds [1 x i8], [1 x i8]* @lo_db_empty, i64 0, i64 0
+  ret i8* %e
+}
+
+define i1 @lo_db_update(i8* %table, i8* %key, i8* %value) {
+entry:
+  %idx = call i32 @lo_db_find(i8* %table, i8* %key)
+  %isfound = icmp sge i32 %idx, 0
+  br i1 %isfound, label %apply, label %no
+apply:
+  %ip = sext i32 %idx to i64
+  %dupv = call i8* @lo_db_dup(i8* %value)
+  %p = getelementptr inbounds [1024 x i8*], [1024 x i8*]* @lo_db_val, i64 0, i64 %ip
+  store i8* %dupv, i8** %p
+  ret i1 true
+no:
+  ret i1 false
+}
+
+define i1 @lo_db_delete(i8* %table, i8* %key) {
+entry:
+  %idx = call i32 @lo_db_find(i8* %table, i8* %key)
+  %isfound = icmp sge i32 %idx, 0
+  br i1 %isfound, label %remove, label %no
+remove:
+  %n = load i32, i32* @lo_db_row_len
+  %last = sub i32 %n, 1
+  %lastp = sext i32 %last to i64
+  %ip = sext i32 %idx to i64
+  %notlast = icmp ne i32 %idx, %last
+  br i1 %notlast, label %swap, label %shrink
+swap:
+  ; move last row into idx
+  %src_t = getelementptr inbounds [1024 x i8*], [1024 x i8*]* @lo_db_tbl, i64 0, i64 %lastp
+  %src_k = getelementptr inbounds [1024 x i8*], [1024 x i8*]* @lo_db_key, i64 0, i64 %lastp
+  %src_v = getelementptr inbounds [1024 x i8*], [1024 x i8*]* @lo_db_val, i64 0, i64 %lastp
+  %dst_t = getelementptr inbounds [1024 x i8*], [1024 x i8*]* @lo_db_tbl, i64 0, i64 %ip
+  %dst_k = getelementptr inbounds [1024 x i8*], [1024 x i8*]* @lo_db_key, i64 0, i64 %ip
+  %dst_v = getelementptr inbounds [1024 x i8*], [1024 x i8*]* @lo_db_val, i64 0, i64 %ip
+  %vt = load i8*, i8** %src_t
+  %vk = load i8*, i8** %src_k
+  %vv = load i8*, i8** %src_v
+  store i8* %vt, i8** %dst_t
+  store i8* %vk, i8** %dst_k
+  store i8* %vv, i8** %dst_v
+  br label %shrink
+shrink:
+  store i32 %last, i32* @lo_db_row_len
+  ret i1 true
+no:
+  ret i1 false
+}
+"#;
+
 pub struct LlvmBackend;
 
 /// Deterministic state-vector simulator emitted as LLVM IR.
@@ -1232,6 +1423,12 @@ impl<'a> FnGen<'a> {
             "contains" => "lo_str_contains",
             "to_upper" => "lo_str_to_upper",
             "to_lower" => "lo_str_to_lower",
+            // std.db
+            "db_create_table" => "lo_db_create_table",
+            "db_insert" => "lo_db_insert",
+            "db_select" => "lo_db_select",
+            "db_update" => "lo_db_update",
+            "db_delete" => "lo_db_delete",
             other => other,
         };
         let args_inner = rest[paren + 1..].trim_end().trim_end_matches(')').trim();
@@ -1334,6 +1531,9 @@ impl<'a> FnGen<'a> {
             "len" => LlTy::I32,
             "concat" | "to_upper" | "to_lower" => LlTy::Str,
             "contains" => LlTy::I1,
+            // std.db
+            "db_create_table" | "db_insert" | "db_update" | "db_delete" => LlTy::I1,
+            "db_select" => LlTy::Str,
             _ => LlTy::I64,
         });
         let call = format!("call {} @{}({})", ret.ir(), c_func, call_args.join(", "));
@@ -1375,6 +1575,7 @@ impl LlvmBackend {
         ir.push_str("declare void @llvm.memcpy.p0i8.p0i8.i64(i8*, i8*, i64, i1)\n");
         ir.push_str(QUANTUM_RUNTIME_LLVM);
         ir.push_str(STRING_RUNTIME_LLVM);
+        ir.push_str(DB_RUNTIME_LLVM);
         ir.push('\n');
 
         let mut sigs: HashMap<String, LlFnSig> = HashMap::new();

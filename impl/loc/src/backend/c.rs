@@ -80,6 +80,93 @@ static char* lo_str_to_lower(const char* s) {
 
 pub struct CBackend;
 
+/// Embedded in-memory keyed-table database for `std.db`. Spec-0.1 subset:
+/// string values keyed by (table, key); no schema, WHERE, persistence, or
+/// full ACID. Allocations returned/owned are process-lifetime (not freed).
+const DB_RUNTIME_C: &str = r#"
+#define LO_DB_MAX 1024
+#define LO_DB_TABLES_MAX 128
+
+static char* lo_db_tables[LO_DB_TABLES_MAX];
+static int lo_db_table_len = 0;
+static char* lo_db_tbl[LO_DB_MAX];
+static char* lo_db_key[LO_DB_MAX];
+static char* lo_db_val[LO_DB_MAX];
+static int lo_db_row_len = 0;
+
+static char* lo_db_dup(const char* s) {
+    size_t n;
+    char* out;
+    if (!s) s = "";
+    n = strlen(s);
+    out = (char*)malloc(n + 1);
+    if (!out) return (char*)s;
+    memcpy(out, s, n + 1);
+    return out;
+}
+
+static int lo_db_table_exists(const char* name) {
+    int i;
+    if (!name) return 0;
+    for (i = 0; i < lo_db_table_len; i++) {
+        if (strcmp(lo_db_tables[i], name) == 0) return 1;
+    }
+    return 0;
+}
+
+static int lo_db_create_table(const char* name) {
+    if (!name) return 0;
+    if (lo_db_table_exists(name)) return 0;
+    if (lo_db_table_len >= LO_DB_TABLES_MAX) return 0;
+    lo_db_tables[lo_db_table_len++] = lo_db_dup(name);
+    return 1;
+}
+
+static int lo_db_find(const char* table, const char* key) {
+    int i;
+    if (!table || !key) return -1;
+    for (i = 0; i < lo_db_row_len; i++) {
+        if (strcmp(lo_db_tbl[i], table) == 0 && strcmp(lo_db_key[i], key) == 0) return i;
+    }
+    return -1;
+}
+
+static int lo_db_insert(const char* table, const char* key, const char* value) {
+    if (!table || !key || !value) return 0;
+    if (!lo_db_table_exists(table)) return 0;
+    if (lo_db_find(table, key) >= 0) return 0;
+    if (lo_db_row_len >= LO_DB_MAX) return 0;
+    lo_db_tbl[lo_db_row_len] = lo_db_dup(table);
+    lo_db_key[lo_db_row_len] = lo_db_dup(key);
+    lo_db_val[lo_db_row_len] = lo_db_dup(value);
+    lo_db_row_len++;
+    return 1;
+}
+
+static const char* lo_db_select(const char* table, const char* key) {
+    int idx = lo_db_find(table, key);
+    if (idx < 0) return "";
+    return lo_db_val[idx];
+}
+
+static int lo_db_update(const char* table, const char* key, const char* value) {
+    int idx = lo_db_find(table, key);
+    if (idx < 0 || !value) return 0;
+    lo_db_val[idx] = lo_db_dup(value);   /* replace; previous copy not reclaimed in spec-0.1 */
+    return 1;
+}
+
+static int lo_db_delete(const char* table, const char* key) {
+    int idx = lo_db_find(table, key);
+    if (idx < 0) return 0;
+    lo_db_tbl[idx] = lo_db_tbl[lo_db_row_len - 1];
+    lo_db_key[idx] = lo_db_key[lo_db_row_len - 1];
+    lo_db_val[idx] = lo_db_val[lo_db_row_len - 1];
+    lo_db_row_len--;
+    return 1;
+}
+"#;
+
 /// Deterministic state-vector quantum simulator embedded in generated C.
 ///
 /// Measurement returns the most probable basis outcome (ties resolve to 0)
@@ -232,6 +319,7 @@ impl CBackend {
         );
         header.push_str(QUANTUM_RUNTIME_C);
         header.push_str(STRING_RUNTIME_C);
+        header.push_str(DB_RUNTIME_C);
         header
     }
 
@@ -744,6 +832,12 @@ impl CBackend {
             "contains" => "lo_str_contains",
             "to_upper" => "lo_str_to_upper",
             "to_lower" => "lo_str_to_lower",
+            // std.db
+            "db_create_table" => "lo_db_create_table",
+            "db_insert" => "lo_db_insert",
+            "db_select" => "lo_db_select",
+            "db_update" => "lo_db_update",
+            "db_delete" => "lo_db_delete",
             other => other,
         };
         let args_inner = rhs[paren_start + 1..]
@@ -793,6 +887,9 @@ impl CBackend {
                 "len" => CType::I32,
                 "concat" | "to_upper" | "to_lower" => CType::Str,
                 "contains" => CType::Bool,
+                // std.db
+                "db_create_table" | "db_insert" | "db_update" | "db_delete" => CType::Bool,
+                "db_select" => CType::Str,
                 _ => extern_return_type(raw_name),
             });
         let c_args = args.join(", ");

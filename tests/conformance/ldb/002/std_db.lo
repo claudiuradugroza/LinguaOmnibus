@@ -1,0 +1,16 @@
+# conformance/ldb/002/std_db.lo
+# covers: LDB-001 (create/insert/select/update/delete on tables), LDB-005 (KW_DATABASE effect)
+# Scope in spec-0.1: in-memory keyed-table; string values; no WHERE/schema/
+# transactions/persistence. See stdlib/db/db.lo.
+#lingua: EN
+
+function test_db() returns Unit with [DATABASE]:
+    print(db_create_table("users"))       # 1
+    print(db_insert("users", "1", "Alice"))   # 1
+    print(db_insert("users", "1", "X"))       # 0
+    print(db_select("users", "1"))            # Alice
+    print(db_update("users", "1", "Alicia"))  # 1
+    print(db_select("users", "1"))            # Alicia
+    print(db_delete("users", "1"))            # 1
+    print(db_select("users", "1"))            # empty
+    return Unit
