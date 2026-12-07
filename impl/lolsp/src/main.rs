@@ -66,7 +66,7 @@ fn main() {
                         "hoverProvider": true,
                         "definitionProvider": true,
                         "diagnosticProvider": true,
-                        "documentFormattingProvider": true
+                        "documentFormattingProvider": true,
                     }
                 });
                 send_response(&mut stdout, id, result);
@@ -104,12 +104,62 @@ fn main() {
                     {"label":"print","kind":3,"detail":"function print(msg: String) returns Unit"},
                     {"label":"function","kind":14,"detail":"keyword"},
                     {"label":"var","kind":14,"detail":"keyword"},
-                    {"label":"return","kind":14,"detail":"keyword"}
+                    {"label":"return","kind":14,"detail":"keyword"},
+                    {"label":"if","kind":14,"detail":"keyword"},
+                    {"label":"else","kind":14,"detail":"keyword"},
+                    {"label":"while","kind":14,"detail":"keyword"},
+                    {"label":"for","kind":14,"detail":"keyword"},
+                    {"label":"match","kind":14,"detail":"keyword"},
+                    {"label":"async","kind":14,"detail":"keyword"},
+                    {"label":"await","kind":14,"detail":"keyword"},
+                    {"label":"spawn","kind":14,"detail":"keyword"},
+                    {"label":"len","kind":3,"detail":"std.string len(s) -> int32"},
+                    {"label":"concat","kind":3,"detail":"std.string concat(a, b) -> string"},
+                    {"label":"contains","kind":3,"detail":"std.string contains(s, sub) -> bool"},
+                    {"label":"to_upper","kind":3,"detail":"std.string to_upper(s) -> string"},
+                    {"label":"to_lower","kind":3,"detail":"std.string to_lower(s) -> string"},
+                    {"label":"db_create_table","kind":3,"detail":"std.db db_create_table(name) -> bool"},
+                    {"label":"db_insert","kind":3,"detail":"std.db db_insert(table, key, value) -> bool"},
+                    {"label":"db_select","kind":3,"detail":"std.db db_select(table, key) -> string"},
+                    {"label":"db_update","kind":3,"detail":"std.db db_update(table, key, value) -> bool"},
+                    {"label":"db_delete","kind":3,"detail":"std.db db_delete(table, key) -> bool"}
                 ]);
                 send_response(&mut stdout, id, result);
             }
             "textDocument/hover" => {
-                let result = json!({"contents":{"kind":"markdown","value":"**Lingua Omnibus**"}});
+                let params = msg.get("params").cloned().unwrap_or(json!({}));
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(|u| u.as_str()).unwrap_or("").to_string();
+                let line = params.get("position").and_then(|p| p.get("line")).and_then(|l| l.as_u64()).unwrap_or(0) as usize;
+                let character = params.get("position").and_then(|p| p.get("character")).and_then(|c| c.as_u64()).unwrap_or(0) as usize;
+                let source = documents.get(&uri).cloned().unwrap_or_default();
+                let word = word_at(&source, line, character).unwrap_or_default();
+                let doc = hover_doc(&word, &source);
+                let result = json!({"contents":{"kind":"markdown","value":doc}});
+                send_response(&mut stdout, id, result);
+            }
+            "textDocument/definition" => {
+                let params = msg.get("params").cloned().unwrap_or(json!({}));
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(|u| u.as_str()).unwrap_or("").to_string();
+                let line = params.get("position").and_then(|p| p.get("line")).and_then(|l| l.as_u64()).unwrap_or(0) as usize;
+                let character = params.get("position").and_then(|p| p.get("character")).and_then(|c| c.as_u64()).unwrap_or(0) as usize;
+                let source = documents.get(&uri).cloned().unwrap_or_default();
+                let word = word_at(&source, line, character).unwrap_or_default();
+                let result = find_definition(&source, &word, &uri).unwrap_or(json!(null));
+                send_response(&mut stdout, id, result);
+            }
+            "textDocument/formatting" => {
+                let params = msg.get("params").cloned().unwrap_or(json!({}));
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(|u| u.as_str()).unwrap_or("").to_string();
+                let source = documents.get(&uri).cloned().unwrap_or_default();
+                let formatted = format_text(&source);
+                let (end_line, end_char) = end_position(&source);
+                let result = json!([{
+                    "range": {
+                        "start": {"line": 0, "character": 0},
+                        "end": {"line": end_line, "character": end_char}
+                    },
+                    "newText": formatted
+                }]);
                 send_response(&mut stdout, id, result);
             }
             "shutdown" => {
@@ -226,4 +276,164 @@ fn find_repo_root(start: &std::path::Path) -> std::path::PathBuf {
         }
     }
     start.to_path_buf()
+}
+
+// ───────────────────── formatting + symbol helpers ─────────────────────
+
+/// Safe, semantics-preserving formatting (mirrors lofmt::format_text).
+pub fn format_text(source: &str) -> String {
+    let mut result = String::new();
+    let mut started = false;
+
+    for raw in source.lines() {
+        let line = raw.trim_end();
+        if !started && line.trim().is_empty() {
+            continue;
+        }
+        started = true;
+        result.push_str(line);
+        result.push('\n');
+    }
+
+    while result.ends_with("\n\n") {
+        result.pop();
+    }
+    if result.is_empty() {
+        return String::new();
+    }
+    if !result.ends_with('\n') {
+        result.push('\n');
+    }
+    result
+}
+
+fn end_position(source: &str) -> (usize, usize) {
+    let n = source.lines().count();
+    if source.is_empty() {
+        (0, 0)
+    } else if source.ends_with('\n') {
+        (n.saturating_sub(1), 0)
+    } else {
+        let last = source.lines().last().map(|s| s.chars().count()).unwrap_or(0);
+        (n.saturating_sub(1), last)
+    }
+}
+
+fn is_ident_char(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_'
+}
+
+fn word_at(source: &str, line: usize, character: usize) -> Option<String> {
+    let line_text = source.lines().nth(line)?;
+    let bytes = line_text.as_bytes();
+    let mut start = character.min(bytes.len());
+    let mut end = start;
+    while start > 0 && is_ident_char(bytes[start - 1]) { start -= 1; }
+    while end < bytes.len() && is_ident_char(bytes[end]) { end += 1; }
+    if start < end {
+        Some(line_text[start..end].to_string())
+    } else {
+        None
+    }
+}
+
+fn hover_doc(word: &str, source: &str) -> String {
+    match word {
+        "print" => return "**print** — `function print(msg) returns Unit`; prints value + newline.".to_string(),
+        "len" => return "**std.string len** — `len(s: string) -> int32`; number of Unicode scalar values.".to_string(),
+        "concat" => return "**std.string concat** — `concat(a, b: string) -> string`; freshly allocated a+b.".to_string(),
+        "contains" => return "**std.string contains** — `contains(s, sub: string) -> bool`; substring.".to_string(),
+        "to_upper" => return "**std.string to_upper** — `to_upper(s: string) -> string`; ASCII letters upcased, UTF-8 preserved.".to_string(),
+        "to_lower" => return "**std.string to_lower** — `to_lower(s: string) -> string`; ASCII letters lowered, UTF-8 preserved.".to_string(),
+        "db_create_table" => return "**std.db db_create_table** — `(name: string) -> bool`; `[DATABASE]`.".to_string(),
+        "db_insert" => return "**std.db db_insert** — `(table, key, value: string) -> bool`; `[DATABASE]`.".to_string(),
+        "db_select" => return "**std.db db_select** — `(table, key: string) -> string`; `[DATABASE]`.".to_string(),
+        "db_update" => return "**std.db db_update** — `(table, key, value: string) -> bool`; `[DATABASE]`.".to_string(),
+        "db_delete" => return "**std.db db_delete** — `(table, key: string) -> bool`; `[DATABASE]`.".to_string(),
+        "async" => return "**async** — `async function name(...):`; async fns auto-carry `[IO]`.".to_string(),
+        "await" => return "**await** — `await expr`; only inside async; synchronous lowering in spec-0.1.".to_string(),
+        "spawn" => return "**spawn** — `spawn(closure) -> JoinHandle`; synchronous lowering; `.join()`.".to_string(),
+        "match" => return "**match** — `match expr:` + arms; literal, `_`, binding, or-patterns.".to_string(),
+        _ => {}
+    }
+
+    if let Some(sig) = find_function_signature(source, word) {
+        return format!("```lo
+{}
+```", sig);
+    }
+    if find_definition(source, word, "").is_some() {
+        return format!("**{}** (local symbol)", word);
+    }
+    if word.is_empty() {
+        "**Lingua Omnibus**".to_string()
+    } else {
+        format!("**{}** — no local documentation", word)
+    }
+}
+
+fn find_function_signature(source: &str, name: &str) -> Option<String> {
+    for line in source.lines() {
+        let trimmed = line.trim();
+        let rest = trimmed.strip_prefix("pub function ").unwrap_or(trimmed);
+        let rest = rest.strip_prefix("function ").unwrap_or(rest);
+        let rest = rest.strip_prefix("async function ").unwrap_or(rest);
+        if let Some(after_name) = rest.strip_prefix(name) {
+            if after_name.trim_start().starts_with('(') {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn find_definition(source: &str, name: &str, uri: &str) -> Option<Value> {
+    if name.is_empty() { return None; }
+    for (i, line) in source.lines().enumerate() {
+        let trimmed = line.trim();
+        let is_fn = (trimmed.starts_with("function ")
+            || trimmed.starts_with("pub function ")
+            || trimmed.starts_with("async function ")
+            || trimmed.starts_with("extern function "))
+            && trimmed.contains(name);
+        let is_var = (trimmed.starts_with("var ") || trimmed.starts_with("const "))
+            && trimmed
+                .trim_start_matches("var ")
+                .trim_start_matches("const ")
+                .trim_start()
+                .starts_with(name);
+        let is_struct = (trimmed.starts_with("struct ") || trimmed.starts_with("enum "))
+            && trimmed
+                .trim_start_matches("struct ")
+                .trim_start_matches("enum ")
+                .trim_start()
+                .starts_with(name);
+        if !(is_fn || is_var || is_struct) { continue; }
+
+        let patterns = [
+            format!("function {}(", name),
+            format!("function {} (", name),
+            format!("function {}(", name),
+            format!("var {}", name),
+            format!("const {}", name),
+            format!("struct {}", name),
+            format!("enum {}", name),
+        ];
+        let boundary_ok = patterns.iter().any(|p| trimmed.contains(p))
+            || trimmed.contains(&format!("var {}:", name))
+            || trimmed.contains(&format!("var {} =", name))
+            || trimmed.contains(&format!("var {} ", name))
+            || trimmed.contains(&format!("function {}(", name));
+        if !boundary_ok { continue; }
+
+        let char_pos = line.find(name).unwrap_or(0);
+        return Some(json!({
+            "uri": uri,
+            "range": {
+                "start": {"line": i, "character": char_pos},
+                "end": {"line": i, "character": char_pos + name.chars().count()}
+            }
+        }));
+    }
+    None
 }

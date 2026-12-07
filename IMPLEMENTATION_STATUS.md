@@ -33,8 +33,8 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | OpenQASM 3.0 emitter | Yes | Yes | Partial (Bell circuit) |
 | WASM backend | Yes | Partial | No |
 | ARM64 / RISC-V / PowerPC | Yes | Stub | No |
-| Package manager (lopm) | Yes | Partial | No |
-| LSP (lolsp) | Yes | Partial | No |
+| Package manager (lopm) | Yes | Partial | Yes (local; remote registry no) |
+| LSP (lolsp) | Yes | Partial | Yes (end-to-end tested) |
 | Runtime (GC, alloc) | Yes | Partial | No |
 | Pons framework | Yes (design) | Partial | No |
 | Multi-word keywords | Yes | Yes | Yes |
@@ -84,10 +84,10 @@ Notes:
 |---|---|
 | loc (compiler) | ✅ Functional (check, run, build, emit-lir, dump-ast) |
 | lotest (test runner) | ✅ Functional (121 tests) |
-| lofmt (formatter) | ⚠️ Basic (basic + `--check` + `--ast`) |
+| lofmt (formatter) | ⚠️ Safe formatting + `--check` + `--ast` (re-parse verify); leading indentation preserved |
 | lodoc (doc generator) | ⚠️ Basic |
-| lopm (package manager) | ⚠️ Partial (init, install, publish, list, check, version; not end-to-end tested) |
-| lolsp (language server) | ⚠️ Partial (JSON-RPC, autocomplete, hover, diagnostics; not end-to-end tested) |
+| lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install; local packaging + vendor; no remote registry or signing; end-to-end tested) |
+| lolsp (language server) | ⚠️ Implemented subset (diagnostics; completion; hover; definition; formatting; end-to-end tested) |
 | runtime | ⚠️ Partial (panic handler, GC, alloc tracker, threading via FFI) |
 | C backend | ✅ Functional for supported core (x86_64 via clang) |
 | LLVM backend | ✅ Functional for supported core (via clang) |
@@ -126,7 +126,7 @@ Notes:
 6. **Async/await/spawn use synchronous lowering.** `async function`, `await`, `spawn`, `JoinHandle.join()` implemented; async carries `[IO]`; `await` requires async (E0201); `spawn` runs its closure immediately and returns a completed handle. No real concurrency, scheduling, `'static`/Send checks, or async I/O suspension.
 7. **25 language packs** have translated keywords only.
 8. **Type checker, canonical AST, and LIR** remain partial.
-9. **lopm and lolsp** are not end-to-end tested.
+9. **lopm remote registry, signing, `lopm test`, lolsp rename/refactor** are not implemented.
 10. **QASM is not integrated into `loc build`.** `--backend qasm3` currently
     selects the C backend; use the `qasm3` tool on `emit-lir` output.
 11. **No byte-identical machine-code guarantee.** Only normalized LIR structure

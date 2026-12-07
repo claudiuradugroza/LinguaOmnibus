@@ -21,6 +21,12 @@ jobs:
         run: cargo build --release --manifest-path impl/loc/Cargo.toml
       - name: Build lotest
         run: cargo build --release --manifest-path impl/lotest/Cargo.toml
+      - name: Build lofmt
+        run: cargo build --release --manifest-path impl/lofmt/Cargo.toml
+      - name: Build lopm
+        run: cargo build --release --manifest-path impl/lopm/Cargo.toml
+      - name: Build lolsp
+        run: cargo build --release --manifest-path impl/lolsp/Cargo.toml
       - name: Build qasm3
         run: cargo build --release --manifest-path impl/qasm3/Cargo.toml
       - name: Build wasm
@@ -55,6 +61,8 @@ jobs:
         run: python ci/keyword_collision_check.py
       - name: Validate capability checking (SPEC-11)
         run: python ci/verify-capabilities.py
+      - name: Validate lofmt / lopm / lolsp
+        run: python ci/verify-tools.py
       - name: Validate LIR parity across languages
         run: python ci/verify-lir-parity.py
       - name: Validate semantic parity across languages
