@@ -27,6 +27,7 @@ python ci/verify-tools.py
 python ci/verify-linguadb.py
 python ci/verify-lodoc.py
 python ci/verify-macros.py
+python ci/verify-powerpc.py
 ```
 
 On Linux/macOS, drop the `.exe` suffix. The C and LLVM checks require
@@ -50,6 +51,7 @@ x86_64 check requires `clang` as the assembler/linker driver.
 | linguadb | `verify-linguadb.py` + `cargo test` | embedded persistent tables; WHERE; type checks; update/delete; Unicode; restart; ACID tx rollback/commit; concurrency; format; CLI |
 | lodoc | `verify-lodoc.py` + `cargo test` | `///` + `/** */`; rendering; `--output`; `--preserve-bidi`; Bidi strip; BOM-free UTF-8; multi-language keyword; no-docs |
 | macros | `verify-macros.py` | `macro` + `name!`; expression + block bodies; nested; shadowing; arity; unknown; recursion; C/LLVM/x86_64 |
+| PowerPC64 | `verify-powerpc.py` + `cargo test` + `backend-powerpc.yml` | scalar emission; prologue/epilogue; recursion; loops; calls; printf; reject arrays/float; not runnable |
 | Arabic / Chinese end-to-end | `loc check` + `loc run` | **both pass, C/LLVM/x86_64** |
 
 ## Claim 1: Keyword language does not change program structure
@@ -332,11 +334,13 @@ The following are explicitly **not** guaranteed today:
 9. **Benchmark superiority.** The benchmarks are indicative, not a rigorous
    comparison; current output is slower than hand-written C/Rust.
 10. **QASM integration into `loc build`.** The emitter is a separate tool.
-11. **WASM, ARM64, RISC-V, PowerPC production readiness.** WASM is
-    experimental; the other targets are stubs. Their GitHub workflows are
-    manual-only status notices, not tests: ARM64/RISC-V/PowerPC report that
-    code generation is absent, and WASM only checks that the WAT emitter
-    produces output. None of them claim a runnable binary.
+11. **WASM, ARM64, RISC-V, PowerPC production readiness.** WASM
+    (experimental) + PowerPC64 scalar emission verified in-repo. **WASM**
+    checks WAT emission; PowerPC64 checks emitted instruction patterns +
+    honest rejection (no PowerPC toolchain/QEMU, no runnable binary, no
+    machine-code checks). **ARM64** / **RISC-V** remain stubs; their GitHub
+    workflows are manual-only. No ARM64/RISC-V/PowerPC claim of runnable
+    binary; PowerPC only claims scalar-core *assembly emission*.
 
 If a claim in the README is not backed by a row in this document, treat it as
 aspirational rather than verified.

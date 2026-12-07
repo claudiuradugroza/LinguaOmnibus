@@ -1,17 +1,24 @@
-name: Backend PowerPC (not implemented)
+name: Backend PowerPC (emission; no runnable target)
 
-# The PowerPC backend is a stub: impl/backends prints a placeholder and no
-# code is generated. This workflow is manual-only so it does not report a
-# false failure on every push. See docs/proof.md, "What is not claimed".
+# PowerPC64 scalar assembly emission for a subset; NOT runnable in spec-0.1:
+# no PowerPC toolchain / QEMU is wired. Verification checks emitted
+# instruction patterns + honest rejection of unsupported features.
+# See impl/backends/src/powerpc.rs. Manual-only; no claim of runnable binary.
 on:
   workflow_dispatch:
 
 jobs:
-  status:
+  verify-emission:
     runs-on: ubuntu-latest
     steps:
-      - name: Report backend status
-        run: |
-          echo "PowerPC code generation is not implemented yet."
-          echo "The PowerPC entry in impl/backends is a placeholder; no binary can be produced."
-          echo "See docs/proof.md and IMPLEMENTATION_STATUS.md."
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build loc
+        run: cargo build --release --manifest-path impl/loc/Cargo.toml
+      - name: Build backends
+        run: cargo build --release --manifest-path impl/backends/Cargo.toml
+      - name: Run PowerPC unit tests
+        run: cargo test --release --manifest-path impl/backends/Cargo.toml powerpc
+      - name: Verify PowerPC emission
+        run: python ci/verify-powerpc.py

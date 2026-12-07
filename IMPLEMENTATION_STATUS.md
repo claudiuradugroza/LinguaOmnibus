@@ -32,7 +32,8 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | x86_64 native backend | Yes | Partial | No (hello only; fib/while incorrect) |
 | OpenQASM 3.0 emitter | Yes | Yes | Partial (Bell circuit) |
 | WASM backend | Yes | Partial | No |
-| ARM64 / RISC-V / PowerPC | Yes | Stub | No |
+| ARM64 / RISC-V | Yes | Stub | No |
+| PowerPC64 native emission | Partial | Scalar emission only | No (no PowerPC toolchain/QEMU; verified instruction patterns) |
 | Package manager (lopm) | Yes | Partial | Yes (local; remote registry no) |
 | LSP (lolsp) | Yes | Partial | Yes (end-to-end tested) |
 | Runtime (GC, alloc) | Yes | Partial | No |
@@ -94,7 +95,8 @@ Notes:
 | x86_64 native backend | ✅ Functional for scalar subset (hello, fib, while, functions, variables, closure, borrow); rejects arrays/quantum with explicit error |
 | OpenQASM 3.0 emitter | ✅ Separate `qasm3` tool (Bell verified) |
 | WASM backend | ⚠️ Experimental (WAT + wat2wasm) |
-| ARM64 / RISC-V / PowerPC | 🔜 Stub |
+| ARM64 / RISC-V | 🔜 Stub |
+| PowerPC64 native emission | ✅ Scalar emission (not runnable; no PowerPC toolchain; verified instruction patterns; `backend-powerpc.yml` manual) |
 | FFI (extern function) | ⚠️ Partial (declarations parsed/emitted; linking depends on symbols) |
 | linguadb | ⚠️ Implemented subset (embedded persistent tables; WHERE; per-process ACID tx; atomic rename; no client-server / full SQL) |
 | stdlib | ⚠️ Partial (core, io, string, math, simd, thread) |

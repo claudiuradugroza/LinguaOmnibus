@@ -1,5 +1,7 @@
 use std::env;
 
+mod powerpc;
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 {
@@ -26,10 +28,19 @@ fn main() {
             println!("// Input: {}", input);
             println!("// Status: stub — full codegen deferred to spec-1.0");
         }
-        "powerpc64" => {
-            println!("// Backend: PowerPC (PowerPC ELF ABI v2)");
-            println!("// Input: {}", input);
-            println!("// Status: stub — full codegen deferred to spec-1.0");
+        "powerpc64" | "powerpc" | "ppc64" => {
+            // Read LIR source file and emit PowerPC64 ELFv2 scalar assembly.
+            let lir = std::fs::read_to_string(input).unwrap_or_else(|e| {
+                eprintln!("cannot read LIR file {}: {}", input, e);
+                std::process::exit(1);
+            });
+            match powerpc::emit_powerpc(&lir) {
+                Ok(asm) => println!("{}", asm),
+                Err(e) => {
+                    eprintln!("PowerPC backend error: {}", e);
+                    std::process::exit(1);
+                }
+            }
         }
         "wasm32" => {
             println!("// Backend: WebAssembly (wasm32)");

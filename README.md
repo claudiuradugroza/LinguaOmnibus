@@ -179,7 +179,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | WASM | ✅ Functional (WAT) | LIR → WAT → wasm2wasm. WASI `fd_write` for output, i64 integers, f64 floats, i32 string pointers. Integer-to-string conversion included. Control flow (br/br.cond) marked as not yet structured. |
 | ARM64 | 🔜 Planned | Stub. |
 | RISC-V | 🔜 Planned | Stub. |
-| PowerPC | 🔜 Planned | Stub. |
+| PowerPC | ✅ Scalar emission (not runnable) | PowerPC64 ELFv2 assembly for scalar core; no PowerPC toolchain/QEMU; rejects arrays/floats/quantum explicitly; verified instruction patterns. `backend-powerpc.yml` manual. |
 
 ---
 

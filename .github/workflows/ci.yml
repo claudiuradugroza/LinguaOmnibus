@@ -29,6 +29,8 @@ jobs:
         run: cargo build --release --manifest-path impl/lolsp/Cargo.toml
       - name: Build linguadb
         run: cargo build --release --manifest-path impl/linguadb/Cargo.toml
+      - name: Build backends
+        run: cargo build --release --manifest-path impl/backends/Cargo.toml
       - name: Build qasm3
         run: cargo build --release --manifest-path impl/qasm3/Cargo.toml
       - name: Build wasm
@@ -73,6 +75,8 @@ jobs:
         run: cargo test --release --manifest-path impl/lodoc/Cargo.toml
       - name: Validate macros
         run: python ci/verify-macros.py
+      - name: Validate PowerPC emission
+        run: python ci/verify-powerpc.py
       - name: Validate linguadb
         run: python ci/verify-linguadb.py
       - name: Run linguadb unit tests
