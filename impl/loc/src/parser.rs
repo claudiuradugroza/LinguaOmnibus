@@ -186,10 +186,19 @@ impl Parser {
                     let _ = self.parse_block();
                     Ok(Item::Import(Import { path: String::new(), alias: None, span: Span::default() }))
                 },
-                "KW_SPAWN" | "KW_ASYNC" | "KW_AWAIT" => {
-                    self.advance();
-                    self.skip_to_newline();
-                    Ok(Item::Import(Import { path: String::new(), alias: None, span: Span::default() }))
+                "KW_ASYNC" => {
+                    self.advance(); // consume async
+                    // async function name(...) returns T: block  (SPEC-05 EFF-020)
+                    if matches!(self.peek(), Token::Keyword(s) if s == "KW_FUNCTION") {
+                        let mut f = self.parse_function_decl(false)?;
+                        f.is_async = true;
+                        Ok(Item::FunctionDecl(f))
+                    } else {
+                        // Not an async function (e.g. async block, deferred in
+                        // spec-0.1); skip to keep recovery simple.
+                        self.skip_to_newline();
+                        Ok(Item::Import(Import { path: String::new(), alias: None, span: Span::default() }))
+                    }
                 },
                 "KW_INTERFACE" => {
                     self.advance();
@@ -449,6 +458,7 @@ impl Parser {
             effects,
             body,
             is_extern,
+            is_async: false,
             span: Span::default(),
         })
     }
@@ -1262,6 +1272,20 @@ impl Parser {
                 let operand = self.parse_unary()?;
                 Ok(Expr::UnaryOp { op: UnaryOp::Not, operand: Box::new(operand), span: Span::default() })
             }
+            // KW_AWAIT: await future — only inside async (SPEC-05 EFF-021)
+            Token::Keyword(s) if s == "KW_AWAIT" => {
+                self.advance();
+                let operand = self.parse_unary()?;
+                Ok(Expr::AwaitExpr { operand: Box::new(operand), span: Span::default() })
+            }
+            // KW_SPAWN: spawn(closure) — spawn returns JoinHandle (SPEC-05 EFF-030)
+            Token::Keyword(s) if s == "KW_SPAWN" => {
+                self.advance();
+                self.expect(&Token::LParen)?;
+                let closure = self.parse_expr()?;
+                self.expect(&Token::RParen)?;
+                Ok(Expr::SpawnExpr { closure: Box::new(closure), span: Span::default() })
+            }
             Token::Keyword(s) if s == "KW_NOT" => {
                 self.advance();
                 let operand = self.parse_unary()?;
@@ -1308,6 +1332,19 @@ impl Parser {
             Token::BitOr => {
                 self.advance(); // consume '|'
                 self.parse_closure(false)
+            }
+            // `|| { body }` — closure with no parameters
+            Token::OrOr => {
+                self.advance(); // consume '||'
+                // Optional capture spec would go here; keep simple.
+                let body = self.parse_block()?;
+                Ok(Expr::Closure {
+                    capture_mode: CaptureMode::Shared,
+                    params: Vec::new(),
+                    captured_vars: Vec::new(),
+                    body,
+                    span: Span::default(),
+                })
             }
             _ => self.parse_postfix(),
         }

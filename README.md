@@ -12,7 +12,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 
 [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-2c5282?style=flat-square)](LICENSE)
 [![spec-0.1](https://img.shields.io/badge/spec-0.1-2c5282?style=flat-square)](spec/00-conventions.md)
-[![tests](https://img.shields.io/badge/tests-115%20passing-2d6a4f?style=flat-square)](tests/)
+[![tests](https://img.shields.io/badge/tests-117%20passing-2d6a4f?style=flat-square)](tests/)
 [![backends](https://img.shields.io/badge/backends-4-2d6a4f?style=flat-square)](#backends)
 [![langpacks](https://img.shields.io/badge/langpacks-30-c9a961?style=flat-square)](langpacks/)
 [![Rust](https://img.shields.io/badge/Rust-1.75%2B-a8482a?style=flat-square)](impl/loc/)
@@ -57,7 +57,7 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 
 ### Verified capabilities
 
-- **115 tests** — 106 conformance + 9 negative, all passing (`lotest`)
+- **117 tests** — 107 conformance + 10 negative, all passing (`lotest`)
 - **Cross-language parity** — 19 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
 - **Backend equivalence** — C and LLVM agree on stdout and exit code for 39 supported-core examples; C and native x86_64 agree on 33 scalar-core examples
 - **30 language packs** — English, Romanian, French, Arabic, and Chinese are exercised by examples; 25 packs have translated keywords only
@@ -205,7 +205,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | Math (sqrt, exp, sin, cos, etc.) | ✅ (via FFI to libm) |
 | Effect system (IO, DB, Network, Quantum) | ✅ Enforced | Effects declared on functions; caller must declare callee's effects (E0501_undeclared_effect). Effect mismatch on assignment rejected (E0101_effect_mismatch). Quantum blocks require [QUANTUM]. File I/O builtins require [IO]. |
 | Ownership/borrowing | Implemented (move semantics, shared & mutable borrows, aliasing rules enforced, NLL release at last use) |
-| Async/await, spawn | 🔜 Parsed (not implemented) |
+| Async/await, spawn | ✅ Implemented (synchronous lowering) | `async function`, `await`, `spawn(closure)`, `JoinHandle.join()`. Async functions auto-carry `[IO]`; `await` only inside async (E0201); effects checked. `await` returns the already-computed value; `spawn` evaluates the closure immediately and returns a completed handle; no true concurrency in spec-0.1. |
 | Pattern matching (match) | ⚠️ Basic |
 | Closures/lambdas | ✅ Frontend + LIR + backend codegen; non-escaping closures lowered to direct calls of `__closure_N` with captures as leading arguments |
 | Macros | 🔜 Planned |
@@ -232,7 +232,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | Tool | Status | Notes |
 |---|---|---|
 | loc (compiler) | ✅ Functional | build, run, check, dump-ast, emit-lir |
-| lotest (test runner) | ✅ Functional | 115 tests (106 conformance + 9 negative), all passing |
+| lotest (test runner) | ✅ Functional | 117 tests (107 conformance + 10 negative), all passing |
 | lopm (package manager) | ⚠️ Partial | init, install, publish, list, check, version; not end-to-end tested |
 | lolsp (language server) | ⚠️ Partial | JSON-RPC, autocomplete, hover, diagnostics; not end-to-end tested |
 | lofmt (formatter) | ⚠️ Basic | basic + --check + --ast |
@@ -367,8 +367,8 @@ LinguaOmnibus/
 │   ├── pons/                Web framework (RFC-0002)
 │   └── llm/                 LLM demo package
 ├── tests/
-│   ├── conformance/         106 conformance tests
-│   └── negative/            9 negative tests
+│   ├── conformance/         107 conformance tests
+│   └── negative/            10 negative tests
 ├── examples/                20 programs, 49 .lo files (EN/RO/FR/AR/ZH)
 ├── docs/                    Quick start, proof, book, tutorials
 ├── governance/              CHARTER, CONTRIBUTING, MAINTAINERS

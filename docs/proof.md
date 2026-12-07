@@ -32,13 +32,13 @@ x86_64 check requires `clang` as the assembler/linker driver.
 
 | Check | Command | Result (2026-12-04) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **115 / 115 pass** (106 conformance, 9 negative) |
+| Conformance + negative tests | `lotest` | **117 / 117 pass** (107 conformance, 10 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **19 / 19** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **19 / 19** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **39 examples agree**, 10 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **33 examples agree**, 16 skipped |
 | `loc check` over examples | `loc check` loop | **49 / 49** files |
-| UTF-8 validity | `verify-utf8.py` | **302 files valid, no BOM/mojibake** |
+| UTF-8 validity | `verify-utf8.py` | **304 files valid, no BOM/mojibake** |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** |
 | Arabic / Chinese end-to-end | `loc check` + `loc run` | **both pass, C/LLVM/x86_64** |
 
@@ -247,33 +247,33 @@ tool on `loc emit-lir` output instead.
 runs the negative tests and requires them to fail.
 
 ```text
-Total: 115, Passed: 115, Failed: 0
+Total: 117, Passed: 117, Failed: 0
 ```
 
-Conformance tests by prefix (106 total):
+Conformance tests by prefix (107 total):
 
 | Prefix | Tests | Prefix | Tests |
 |---|---:|---|---:|
 | `conv` | 37 | `mem` | 7 |
 | `gram` | 19 | `lir` | 5 |
-| `lex` | 19 | `eff` | 3 |
+| `lex` | 19 | `eff` | 4 |
 | `type` | 8 | `tool` | 2 |
 | `back` | 1 | `comp` | 1 |
 | `gov` | 1 | `ldb` | 1 |
 | `sec` | 1 | `std` | 1 |
 
-Negative tests (9 total), all rejected as required:
+Negative tests (10 total), all rejected as required:
 
 ```text
 001_type_mismatch        005_type_mismatch        008_return_mut_local_ref
 002_undefined_var        006_borrow_conflict      009_return_borrowed_var
-003_missing_colon        007_return_local_ref
+003_missing_colon        007_return_local_ref     010_await_outside_async
 004_bad_indent
 ```
 
 ## Claim 5: Encoding and keyword hygiene
 
-- `ci/verify-utf8.py`: **302 files** are valid UTF-8 without a BOM or common
+- `ci/verify-utf8.py`: **304 files** are valid UTF-8 without a BOM or common
   mojibake signatures (all `.lo` files, `keywords.json` packs, and public
   Markdown/HTML documents).
 - `ci/keyword_collision_check.py`: **30 packs** validated. One warning:
@@ -299,7 +299,14 @@ The following are explicitly **not** guaranteed today:
 3. **All 30 language packs are production-tested.** Five packs (en, ro, fr,
    ar, zh) are exercised by examples; the other 25 have translated keywords
    only.
-4. **Async/await/spawn.** Parsed, not implemented.
+4. **Async/await/spawn are synchronously lowered.** `async function`, `await`,
+   `spawn`, and `JoinHandle.join()` parse, type-check (async functions
+   auto-carry `[IO]`; `await` requires async context, E0201) and lower to
+   ordinary synchronous LIR. `await` returns an already-computed value; `spawn`
+   evaluates its closure immediately on the current thread and returns a
+   completed handle. No lightweight threads, scheduling, or async I/O
+   suspension; the `'static`/Send bounds of EFF-031/EFF-032 are not checked
+   in spec-0.1.
 5. **Complete type checking, canonical AST, or LIR.** These remain partial; see
    `IMPLEMENTATION_STATUS.md`. In particular, module-scope constants in the
    JSON parser example are not yet lowered to defined LIR registers.

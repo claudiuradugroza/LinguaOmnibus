@@ -57,6 +57,13 @@ EFF-022. An async function automatically carries the KW_IO effect (async I/O is 
 
 EFF-023. The .await postfix syntax (GRAM-024 postfix ? is separate) — await is a keyword, not an operator.
 
+IMPLEMENTATION NOTE (Lingua Omnibus loc 0.1): async functions are lowered
+synchronously. The current implementation does not create an implicit
+Future<T> wrapper; async functions run synchronously to completion and
+KW_AWAIT returns an already-computed value. Type checking enforces
+EFF-021 (await only inside async; E0201_await_outside_async) and EFF-022
+(async auto-carries KW_IO). Async I/O suspension is not implemented.
+
 2.4 Concurrency — spawn
 
 EFF-030. KW_SPAWN spawns a new lightweight thread executing a closure. spawn returns a JoinHandle<T>.
@@ -66,6 +73,13 @@ EFF-031. The closure passed to spawn MUST be 'static (no references to non-'stat
 EFF-032. Data races are prevented by the type system: a value sent across threads MUST be Send. Non-Copy values are moved; Copy values are copied. Shared references &T are Send if T: Sync.
 
 EFF-033. Channels for inter-thread communication are provided by the standard library (SPEC-10), not built into the language.
+
+IMPLEMENTATION NOTE (Lingua Omnibus loc 0.1): KW_SPAWN is lowered
+synchronously. The spawned closure runs immediately on the current thread;
+the returned JoinHandle<T> wraps an already-completed result and `.join()`
+returns it. No lightweight thread is created, no scheduling occurs, and
+EFF-031 (`'static`, E0301_non_static_spawn) / EFF-032 (Send) checks are not
+performed in spec-0.1.
 
 2.5 Capabilities (integration with SPEC-11)
 

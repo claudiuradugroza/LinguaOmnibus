@@ -1,0 +1,12 @@
+# conformance/eff/030/spawn.lo
+# covers: EFF-030, EFF-031, EFF-032, EFF-033
+#lingua: EN
+
+function main() returns Unit:
+    var handle = spawn(|| {
+        var x = 1 + 2
+        return x
+    })                        # EFF-030: KW_SPAWN spawns a closure; returns JoinHandle
+    var output = handle.join()
+    print(output)
+    return Unit

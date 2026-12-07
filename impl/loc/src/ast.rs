@@ -62,6 +62,7 @@ pub struct FunctionDecl {
     pub effects: Vec<Effect>,
     pub body: Block,
     pub is_extern: bool,
+    pub is_async: bool,
     pub span: Span,
 }
 
@@ -249,6 +250,10 @@ pub enum Expr {
         body: Block,
         span: Span,
     },
+    /// Await expression: await future — only valid inside async functions (SPEC-05 EFF-021).
+    AwaitExpr { operand: Box<Expr>, span: Span },
+    /// Spawn expression: spawn closure — returns JoinHandle<T> (SPEC-05 EFF-030).
+    SpawnExpr { closure: Box<Expr>, span: Span },
 }
 
 /// Capture mode for closures (SPEC-04).

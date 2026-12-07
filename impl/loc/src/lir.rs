@@ -625,6 +625,8 @@ impl LirEmitter {
                 .unwrap_or(Type::Int32),
             Expr::Cast { target_type, .. } => target_type.clone(),
             Expr::Assign { value, .. } => self.infer_expr_type(value),
+            Expr::AwaitExpr { operand, .. } => self.infer_expr_type(operand),
+            Expr::SpawnExpr { .. } => Type::Int32,
             _ => Type::Int32,
         }
     }
@@ -815,6 +817,11 @@ impl LirEmitter {
                 self.emit_expr(operand)
             }
             Expr::MethodCall { object, method, args, .. } => {
+                // JoinHandle.join(): in spec-0.1 synchronous lowering the
+                // handle already holds the computed result; `.join()` returns it.
+                if method == "join" && args.is_empty() {
+                    return self.emit_expr(object);
+                }
                 // Resolve to function call: method(args...) or obj_method(obj, args...)
                 let _ = self.emit_expr(object);
                 let arg_strs: Vec<String> = args.iter().map(|a| self.emit_expr(a)).collect();
@@ -823,6 +830,13 @@ impl LirEmitter {
                 reg
             }
             Expr::Call { callee, args, .. } => {
+                // JoinHandle.join(): in spec-0.1 synchronous lowering the
+                // handle already holds the computed result; `.join()` returns it.
+                if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
+                    if field == "join" && args.is_empty() {
+                        return self.emit_expr(object);
+                    }
+                }
                 if let Expr::Ident(name, _) = callee.as_ref() {
                     if let Some(info) = self.closure_vars.get(name).cloned() {
                         let arg_strs: Vec<String> =
@@ -915,6 +929,57 @@ impl LirEmitter {
                 self.output.push_str(&body_lir);
                 self.output.push_str("    }\n");
                 closure_reg
+            }
+            Expr::AwaitExpr { operand, .. } => {
+                // Spec-0.1 synchronous lowering: awaiting an already-computed
+                // (synchronously evaluated) value returns it. Async functions
+                // run synchronously; there is no suspension point.
+                self.emit_expr(operand)
+            }
+            Expr::SpawnExpr { closure, .. } => {
+                // Spec-0.1 synchronous lowering: `spawn(closure)` evaluates
+                // the closure immediately on the current thread and returns
+                // its result. The JoinHandle is modeled as an already-completed
+                // handle; `.join()` returns it. No lightweight thread is created.
+                match closure.as_ref() {
+                    Expr::Closure { params, captured_vars, body, .. } => {
+                        let captured = self.closure_captures(params, captured_vars, body);
+                        let mut cap_regs = Vec::new();
+                        let mut cap_types = Vec::new();
+                        for var in &captured {
+                            let ty = self.var_types.get(var).cloned().unwrap_or(Type::Int32);
+                            let reg = if let Some(slot) = self.var_map.get(var).cloned() {
+                                let r = self.new_reg();
+                                self.output.push_str(&format!("    {} = load {}\n", r, slot));
+                                r
+                            } else {
+                                format!("%{}", var)
+                            };
+                            cap_regs.push(reg);
+                            cap_types.push(ty);
+                        }
+                        let info = self.lower_closure(params, &captured, body, &cap_types, cap_regs);
+                        let all_args = info.captures.clone();
+                        let reg = self.new_reg();
+                        if info.is_void {
+                            self.output.push_str(&format!(
+                                "    call %{}({})\n",
+                                info.fn_name,
+                                all_args.join(", ")
+                            ));
+                            self.output.push_str(&format!("    {} = const.int 0\n", reg));
+                        } else {
+                            self.output.push_str(&format!(
+                                "    {} = call %{}({})\n",
+                                reg,
+                                info.fn_name,
+                                all_args.join(", ")
+                            ));
+                        }
+                        reg
+                    }
+                    other => self.emit_expr(other),
+                }
             }
             _ => {
                 let reg = self.new_reg();
@@ -1100,5 +1165,7 @@ fn collect_expr_idents(expr: &Expr, out: &mut Vec<String>) {
                 }
             }
         }
+        Expr::AwaitExpr { operand, .. } => collect_expr_idents(operand, out),
+        Expr::SpawnExpr { closure, .. } => collect_expr_idents(closure, out),
     }
 }

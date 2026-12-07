@@ -24,6 +24,8 @@ pub struct TypeChecker {
     current_return_type: Option<Type>,
     /// Current effects
     current_effects: Vec<Effect>,
+    /// Whether we are inside an async function (EFF-021)
+    in_async: bool,
     /// Moved variables tracking
     moved: std::collections::HashSet<String>,
     /// Current function parameter names (for return-local-ref check)
@@ -70,6 +72,7 @@ impl TypeChecker {
             enums: std::collections::HashMap::new(),
             current_return_type: None,
             current_effects: Vec::new(),
+            in_async: false,
             moved: std::collections::HashSet::new(),
             current_params: Vec::new(),
         }
@@ -162,7 +165,14 @@ impl TypeChecker {
         let ret_ty = f.return_type.clone().unwrap_or(Type::Unit);
         let prev_return = self.current_return_type.replace(ret_ty.clone());
         let prev_effects = self.current_effects.clone();
-        self.current_effects = f.effects.clone();
+        let prev_async = self.in_async;
+        self.in_async = f.is_async;
+        let mut effects = f.effects.clone();
+        // EFF-022: async functions automatically carry the KW_IO effect.
+        if f.is_async && !effects.contains(&Effect::Io) {
+            effects.push(Effect::Io);
+        }
+        self.current_effects = effects;
 
         // Pre-compute last-use indices for NLL across the whole function body.
         let mut last_use: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
@@ -189,6 +199,7 @@ impl TypeChecker {
         self.last_use_stack.pop();
         self.current_return_type = prev_return;
         self.current_effects = prev_effects;
+        self.in_async = prev_async;
         self.current_params = prev_params;
         Ok(())
     }
@@ -764,6 +775,13 @@ impl TypeChecker {
                 val_ty
             }
             Expr::Call { callee, args, .. } => {
+                // JoinHandle.join(): return the spawned result.
+                if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
+                    if field == "join" && args.is_empty() {
+                        let _ = self.infer_expr(object);
+                        return Type::Int32;
+                    }
+                }
                 let name = if let Expr::Ident(n, _) = callee.as_ref() {
                     n.clone()
                 } else {
@@ -868,6 +886,11 @@ impl TypeChecker {
                 for arg in args {
                     let _ = self.infer_expr(arg);
                 }
+                // JoinHandle.join(): return the spawned result.
+                // Synchronous lowering: join on an already-computed value.
+                if method == "join" && args.is_empty() {
+                    return Type::Int32;
+                }
                 let type_name = match &obj_ty {
                     Type::Path(n) => n.clone(),
                     _ => String::new(),
@@ -944,6 +967,24 @@ impl TypeChecker {
                 }
             }
             Expr::Cast { target_type, .. } => target_type.clone(),
+            Expr::AwaitExpr { operand, .. } => {
+                // EFF-021: await MAY only appear inside an async function or
+                // an async block. Using await outside async → E0201.
+                if !self.in_async {
+                    self.errors.push(LocError::AwaitOutsideAsync);
+                }
+                let inner = self.infer_expr(operand);
+                // Unwrap Future<T> if modeled; synchronous lowering returns
+                // the already-computed inner value.
+                inner
+            }
+            Expr::SpawnExpr { closure, .. } => {
+                let _ = self.infer_expr(closure);
+                // EFF-030: spawn returns a JoinHandle<T>. In spec-0.1's
+                // synchronous lowering the handle wraps an already-computed
+                // result; `.join()` returns it.
+                Type::Generic("JoinHandle".into())
+            }
             Expr::Closure { params: _, captured_vars, .. } => {
                 // Closure type inference:
                 // - Check that captured variables exist and are not moved

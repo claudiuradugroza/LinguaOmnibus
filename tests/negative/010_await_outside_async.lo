@@ -1,0 +1,6 @@
+# negative: await outside async — E0201_await_outside_async (SPEC-05 EFF-021)
+#lingua: EN
+
+function main() returns Unit:
+    var r = await 1
+    return Unit

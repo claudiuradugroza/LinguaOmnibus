@@ -66,6 +66,7 @@ pub enum LocError {
     NullOnNonOption,
     UndeclaredEffect,
     EffectMismatch,
+    AwaitOutsideAsync,
     InvalidCast,
     // General
     IoError(String),
@@ -128,6 +129,7 @@ impl fmt::Display for LocError {
             LocError::NullOnNonOption => write!(f, "T0401_null_on_non_option: null on non-Option type"),
             LocError::UndeclaredEffect => write!(f, "E0501_undeclared_effect: effect not declared in enclosing context"),
             LocError::EffectMismatch => write!(f, "E0101_effect_mismatch: effect mismatch in subtyping"),
+            LocError::AwaitOutsideAsync => write!(f, "E0201_await_outside_async: await outside async function"),
             LocError::InvalidCast => write!(f, "T0601_invalid_cast: invalid cast"),
             LocError::IoError(msg) => write!(f, "IO error: {}", msg),
             LocError::Io(e) => write!(f, "IO error: {}", e),
@@ -192,6 +194,7 @@ impl LocError {
             LocError::NullOnNonOption => "T0401",
             LocError::UndeclaredEffect => "E0501",
             LocError::EffectMismatch => "E0101",
+            LocError::AwaitOutsideAsync => "E0201",
             LocError::InvalidCast => "T0601",
             _ => "E0000",
         }

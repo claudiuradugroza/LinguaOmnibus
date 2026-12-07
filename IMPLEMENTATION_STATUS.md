@@ -9,13 +9,13 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Check | Result (2026-12-06) |
 |---|---|
-| `lotest` | **115 / 115 pass** (106 conformance, 9 negative) |
+| `lotest` | **117 / 117 pass** (107 conformance, 10 negative) |
 | Cross-language LIR parity | **19 / 19** groups |
 | Cross-language AST/LIR parity | **19 / 19** groups |
 | C vs LLVM backend equivalence | **39 examples agree**, 10 skipped |
 | C vs native x86_64 equivalence | **33 examples agree**, 16 skipped |
 | `loc check` over examples | **49 / 49** files |
-| UTF-8 validity | **302 files valid, no BOM/mojibake** |
+| UTF-8 validity | **304 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
@@ -64,26 +64,26 @@ Notes:
 |---|---:|---|---:|
 | `conv` | 37 | `mem` | 7 |
 | `gram` | 19 | `lir` | 5 |
-| `lex` | 19 | `eff` | 3 |
+| `lex` | 19 | `eff` | 4 |
 | `type` | 8 | `tool` | 2 |
 | `back` | 1 | `comp` | 1 |
 | `gov` | 1 | `ldb` | 1 |
 | `sec` | 1 | `std` | 1 |
 
-- **106** conformance tests, all passing.
-- **9** negative tests, all correctly rejected:
+- **107** conformance tests, all passing.
+- **10** negative tests, all correctly rejected:
   `001_type_mismatch`, `002_undefined_var`, `003_missing_colon`,
   `004_bad_indent`, `005_type_mismatch`, `006_borrow_conflict`,
   `007_return_local_ref`, `008_return_mut_local_ref`,
-  `009_return_borrowed_var`.
-- **Total: 115 / 115.**
+  `009_return_borrowed_var`, `010_await_outside_async`.
+- **Total: 117 / 117.**
 
 ## Toolchain
 
 | Component | Status |
 |---|---|
 | loc (compiler) | ✅ Functional (check, run, build, emit-lir, dump-ast) |
-| lotest (test runner) | ✅ Functional (115 tests) |
+| lotest (test runner) | ✅ Functional (117 tests) |
 | lofmt (formatter) | ⚠️ Basic (basic + `--check` + `--ast`) |
 | lodoc (doc generator) | ⚠️ Basic |
 | lopm (package manager) | ⚠️ Partial (init, install, publish, list, check, version; not end-to-end tested) |
@@ -123,7 +123,7 @@ Notes:
    and rejects common mojibake signatures in sources, language packs, and
    public Markdown/HTML documents.
 5. **Effects enforced** at type-check time: undeclared effects rejected (E0501), effect mismatch on assignment rejected (E0101). Quantum blocks require [QUANTUM]; file I/O builtins require [IO].
-6. **Async/await/spawn** are parsed but not implemented.
+6. **Async/await/spawn use synchronous lowering.** `async function`, `await`, `spawn`, `JoinHandle.join()` implemented; async carries `[IO]`; `await` requires async (E0201); `spawn` runs its closure immediately and returns a completed handle. No real concurrency, scheduling, `'static`/Send checks, or async I/O suspension.
 7. **25 language packs** have translated keywords only.
 8. **Type checker, canonical AST, and LIR** remain partial.
 9. **lopm and lolsp** are not end-to-end tested.
