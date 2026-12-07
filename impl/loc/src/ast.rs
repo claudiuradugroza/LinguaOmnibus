@@ -25,6 +25,18 @@ pub enum Item {
     InterfaceDecl(InterfaceDecl),
     ImplDecl(ImplDecl),
     Import(Import),
+    MacroDecl(MacroDecl),
+}
+
+/// A macro declaration (`macro name(params): block`).
+/// Spec-0.1 hardening: expression + statement-block macros, syntax expansion
+/// before type checking; not hygienic; no compile-time evaluation.
+#[derive(Debug, Clone)]
+pub struct MacroDecl {
+    pub name: String,
+    pub params: Vec<String>,
+    pub body: Block,
+    pub span: Span,
 }
 
 /// An interface (trait) declaration.

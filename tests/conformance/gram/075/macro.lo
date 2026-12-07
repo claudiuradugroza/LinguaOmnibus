@@ -1,0 +1,35 @@
+# conformance/gram/macro/macro.lo
+# covers: macro declaration + invocation, expression + statement bodies,
+# nested macros, shadowing params, or-patterns N/A; no hygiene.
+#lingua: EN
+
+macro square(x):
+    x * x
+
+macro inc(x):
+    x + 1
+
+macro twice(x):
+    inc!(x) + inc!(x)
+
+macro print_twice(msg):
+    print(msg)
+    print(msg)
+
+macro id(x):
+    x
+
+function main() returns Unit:
+    var a = square!(3)
+    var b = square!(3 + 1)
+    var c = inc!(5)
+    var d = twice!(3)
+    var e = id!(42)
+    print(a)
+    print(b)
+    print(c)
+    print(d)
+    print(e)
+    print(square!(4))
+    print_twice!("hello")
+    return Unit

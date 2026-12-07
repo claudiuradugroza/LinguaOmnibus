@@ -26,6 +26,7 @@ python ci/verify-capabilities.py
 python ci/verify-tools.py
 python ci/verify-linguadb.py
 python ci/verify-lodoc.py
+python ci/verify-macros.py
 ```
 
 On Linux/macOS, drop the `.exe` suffix. The C and LLVM checks require
@@ -36,18 +37,19 @@ x86_64 check requires `clang` as the assembler/linker driver.
 
 | Check | Command | Result (2026-12-04) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **121 / 121 pass** (111 conformance, 10 negative) |
+| Conformance + negative tests | `lotest` | **122 / 122 pass** (112 conformance, 10 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **20 / 20** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **20 / 20** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **41 examples agree**, 10 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **35 examples agree**, 16 skipped |
 | `loc check` over examples | `loc check` loop | **51 / 51** files |
-| UTF-8 validity | `verify-utf8.py` | **311 files valid, no BOM/mojibake** |
+| UTF-8 validity | `verify-utf8.py` | **312 files valid, no BOM/mojibake** |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** |
 | Capability checking (SPEC-11) | `verify-capabilities.py` | sandbox + grants, lopm.toml, CLI, effect↔capability map, E0401 |
 | lofmt / lopm / lolsp | `verify-tools.py` | formatting + `--check` + `--ast`; package init/check/publish/install; LSP diagnostics/completion/hover/definition/formatting; 51 checks |
 | linguadb | `verify-linguadb.py` + `cargo test` | embedded persistent tables; WHERE; type checks; update/delete; Unicode; restart; ACID tx rollback/commit; concurrency; format; CLI |
 | lodoc | `verify-lodoc.py` + `cargo test` | `///` + `/** */`; rendering; `--output`; `--preserve-bidi`; Bidi strip; BOM-free UTF-8; multi-language keyword; no-docs |
+| macros | `verify-macros.py` | `macro` + `name!`; expression + block bodies; nested; shadowing; arity; unknown; recursion; C/LLVM/x86_64 |
 | Arabic / Chinese end-to-end | `loc check` + `loc run` | **both pass, C/LLVM/x86_64** |
 
 ## Claim 1: Keyword language does not change program structure
@@ -255,15 +257,15 @@ tool on `loc emit-lir` output instead.
 runs the negative tests and requires them to fail.
 
 ```text
-Total: 121, Passed: 121, Failed: 0
+Total: 122, Passed: 122, Failed: 0
 ```
 
-Conformance tests by prefix (111 total):
+Conformance tests by prefix (112 total):
 
 | Prefix | Tests | Prefix | Tests |
 |---|---:|---|---:|
 | `conv` | 37 | `mem` | 7 |
-| `gram` | 20 | `lir` | 5 |
+| `gram` | 21 | `lir` | 5 |
 | `lex` | 19 | `eff` | 4 |
 | `type` | 8 | `tool` | 2 |
 | `back` | 1 | `comp` | 1 |
@@ -281,7 +283,7 @@ Negative tests (10 total), all rejected as required:
 
 ## Claim 5: Encoding and keyword hygiene
 
-- `ci/verify-utf8.py`: **311 files** are valid UTF-8 without a BOM or common
+- `ci/verify-utf8.py`: **312 files** are valid UTF-8 without a BOM or common
   mojibake signatures (all `.lo` files, `keywords.json` packs, and public
   Markdown/HTML documents).
 - `ci/keyword_collision_check.py`: **30 packs** validated. One warning:

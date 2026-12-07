@@ -9,13 +9,13 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Check | Result (2026-12-06) |
 |---|---|
-| `lotest` | **121 / 121 pass** (111 conformance, 10 negative) |
+| `lotest` | **122 / 122 pass** (112 conformance, 10 negative) |
 | Cross-language LIR parity | **20 / 20** groups |
 | Cross-language AST/LIR parity | **20 / 20** groups |
 | C vs LLVM backend equivalence | **41 examples agree**, 10 skipped |
 | C vs native x86_64 equivalence | **35 examples agree**, 16 skipped |
 | `loc check` over examples | **51 / 51** files |
-| UTF-8 validity | **311 files valid, no BOM/mojibake** |
+| UTF-8 validity | **312 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
@@ -63,27 +63,27 @@ Notes:
 | Prefix | Tests | Prefix | Tests |
 |---|---:|---|---:|
 | `conv` | 37 | `mem` | 7 |
-| `gram` | 20 | `lir` | 5 |
+| `gram` | 21 | `lir` | 5 |
 | `lex` | 19 | `eff` | 4 |
 | `type` | 8 | `tool` | 2 |
 | `back` | 1 | `comp` | 1 |
 | `gov` | 1 | `ldb` | 2 |
 | `sec` | 2 | `std` | 2 |
 
-- **111** conformance tests, all passing.
+- **112** conformance tests, all passing.
 - **10** negative tests, all correctly rejected:
   `001_type_mismatch`, `002_undefined_var`, `003_missing_colon`,
   `004_bad_indent`, `005_type_mismatch`, `006_borrow_conflict`,
   `007_return_local_ref`, `008_return_mut_local_ref`,
   `009_return_borrowed_var`, `010_await_outside_async`.
-- **Total: 121 / 121.**
+- **Total: 122 / 122.**
 
 ## Toolchain
 
 | Component | Status |
 |---|---|
 | loc (compiler) | ✅ Functional (check, run, build, emit-lir, dump-ast) |
-| lotest (test runner) | ✅ Functional (121 tests) |
+| lotest (test runner) | ✅ Functional (122 tests) |
 | lofmt (formatter) | ⚠️ Safe formatting + `--check` + `--ast` (re-parse verify); leading indentation preserved |
 | lodoc (doc generator) | ✅ Implemented (LEX-084 + LEX-085; `///` + `/** */`; fn/struct/enum/interface/impl; Markdown; `--output`; `--preserve-bidi`; BOM-free UTF-8; e2e tested) |
 | lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install; local packaging + vendor; no remote registry or signing; end-to-end tested) |

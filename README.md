@@ -12,7 +12,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 
 [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-2c5282?style=flat-square)](LICENSE)
 [![spec-0.1](https://img.shields.io/badge/spec-0.1-2c5282?style=flat-square)](spec/00-conventions.md)
-[![tests](https://img.shields.io/badge/tests-121%20passing-2d6a4f?style=flat-square)](tests/)
+[![tests](https://img.shields.io/badge/tests-122%20passing-2d6a4f?style=flat-square)](tests/)
 [![backends](https://img.shields.io/badge/backends-4-2d6a4f?style=flat-square)](#backends)
 [![langpacks](https://img.shields.io/badge/langpacks-30-c9a961?style=flat-square)](langpacks/)
 [![Rust](https://img.shields.io/badge/Rust-1.75%2B-a8482a?style=flat-square)](impl/loc/)
@@ -57,7 +57,7 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 
 ### Verified capabilities
 
-- **121 tests** — 111 conformance + 10 negative, all passing (`lotest`)
+- **122 tests** — 112 conformance + 10 negative, all passing (`lotest`)
 - **Cross-language parity** — 20 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
 - **Backend equivalence** — C and LLVM agree on stdout and exit code for 41 supported-core examples; C and native x86_64 agree on 35 scalar-core examples
 - **30 language packs** — English, Romanian, French, Arabic, and Chinese are exercised by examples; 25 packs have translated keywords only
@@ -208,7 +208,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | Async/await, spawn | ✅ Implemented (synchronous lowering) | `async function`, `await`, `spawn(closure)`, `JoinHandle.join()`. Async functions auto-carry `[IO]`; `await` only inside async (E0201); effects checked. `await` returns the already-computed value; `spawn` evaluates the closure immediately and returns a completed handle; no true concurrency in spec-0.1. |
 | Pattern matching (match) | ✅ Implemented | Literal patterns (int, float, string, bool, char, null), `_` wildcard, identifier binding, or-patterns `a \| b`. First matching arm runs; arms checked in order. Tuple/struct/enum patterns are not implemented. |
 | Closures/lambdas | ✅ Frontend + LIR + backend codegen; non-escaping closures lowered to direct calls of `__closure_N` with captures as leading arguments |
-| Macros | 🔜 Planned |
+| Macros | ✅ Spec-0.1 subset | `macro name(params): block`, invoke `name!(args)`. Expression + statement-block bodies; nested macros; param shadowing; arity; unknown-macro; recursion guard (32). **Not hygienic**; args re-evaluated per `param` occurrence; injected names can capture; no compile-time eval, no pattern matching, no proc macros. |
 
 ---
 
@@ -232,7 +232,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | Tool | Status | Notes |
 |---|---|---|
 | loc (compiler) | ✅ Functional | build, run, check, dump-ast, emit-lir |
-| lotest (test runner) | ✅ Functional | 121 tests (111 conformance + 10 negative), all passing |
+| lotest (test runner) | ✅ Functional | 122 tests (112 conformance + 10 negative), all passing |
 | lopm (package manager) | ✅ Implemented subset | `init`, `check`, `list`, `version`, `publish`, `install`. `check`: loc.toml `[package]`, name, semver, BOM-free UTF-8, `.lo` `#lingua`. `publish`: verified local package staging `.lopm-packages/name-version/` (no remote registry/signing). `install`: local directory → `vendor/`, `--vendor`/`--offline`, `list`. `lopm test`, remote registry, package signature verification not implemented. End-to-end tested. |
 | lolsp (language server) | ✅ Implemented subset | JSON-RPC (Content-Length); diagnostics; completion (keywords + builtins + std.string/std.db + async/match/spawn); hover (builtins + local fn/var + keyword); definition (fn/var/struct/enum); full-document formatting; shutdown. Real-time incremental sync is full-document sync; no rename/refactor/code-actions; end-to-end tested. |
 | lofmt (formatter) | ✅ Safe formatting + `--check` + `--ast` | Trailing whitespace, leading/trailing blank lines, final newline, CRLF→LF. Leading indentation untouched. `--ast` verifies source + output re-parse. |

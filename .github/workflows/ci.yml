@@ -71,6 +71,8 @@ jobs:
         run: python ci/verify-lodoc.py
       - name: Run lodoc unit tests
         run: cargo test --release --manifest-path impl/lodoc/Cargo.toml
+      - name: Validate macros
+        run: python ci/verify-macros.py
       - name: Validate linguadb
         run: python ci/verify-linguadb.py
       - name: Run linguadb unit tests

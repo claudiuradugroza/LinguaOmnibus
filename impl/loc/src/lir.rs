@@ -136,6 +136,7 @@ impl LirEmitter {
                     self.emit_function_prefixed(m, &im.target);
                 }
             }
+            Item::MacroDecl(_) => {}
             _ => {}
         }
     }
@@ -1063,6 +1064,28 @@ impl LirEmitter {
                 // (synchronously evaluated) value returns it. Async functions
                 // run synchronously; there is no suspension point.
                 self.emit_expr(operand)
+            }
+            Expr::Block(b) => {
+                // Expression block: evaluate inner statements; value = trailing
+                // expression if present, else Unit. Used by macro expansion.
+                if let Some((last, rest)) = b.statements.split_last() {
+                    for stmt in rest {
+                        self.emit_statement(stmt);
+                    }
+                    match last {
+                        Statement::ExprStmt(e, _) => self.emit_expr(e),
+                        other => {
+                            self.emit_statement(other);
+                            let reg = self.new_reg();
+                            self.output.push_str(&format!("    {} = const.unit\n", reg));
+                            reg
+                        }
+                    }
+                } else {
+                    let reg = self.new_reg();
+                    self.output.push_str(&format!("    {} = const.unit\n", reg));
+                    reg
+                }
             }
             Expr::SpawnExpr { closure, .. } => {
                 // Spec-0.1 synchronous lowering: `spawn(closure)` evaluates

@@ -166,6 +166,7 @@ impl TypeChecker {
             Item::ConstDecl(c) => self.check_const(c),
             Item::VarDecl(v) => self.check_var(v),
             Item::Import(_) => Ok(()),
+            Item::MacroDecl(_) => Ok(()),   // expanded pre-check
         }
     }
 

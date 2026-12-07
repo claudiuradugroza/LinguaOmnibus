@@ -9,6 +9,7 @@ mod backend;
 mod error;
 mod langpack;
 mod lexer;
+mod macros;
 mod parser;
 mod type_checker;
 mod lir;
@@ -153,7 +154,7 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             let pack = detect_pack(&source, &repo_root)?;
             let lexer = lexer::Lexer::new(&source, pack.clone());
             let parser = parser::Parser::new(lexer);
-            let file_ast = parser.parse()?;
+            let file_ast = macros::expand_macros(&parser.parse()?)?;
             let mut tc = type_checker::TypeChecker::new();
             tc.set_capabilities(load_capabilities(&repo_root, &file, sandbox, &capabilities));
             tc.check(&file_ast)?;
@@ -166,7 +167,7 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             let pack = detect_pack(&source, &repo_root)?;
             let lexer = lexer::Lexer::new(&source, pack.clone());
             let parser = parser::Parser::new(lexer);
-            let file_ast = parser.parse()?;
+            let file_ast = macros::expand_macros(&parser.parse()?)?;
             let mut tc = type_checker::TypeChecker::new();
             tc.set_capabilities(load_capabilities(&repo_root, &file, sandbox, &capabilities));
             tc.check(&file_ast)?;
@@ -204,7 +205,7 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             let pack = detect_pack(&source, &repo_root)?;
             let lexer = lexer::Lexer::new(&source, pack.clone());
             let parser = parser::Parser::new(lexer);
-            let file_ast = parser.parse()?;
+            let file_ast = macros::expand_macros(&parser.parse()?)?;
             let mut tc = type_checker::TypeChecker::new();
             tc.set_capabilities(load_capabilities(&repo_root, &file, sandbox, &capabilities));
             tc.check(&file_ast)?;
@@ -253,7 +254,7 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             let pack = detect_pack(&source, &repo_root)?;
             let lexer = lexer::Lexer::new(&source, pack);
             let parser = parser::Parser::new(lexer);
-            let file_ast = parser.parse()?;
+            let file_ast = macros::expand_macros(&parser.parse()?)?;
             let mut emitter = lir::LirEmitter::new();
             let lir = emitter.emit(&file_ast);
             println!("{}", lir);
@@ -265,7 +266,7 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             let pack = detect_pack(&source, &repo_root)?;
             let lexer = lexer::Lexer::new(&source, pack);
             let parser = parser::Parser::new(lexer);
-            let file_ast = parser.parse()?;
+            let file_ast = macros::expand_macros(&parser.parse()?)?;
             let json = if canonical {
                 dump_ast_canonical(&file_ast)
             } else {
@@ -458,6 +459,7 @@ fn dump_item(item: &Item) -> String {
         Item::Import(im) => format!("{{\"kind\":\"Import\",\"path\":\"{}\"}}", im.path),
         Item::InterfaceDecl(i) => format!("{{\"kind\":\"InterfaceDecl\",\"name\":\"{}\"}}", i.name),
         Item::ImplDecl(im) => format!("{{\"kind\":\"ImplDecl\",\"target\":\"{}\"}}", im.target),
+        Item::MacroDecl(m) => format!("{{\"kind\":\"MacroDecl\",\"name\":\"{}\"}}", m.name),
     }
 }
 

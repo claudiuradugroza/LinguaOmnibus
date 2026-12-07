@@ -334,6 +334,37 @@ impl Parser {
                 Ok(Item::FunctionDecl(self.parse_function_decl(true)?))
             }
             Token::Ident(s) => {
+                // Macro declaration: `macro name(params): block`
+                if s == "macro" {
+                    self.advance(); // consume 'macro'
+                    let name = match self.advance() {
+                        Token::Ident(n) => n,
+                        Token::Keyword(n) => n,
+                        t => return Err(LocError::Internal(format!("expected macro name, got {:?}", t))),
+                    };
+                    self.expect(&Token::LParen)?;
+                    let mut params = Vec::new();
+                    if !matches!(self.peek(), Token::RParen) {
+                        loop {
+                            let pname = match self.advance() {
+                                Token::Ident(pn) => pn,
+                                Token::Keyword(pn) => pn,
+                                t => return Err(LocError::Internal(format!("expected macro param, got {:?}", t))),
+                            };
+                            params.push(pname);
+                            if matches!(self.peek(), Token::Comma) {
+                                self.advance();
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                    self.expect(&Token::RParen)?;
+                    self.expect(&Token::Colon)?;
+                    self.eat_newlines();
+                    let body = self.parse_block()?;
+                    return Ok(Item::MacroDecl(MacroDecl { name, params, body, span: Span::default() }));
+                }
                 if s.starts_with("__pragma_") || s.starts_with("__directive_") || s.starts_with("__lingua_") {
                     self.advance();
                     return self.parse_item();
@@ -1488,6 +1519,36 @@ impl Parser {
                     }
                     self.expect(&Token::RParen)?;
                     expr = Expr::Call { callee: Box::new(expr), args, span: Span::default() };
+                }
+                // Macro invocation suffix: `name!(args)`
+                Token::Not => {
+                    if let Expr::Ident(name, _) = expr.clone() {
+                        // Peek: `!` must be followed by `(` for macro call.
+                        // (LO `!` is unary-not elsewhere; postfix `name!`
+                        // here only produces macro syntax; unknown `name!`
+                        // reports a clear error at expansion.)
+                        self.advance(); // consume !
+                        self.expect(&Token::LParen)?;
+                        let mut args = Vec::new();
+                        if !matches!(self.peek(), Token::RParen) {
+                            loop {
+                                args.push(self.parse_expr()?);
+                                if matches!(self.peek(), Token::Comma) {
+                                    self.advance();
+                                } else {
+                                    break;
+                                }
+                            }
+                        }
+                        self.expect(&Token::RParen)?;
+                        expr = Expr::Call {
+                            callee: Box::new(Expr::Ident(format!("{}!", name), Span::default())),
+                            args,
+                            span: Span::default(),
+                        };
+                    } else {
+                        break;
+                    }
                 }
                 Token::LBracket => {
                     self.advance();
