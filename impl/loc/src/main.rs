@@ -181,6 +181,13 @@ fn run_command(cmd: Commands) -> LocResult<()> {
                     let output_path = file.with_extension("bin");
                     std::fs::write(&output_path, &binary)
                         .map_err(|e| error::LocError::IoError(format!("cannot write binary: {}", e)))?;
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let mut perms = std::fs::metadata(&output_path)?.permissions();
+                        perms.set_mode(0o755);
+                        std::fs::set_permissions(&output_path, perms)?;
+                    }
                     println!("Built: {} ({} bytes)", output_path.display(), binary.len());
                     Ok(())
                 }
