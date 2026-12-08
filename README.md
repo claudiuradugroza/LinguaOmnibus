@@ -195,8 +195,8 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 | Variables, constants | ✅ |
 | Assignment (including in loops) | ✅ (memory slots) |
 | Arrays (syntax) | ✅ syntax/type-check; C and LLVM lower `alloca [elem; len]` plus per-element `store`, typed `index` |
-| SIMD vector types (f32x4, i32x4, ...) | ⚠️ Syntax parsed; C/LLVM backends reject SIMD LIR ops (`vconst`, `vadd`, etc.) explicitly; standalone SIMD C kernels exist in `stdlib/simd/` but are not wired into backend codegen. |
-| SIMD operations (+, -, *, / on vectors) | ⚠️ Rejected by C and LLVM backends with explicit error; not in backend-equivalence testing. |
+| SIMD vector types (f32x4, i32x4, ...) | ✅ Parsed and type-checked; C backend emits SSE/AVX intrinsics (`_mm_set_ps`, `_mm_add_ps`, etc.); LLVM backend emits `<4 x float>` vector IR with `fadd`/`fsub`/`fmul`/`fdiv`; x86_64 native backend rejects explicitly. |
+| SIMD operations (+, -, *, / on vectors) | ✅ C backend: SSE/AVX intrinsics per element type; LLVM backend: `<N x ty>` vector arithmetic; x86_64 native backend: rejected explicitly. |
 | Generics (basic) | ✅ (type params on functions/structs) |
 | Interfaces/traits | ✅ basic (parse, type-check, codegen) |
 | FFI (extern function) | ✅ declarations; linking depends on external symbols |

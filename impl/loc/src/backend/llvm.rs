@@ -766,6 +766,12 @@ impl<'a> FnGen<'a> {
                 }
                 "const.float" => {
                     let val = rhs["const.float".len()..].trim();
+                    // Ensure the constant is a proper floating-point literal.
+                    let val = if val.contains('.') {
+                        val.to_string()
+                    } else {
+                        format!("{}.0", val)
+                    };
                     out.push_str(&format!("  %{} = fadd double 0.0, {}\n", lhs, val));
                     self.values.insert(lhs, LlTy::F64);
                 }
@@ -1066,11 +1072,164 @@ impl<'a> FnGen<'a> {
                 "call" => {
                     self.emit_call(Some(&lhs), line, out)?;
                 }
-                "vconst" | "vadd" | "vsub" | "vmul" | "vdiv" => {
-                    return Err(BackendError::UnsupportedInstruction(format!(
-                        "SIMD operation `{}` is not implemented in scalar LLVM backend",
-                        op
-                    )));
+                "vconst" => {
+                    let args = split_args(rhs[op.len()..].trim());
+                    if args.is_empty() {
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "vconst requires at least one element: {}",
+                            line
+                        )));
+                    }
+                    // Infer element type from the first argument.
+                    let first = sanitize_reg(args[0]);
+                    let first_ty = self.value_type(&first)?;
+                    if !first_ty.is_int() && !first_ty.is_float() {
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "vconst element `{}` is not a scalar: {}",
+                            first, line
+                        )));
+                    }
+
+                    // Match the type checker's VecLit inference:
+                    //   2 x f64 → <2 x double> (v2f64)
+                    //   4 x any  → <4 x float> (v4f32)
+                    //   8 x any  → <8 x float> (v8f32)
+                    let (vec_len, target_elem_ty) = match (first_ty.clone(), args.len()) {
+                        (LlTy::F64, 2) => (2, LlTy::F64),
+                        (_, 4) => (4, LlTy::F32),
+                        (_, 8) => (8, LlTy::F32),
+                        (ty, n) => {
+                            return Err(BackendError::UnsupportedInstruction(format!(
+                                "unsupported vector element count {} for type {:?} in vconst",
+                                n, ty
+                            )))
+                        }
+                    };
+                    let vec_ty = LlTy::Vec(vec_len, Box::new(target_elem_ty.clone()));
+                    let target_elem_ir = target_elem_ty.ir();
+
+                    // Build vector element-by-element with insertelement,
+                    // starting from `undef`. Convert each element to the target
+                    // element type if needed.
+                    let mut current: String = "undef".into();
+                    for (i, arg) in args.iter().enumerate() {
+                        let arg_reg = sanitize_reg(arg);
+                        let arg_ty = self.value_type(&arg_reg)?;
+                        let elem_expr = if arg_ty == target_elem_ty {
+                            format!("%{}", arg_reg)
+                        } else {
+                            // Convert (e.g. double → float) before insertion.
+                            let tmp = self.fresh();
+                            out.push_str(&format!(
+                                "  %{} = {} {} %{} to {}\n",
+                                tmp,
+                                if arg_ty.is_float() && target_elem_ty.is_float() {
+                                    "fptrunc"
+                                } else if arg_ty.is_int() && target_elem_ty.is_int() {
+                                    if arg_ty.bit_width() > target_elem_ty.bit_width() {
+                                        "trunc"
+                                    } else {
+                                        "sext"
+                                    }
+                                } else if arg_ty.is_float() && target_elem_ty.is_int() {
+                                    "fptosi"
+                                } else if arg_ty.is_int() && target_elem_ty.is_float() {
+                                    "sitofp"
+                                } else {
+                                    return Err(BackendError::UnsupportedInstruction(format!(
+                                        "cannot convert {:?} to {:?} in vconst",
+                                        arg_ty, target_elem_ty
+                                    )));
+                                },
+                                arg_ty.ir(),
+                                arg_reg,
+                                target_elem_ty.ir()
+                            ));
+                            format!("%{}", tmp)
+                        };
+                        let tmp = self.fresh();
+                        out.push_str(&format!(
+                            "  %{} = insertelement {} {}, {} {}, i32 {}\n",
+                            tmp,
+                            vec_ty.ir(),
+                            current,
+                            target_elem_ir,
+                            elem_expr,
+                            i
+                        ));
+                        current = format!("%{}", tmp);
+                    }
+                    // Materialize the final vector into `lhs` via bitcast.
+                    out.push_str(&format!(
+                        "  %{} = bitcast {} {} to {}\n",
+                        lhs,
+                        vec_ty.ir(),
+                        current,
+                        vec_ty.ir()
+                    ));
+                    self.values.insert(lhs, vec_ty);
+                }
+                "vadd" | "vsub" | "vmul" | "vdiv" => {
+                    let args = split_args(rhs[op.len()..].trim());
+                    if args.len() < 2 {
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "malformed SIMD op (expected 2 args): {}",
+                            line
+                        )));
+                    }
+                    let a = sanitize_reg(args[0]);
+                    let b = sanitize_reg(args[1]);
+                    let a_ty = self.value_type(&a)?;
+                    let b_ty = self.value_type(&b)?;
+
+                    // Both operands must be vectors of the same type.
+                    let vec_ty = match (&a_ty, &b_ty) {
+                        (LlTy::Vec(len_a, elem_a), LlTy::Vec(len_b, elem_b))
+                            if len_a == len_b && elem_a == elem_b =>
+                        {
+                            LlTy::Vec(*len_a, elem_a.clone())
+                        }
+                        _ => {
+                            return Err(BackendError::UnsupportedInstruction(format!(
+                                "type mismatch in SIMD op `{}`", line
+                            )))
+                        }
+                    };
+
+                    let elem_ty = match &vec_ty {
+                        LlTy::Vec(_, elem) => elem.as_ref().clone(),
+                        _ => {
+                            return Err(BackendError::UnsupportedInstruction(format!(
+                                "expected vector type for SIMD op `{}`", line
+                            )))
+                        }
+                    };
+
+                    let instr = match op {
+                        "vadd" => {
+                            if elem_ty.is_float() { "fadd" } else { "add" }
+                        }
+                        "vsub" => {
+                            if elem_ty.is_float() { "fsub" } else { "sub" }
+                        }
+                        "vmul" => {
+                            if elem_ty.is_float() { "fmul" } else { "mul" }
+                        }
+                        "vdiv" => {
+                            if elem_ty.is_float() {
+                                "fdiv"
+                            } else {
+                                "sdiv"
+                            }
+                        }
+                        _ => unreachable!(),
+                    };
+
+                    out.push_str(&format!(
+                        "  %{} = {} {} %{}, %{}\n",
+                        lhs, instr, vec_ty.ir(), a, b
+                    ));
+                    self.values.insert(lhs, vec_ty);
                 }
                 other => {
                     return Err(BackendError::UnsupportedInstruction(format!(

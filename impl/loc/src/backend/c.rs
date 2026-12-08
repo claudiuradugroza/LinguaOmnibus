@@ -277,7 +277,8 @@ enum CType {
     Str,
     Ptr(Box<CType>),
     Array(Box<CType>, usize),
-    Simd(String),
+    /// (intrinsic type name, element kind: "f32", "f64", "i32", "i64")
+    Simd(String, String),
     Opaque,
 }
 
@@ -761,10 +762,220 @@ impl CBackend {
                     return self.emit_call(Some(&lhs), instr, ctx);
                 }
                 "vconst" | "vadd" | "vsub" | "vmul" | "vdiv" => {
-                    return Err(BackendError::UnsupportedInstruction(format!(
-                        "SIMD operation `{}` is not implemented in scalar C backend; use `--backend llvm`",
-                        op
-                    )));
+                    let args = split_args(rhs[op.len()..].trim());
+
+                    match op {
+                        "vconst" => {
+                            if args.is_empty() {
+                                return Err(BackendError::UnsupportedInstruction(format!(
+                                    "vconst requires at least one element: {}",
+                                    instr
+                                )));
+                            }
+                            // Infer SIMD type from the first operand's type + element count.
+                            let first = self.sanitize_reg(args[0]);
+                            let first_ty = ctx.values.get(&first).cloned().ok_or_else(|| {
+                                BackendError::UnsupportedInstruction(format!(
+                                    "unknown type for operand `%{}` in `{}`",
+                                    first, instr
+                                ))
+                            })?;
+
+                            let (simd_name, elem_kind) = match &first_ty {
+                                CType::F32 | CType::F64 => match args.len() {
+                                    4 => ("__m128".to_string(), "f32".to_string()),
+                                    2 => ("__m128d".to_string(), "f64".to_string()),
+                                    8 => ("__m256".to_string(), "f32".to_string()),
+                                    n => {
+                                        return Err(BackendError::UnsupportedInstruction(format!(
+                                            "unsupported float vector size {} for vconst",
+                                            n
+                                        )))
+                                    }
+                                },
+                                CType::I32 => match args.len() {
+                                    4 => ("__m128i".to_string(), "i32".to_string()),
+                                    8 => ("__m256i".to_string(), "i32".to_string()),
+                                    n => {
+                                        return Err(BackendError::UnsupportedInstruction(format!(
+                                            "unsupported int32 vector size {} for vconst",
+                                            n
+                                        )))
+                                    }
+                                },
+                                CType::I64 => match args.len() {
+                                    2 => ("__m128i".to_string(), "i64".to_string()),
+                                    n => {
+                                        return Err(BackendError::UnsupportedInstruction(format!(
+                                            "unsupported int64 vector size {} for vconst",
+                                            n
+                                        )))
+                                    }
+                                },
+                                _ => {
+                                    return Err(BackendError::UnsupportedInstruction(format!(
+                                        "unsupported element type `{:?}` for vconst",
+                                        first_ty
+                                    )))
+                                }
+                            };
+
+                            // _mm_set_* intrinsics take arguments in reverse order:
+                            // first argument becomes the last vector element.
+                            let reversed: Vec<String> = args
+                                .iter()
+                                .rev()
+                                .map(|s| self.sanitize_reg(s))
+                                .collect();
+                            let elem_list = reversed.join(", ");
+
+                            let intrinsic = match simd_name.as_str() {
+                                "__m128" => "_mm_set_ps",
+                                "__m256" => "_mm256_set_ps",
+                                "__m128d" => "_mm_set_pd",
+                                "__m128i" if args.len() == 4 => "_mm_set_epi32",
+                                "__m128i" if args.len() == 2 => "_mm_set_epi64x",
+                                "__m256i" => "_mm256_set_epi32",
+                                _ => {
+                                    return Err(BackendError::UnsupportedInstruction(format!(
+                                        "unsupported SIMD type `{}` with {} elements for vconst",
+                                        simd_name, args.len()
+                                    )))
+                                }
+                            };
+
+                            let ty = CType::Simd(simd_name.clone(), elem_kind.clone());
+                            ctx.values.insert(lhs.clone(), ty.clone());
+                            return Ok(format!(
+                                "    {} = {}({});",
+                                c_decl(&lhs, &ty),
+                                intrinsic,
+                                elem_list
+                            ));
+                        }
+                        "vadd" | "vsub" | "vmul" | "vdiv" => {
+                            if args.len() < 2 {
+                                return Err(BackendError::UnsupportedInstruction(format!(
+                                    "malformed SIMD op (expected 2 args): {}",
+                                    instr
+                                )));
+                            }
+                            let a = self.sanitize_reg(args[0]);
+                            let b = self.sanitize_reg(args[1]);
+                            let a_ty = ctx.values.get(&a).cloned().ok_or_else(|| {
+                                BackendError::UnsupportedInstruction(format!(
+                                    "unknown type for operand `%{}` in `{}`",
+                                    a, instr
+                                ))
+                            })?;
+                            let b_ty = ctx.values.get(&b).cloned().ok_or_else(|| {
+                                BackendError::UnsupportedInstruction(format!(
+                                    "unknown type for operand `%{}` in `{}`",
+                                    b, instr
+                                ))
+                            })?;
+
+                            // Both operands must have the same SIMD type.
+                            if a_ty != b_ty {
+                                return Err(BackendError::UnsupportedInstruction(format!(
+                                    "type mismatch in SIMD op `{}`", instr
+                                )));
+                            }
+
+                            let (simd_name, elem_kind) = match &a_ty {
+                                CType::Simd(name, kind) => (name.clone(), kind.clone()),
+                                _ => {
+                                    return Err(BackendError::UnsupportedInstruction(format!(
+                                        "expected SIMD type for operands in `{}`",
+                                        instr
+                                    )))
+                                }
+                            };
+
+                            // Result type matches operand type.
+                            let ty = a_ty.clone();
+                            ctx.values.insert(lhs.clone(), ty.clone());
+
+                            let (add_intrinsic, sub_intrinsic, mul_intrinsic, div_intrinsic) =
+                                match simd_name.as_str() {
+                                    "__m128" => (
+                                        "_mm_add_ps",
+                                        "_mm_sub_ps",
+                                        "_mm_mul_ps",
+                                        Some("_mm_div_ps"),
+                                    ),
+                                    "__m256" => (
+                                        "_mm256_add_ps",
+                                        "_mm256_sub_ps",
+                                        "_mm256_mul_ps",
+                                        Some("_mm256_div_ps"),
+                                    ),
+                                    "__m128d" => (
+                                        "_mm_add_pd",
+                                        "_mm_sub_pd",
+                                        "_mm_mul_pd",
+                                        Some("_mm_div_pd"),
+                                    ),
+                                    "__m128i" => match elem_kind.as_str() {
+                                        "i32" => (
+                                            "_mm_add_epi32",
+                                            "_mm_sub_epi32",
+                                            "_mm_mullo_epi32",
+                                            None,
+                                        ),
+                                        "i64" => (
+                                            "_mm_add_epi64",
+                                            "_mm_sub_epi64",
+                                            "_mm_mul_epi64",
+                                            None,
+                                        ),
+                                        _ => {
+                                            return Err(BackendError::UnsupportedInstruction(format!(
+                                                "unsupported element kind `{}` for `__m128i`",
+                                                elem_kind
+                                            )))
+                                        }
+                                    },
+                                    "__m256i" => (
+                                        "_mm256_add_epi32",
+                                        "_mm256_sub_epi32",
+                                        "_mm256_mullo_epi32",
+                                        None,
+                                    ),
+                                    _ => {
+                                        return Err(BackendError::UnsupportedInstruction(format!(
+                                            "unsupported SIMD type `{}` for `{}`",
+                                            simd_name, op
+                                        )))
+                                    }
+                                };
+
+                            let intrinsic = match op {
+                                "vadd" => add_intrinsic.to_string(),
+                                "vsub" => sub_intrinsic.to_string(),
+                                "vmul" => mul_intrinsic.to_string(),
+                                "vdiv" => match div_intrinsic {
+                                    Some(d) => d.to_string(),
+                                    None => {
+                                        return Err(BackendError::UnsupportedInstruction(format!(
+                                            "vector integer division (`vdiv`) has no SIMD intrinsic for `{}`",
+                                            simd_name
+                                        )))
+                                    }
+                                },
+                                _ => unreachable!(),
+                            };
+
+                            return Ok(format!(
+                                "    {} = {}({}, {});",
+                                c_decl(&lhs, &ty),
+                                intrinsic,
+                                a,
+                                b
+                            ));
+                        }
+                        _ => unreachable!(),
+                    }
                 }
                 other => {
                     return Err(BackendError::UnsupportedInstruction(format!(
@@ -1024,12 +1235,12 @@ fn parse_lir_type(raw: &str) -> CType {
         "byte" => CType::U8,
         "unit" => CType::Void,
         "string" | "str" => CType::Str,
-        "v4f32" => CType::Simd("__m128".into()),
-        "v8f32" => CType::Simd("__m256".into()),
-        "v2f64" => CType::Simd("__m128d".into()),
-        "v4i32" => CType::Simd("__m128i".into()),
-        "v8i32" => CType::Simd("__m256i".into()),
-        "v2i64" => CType::Simd("__m128i".into()),
+        "v4f32" => CType::Simd("__m128".into(), "f32".into()),
+        "v8f32" => CType::Simd("__m256".into(), "f32".into()),
+        "v2f64" => CType::Simd("__m128d".into(), "f64".into()),
+        "v4i32" => CType::Simd("__m128i".into(), "i32".into()),
+        "v8i32" => CType::Simd("__m256i".into(), "i32".into()),
+        "v2i64" => CType::Simd("__m128i".into(), "i64".into()),
         _ => CType::Opaque,
     }
 }
@@ -1053,7 +1264,7 @@ fn c_type_name(ty: &CType) -> String {
         CType::Str => "const char*".into(),
         CType::Ptr(inner) => format!("{}*", c_type_name(inner)),
         CType::Array(elem, len) => format!("{}[{}]", c_type_name(elem), len.max(&1)),
-        CType::Simd(name) => name.clone(),
+        CType::Simd(name, _) => name.clone(),
         CType::Opaque => "int64_t".into(),
     }
 }
@@ -1070,13 +1281,13 @@ fn c_decl(name: &str, ty: &CType) -> String {
 fn c_default_init(ty: &CType) -> &'static str {
     match ty {
         CType::Array(_, _) => " = {0};",
-        CType::Simd(name) if name.contains("256") && name.contains('i') => {
+        CType::Simd(name, _) if name.contains("256") && name.contains('i') => {
             " = _mm256_setzero_si256();"
         }
-        CType::Simd(name) if name.contains("256") => " = _mm256_setzero_ps();",
-        CType::Simd(name) if name.contains("128d") => " = _mm_setzero_pd();",
-        CType::Simd(name) if name.contains("128i") => " = _mm_setzero_si128();",
-        CType::Simd(_) => " = _mm_setzero_ps();",
+        CType::Simd(name, _) if name.contains("256") => " = _mm256_setzero_ps();",
+        CType::Simd(name, _) if name.contains("128d") => " = _mm_setzero_pd();",
+        CType::Simd(name, _) if name.contains("128i") => " = _mm_setzero_si128();",
+        CType::Simd(_, _) => " = _mm_setzero_ps();",
         _ => " = 0;",
     }
 }
@@ -1100,7 +1311,7 @@ fn c_return_type(ty: &CType) -> &'static str {
         CType::Str => "const char*",
         CType::Ptr(_) => "void*",
         CType::Array(_, _) => "void*",
-        CType::Simd(_) => "void*",
+        CType::Simd(_, _) => "void*",
         CType::Opaque => "int64_t",
     }
 }
@@ -1153,7 +1364,7 @@ fn c_print_format(ty: &CType, name: &str) -> (String, String) {
         CType::Bool | CType::I8 | CType::I16 | CType::I32 | CType::U8 | CType::U16
         | CType::U32 | CType::Unit => ("%d\\n".into(), format!("(int){}", name)),
         CType::Void => ("%d\\n".into(), "0".into()),
-        CType::Simd(_) => ("%d\\n".into(), "0".into()),
+        CType::Simd(_, _) => ("%d\\n".into(), "0".into()),
         CType::Opaque => ("%lld\\n".into(), format!("(long long){}", name)),
     }
 }
