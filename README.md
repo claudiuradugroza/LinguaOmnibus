@@ -60,7 +60,7 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 - **122 tests** — 112 conformance + 10 negative, all passing (`lotest`)
 - **Cross-language parity** — 20 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
 - **Backend equivalence** — C and LLVM agree on stdout and exit code for 41 supported-core examples; C and native x86_64 agree on 35 scalar-core examples
-- **30 language packs** — English, Romanian, French, Arabic, and Chinese are exercised by examples; 25 packs have translated keywords only
+- **30 language packs** — English, Romanian, French, Arabic, Chinese, Russian, and Japanese are exercised by examples; 23 packs have translated keywords only
 - **Arabic and Chinese** — parse, type-check, run, and print correct output; both are in the backend-equivalence set
 - **FFI** — `extern function` declarations are parsed and emitted; linking depends on the external symbols
 - **SIMD** — vector types (`f32x4`, `i32x4`, etc.) and SSE/AVX kernels via FFI
@@ -187,7 +187,7 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 
 | Feature | Status |
 |---|---|
-| Keywords in 30 languages | ✅ (en, ro, fr, ar, zh exercised by examples; 25 translated only) |
+| Keywords in 30 languages | ✅ (en, ro, fr, ar, zh, ru, ja exercised by examples; 23 translated only) |
 | Indentation-based blocks | ✅ Production |
 | Multi-word keywords (UTF-8) | ✅ |
 | Functions, structs, enums | ✅ |

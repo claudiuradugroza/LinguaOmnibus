@@ -45,7 +45,7 @@ x86_64 check requires `clang` as the assembler/linker driver.
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **41 examples agree**, 10 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **35 examples agree**, 16 skipped |
 | `loc check` over examples | `loc check` loop | **51 / 51** files |
-| UTF-8 validity | `verify-utf8.py` | **312 files valid, no BOM/mojibake** |
+| UTF-8 validity | `verify-utf8.py` | **316 files valid, no BOM/mojibake** |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** |
 | Capability checking (SPEC-11) | `verify-capabilities.py` | sandbox + grants, lopm.toml, CLI, effect↔capability map, E0401 |
 | lofmt / lopm / lolsp | `verify-tools.py` | formatting + `--check` + `--ast`; package init/check/publish/install; LSP diagnostics/completion/hover/definition/formatting; 51 checks |
@@ -287,7 +287,7 @@ Negative tests (10 total), all rejected as required:
 
 ## Claim 5: Encoding and keyword hygiene
 
-- `ci/verify-utf8.py`: **312 files** are valid UTF-8 without a BOM or common
+- `ci/verify-utf8.py`: **316 files** are valid UTF-8 without a BOM or common
   mojibake signatures (all `.lo` files, `keywords.json` packs, and public
   Markdown/HTML documents).
 - `ci/keyword_collision_check.py`: **30 packs** validated. One warning:

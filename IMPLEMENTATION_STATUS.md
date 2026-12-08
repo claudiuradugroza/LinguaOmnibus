@@ -15,14 +15,14 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | C vs LLVM backend equivalence | **41 examples agree**, 10 skipped |
 | C vs native x86_64 equivalence | **35 examples agree**, 16 skipped |
 | `loc check` over examples | **51 / 51** files |
-| UTF-8 validity | **312 files valid, no BOM/mojibake** |
+| UTF-8 validity | **316 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
 
 | Functionality | Specified | Implemented | Tested |
 |---|---|---|---|
-| Lexer (30 packs) | Yes | Yes | Yes (en, ro, fr, ar, zh examples) |
+| Lexer (30 packs) | Yes | Yes | Yes (en, ro, fr, ar, zh, ru, ja examples) |
 | Parser | Yes | Yes | Yes |
 | Type checker | Yes | Partial | Partial |
 | Canonical AST (`dump-ast --canonical`) | Yes | Partial | Partial |
@@ -48,12 +48,12 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Status | Packs |
 |---|---|
-| ✅ End-to-end (examples, parity, backend equivalence) | **en, ro, fr, ar, zh** |
+| ✅ End-to-end (examples, parity, backend equivalence) | **en, ro, fr, ar, zh, ru, ja** |
 | ⚠️ Translated keywords only, no end-to-end tests | de, es, ja, pt, it, nl, pl, ru, ko, hi, tr, sv, da, no, fi, cs, hu, el, he, th, vi, id, uk, bg, hr |
 
 Notes:
 
-- **Arabic (ar)** and **Chinese (zh)** have hello-world and fibonacci variants.
+- **Arabic (ar)**, **Chinese (zh)**, **Russian (ru)**, and **Japanese (ja)** have hello-world and fibonacci variants.
   Both pass `loc check`, `loc run`, AST/LIR parity, and C/LLVM equivalence.
 - **French (fr)** is exercised by six example groups and passes AST/LIR parity;
   `hello-fr` is in the backend-equivalence set.
@@ -127,7 +127,7 @@ Notes:
    public Markdown/HTML documents.
 5. **Effects enforced** at type-check time: undeclared effects rejected (E0501), effect mismatch on assignment rejected (E0101). Quantum blocks require [QUANTUM]; file I/O builtins require [IO].
 6. **Async/await/spawn use synchronous lowering.** `async function`, `await`, `spawn`, `JoinHandle.join()` implemented; async carries `[IO]`; `await` requires async (E0201); `spawn` runs its closure immediately and returns a completed handle. No real concurrency, scheduling, `'static`/Send checks, or async I/O suspension.
-7. **25 language packs** have translated keywords only.
+7. **23 language packs** have translated keywords only.
 8. **Type checker, canonical AST, and LIR** remain partial.
 9. **lopm remote registry, signing, `lopm test`, lolsp rename/refactor** are not implemented.
 10. **QASM is not integrated into `loc build`.** `--backend qasm3` currently
