@@ -1,0 +1,11 @@
+# negative: use after move — M0101_use_after_move (SPEC-01 MEM-012)
+#lingua: EN
+
+function consume(s: string) returns Unit:
+    return ()
+
+function main() returns Unit:
+    var s1: string = "hello"
+    consume(s1)          # s1 este mutat (string e non-Copy)
+    print(s1)            # EROARE: use of moved binding 's1'
+    return ()

@@ -35,32 +35,30 @@ On Linux/macOS, drop the `.exe` suffix. The C and LLVM checks require
 `clang` on `PATH`; the C backend also tries `gcc`, `cc`, and `tcc`. The native
 x86_64 check requires `clang` as the assembler/linker driver.
 
-## Verified today
+## Verification results
 
-| Check | Command | Result (2026-12-07) |
+The authoritative verification results table is in
+[`docs/STATUS.md`](STATUS.md#verification-results). The table below is
+reproduced here for convenience; `docs/STATUS.md` is the source of truth.
+
+| Check | Command | Result (2026-12-08) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **122 / 122 pass** (112 conformance, 10 negative) |
+| Conformance + negative tests | `lotest` | **124 / 124 pass** (112 conformance, 12 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **20 / 20** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **20 / 20** groups |
-| C vs LLVM behavior | `verify-backend-equivalence.py` | **41 examples agree**, 10 skipped |
-| C vs native x86_64 behavior | `verify-x86_64.py` | **35 examples agree**, 16 skipped |
+| C vs LLVM behavior | `verify-backend-equivalence.py` | **45 examples agree**, 10 skipped |
+| C vs native x86_64 behavior | `verify-x86_64.py` | **39 examples agree**, 16 skipped |
 | `loc check` over examples | `loc check` loop | **51 / 51** files |
-| UTF-8 validity | `verify-utf8.py` | **316 files valid, no BOM/mojibake** |
-| Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** |
-| Capability checking (SPEC-11) | `verify-capabilities.py` | sandbox + grants, lopm.toml, CLI, effect↔capability map, E0401 |
-| lofmt / lopm / lolsp | `verify-tools.py` | formatting + `--check` + `--ast`; package init/check/publish/install; LSP diagnostics/completion/hover/definition/formatting; 51 checks |
-| linguadb | `verify-linguadb.py` + `cargo test` | embedded persistent tables; WHERE; type checks; update/delete; Unicode; restart; ACID tx rollback/commit; concurrency; format; CLI |
-| lodoc | `verify-lodoc.py` + `cargo test` | `///` + `/** */`; rendering; `--output`; `--preserve-bidi`; Bidi strip; BOM-free UTF-8; multi-language keyword; no-docs |
-| macros | `verify-macros.py` | `macro` + `name!`; expression + block bodies; nested; shadowing; arity; unknown; recursion; C/LLVM/x86_64 |
-| PowerPC64 | `verify-powerpc.py` + `cargo test` + `backend-powerpc.yml` | scalar emission; prologue/epilogue; recursion; loops; calls; printf; reject arrays/float; not runnable |
-| ARM64 + RISC-V | `verify-arm64-riscv.py` + `cargo test` + `backend-arm64.yml` + `backend-riscv.yml` + `ci.yml` `Validate ARM64 + RISC-V emission` | scalar emission; prologue/epilogue; recursion; loops; calls; printf; `%ld` + `%s`; back-branches; string constants; reject arrays/floats/quantum; `clang -c` syntax checks where target available; no QEMU/cross-linker; not runnable |
-| Arabic / Chinese end-to-end | `loc check` + `loc run` | **both pass, C/LLVM/x86_64** |
+| UTF-8 validity | `verify-utf8.py` | **319 files valid**, no BOM/mojibake |
+| Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
+| PowerPC64 scalar emission | `verify-powerpc.py` + `cargo test` + `backend-powerpc.yml` | scalar emission; not runnable |
+| ARM64 + RISC-V scalar emission | `verify-arm64-riscv.py` + `cargo test` + `backend-arm64.yml` + `backend-riscv.yml` | scalar emission; not runnable |
 
 ## Claim 1: Keyword language does not change program structure
 
-**Claim:** the same program written with English, Romanian, French, Arabic, or
-Chinese keywords produces the same canonical AST shape and the same LIR
-structure.
+**Claim:** the same program written with English, Romanian, French, Arabic,
+Chinese, Russian, or Japanese keywords produces the same canonical AST shape
+and the same LIR structure.
 
 **Verification:** `ci/verify-lir-parity.py` and `ci/verify-semantic-parity.py`.
 
@@ -82,8 +80,8 @@ after string normalization.
 
 **Result:** all 20 multi-language example groups pass. This includes:
 
-- `hello-world`: **5 variants** — English, Romanian, French, Arabic, Chinese.
-- `fibonacci`: **4 variants** — English, Romanian, Arabic, Chinese.
+- `hello-world`: **7 variants** — English, Romanian, French, Arabic, Chinese, Russian, Japanese.
+- `fibonacci`: **6 variants** — English, Romanian, Arabic, Chinese, Russian, Japanese.
 - 17 further groups (arrays, bell, borrow, cli-tool, closure, database, enums,
   functions, http-server, if-else, json-parser, option, quantum, structs,
   variables, visitor, while-loop).
@@ -165,7 +163,7 @@ same stdout and exit code for the same LIR.
 a private temporary directory with both backends, runs both binaries with a
 10-second timeout, and compares `(exit code, stdout)`.
 
-**Result:** 41 examples agree; 10 are skipped.
+**Result:** 45 examples agree; 10 are skipped.
 
 Supported stems:
 
@@ -211,7 +209,7 @@ The native backend is checked separately by `ci/verify-x86_64.py`, which
 compiles each scalar example with both C and x86_64 and compares
 `(exit code, stdout)`.
 
-**Result:** 35 examples agree; 16 are skipped (arrays, quantum, bell, plus the
+**Result:** 39 examples agree; 16 are skipped (arrays, quantum, bell, plus the
 same I/O/FFI examples skipped by the C/LLVM check).
 
 | Program | Expected | x86_64 result |
@@ -261,7 +259,7 @@ tool on `loc emit-lir` output instead.
 runs the negative tests and requires them to fail.
 
 ```text
-Total: 122, Passed: 122, Failed: 0
+Total: 124, Passed: 124, Failed: 0
 ```
 
 Conformance tests by prefix (112 total):
@@ -276,25 +274,26 @@ Conformance tests by prefix (112 total):
 | `gov` | 1 | `ldb` | 2 |
 | `sec` | 2 | `std` | 2 |
 
-Negative tests (10 total), all rejected as required:
+Negative tests (12 total), all rejected as required:
 
 ```text
 001_type_mismatch        005_type_mismatch        008_return_mut_local_ref
 002_undefined_var        006_borrow_conflict      009_return_borrowed_var
 003_missing_colon        007_return_local_ref     010_await_outside_async
-004_bad_indent
+004_bad_indent           011_use_after_move       012_quantum_without_effect
 ```
 
 ## Claim 5: Encoding and keyword hygiene
 
-- `ci/verify-utf8.py`: **316 files** are valid UTF-8 without a BOM or common
+- `ci/verify-utf8.py`: **319 files** are valid UTF-8 without a BOM or common
   mojibake signatures (all `.lo` files, `keywords.json` packs, and public
   Markdown/HTML documents).
 - `ci/keyword_collision_check.py`: **30 packs** validated. One warning:
   Spanish `y` (`KW_AND`) also appears in the common-identifier list. This is a
   warning, not an error, and is documented rather than hidden.
 - The Arabic and Chinese packs were rewritten to remove duplicate entries and
-  to keep all keywords single-token.
+  to keep all keywords single-token. Russian (`ru`) and Japanese (`ja`) were
+  added as fully translated packs.
 
 **Known encoding limitation:** the lexer rejects a leading byte-order mark in
 `.lo` files. The UTF-8 check now rejects BOMs in every checked file, so this

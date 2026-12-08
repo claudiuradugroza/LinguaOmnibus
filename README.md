@@ -170,16 +170,20 @@ A language pack is pure data — a `keywords.json` file plus tests. No compiler 
 
 ## Backends
 
+Backend status, verification scripts, and honest scope notes are maintained
+in [`docs/STATUS.md`](docs/STATUS.md#component-status). The table below
+summarizes; `docs/STATUS.md` is the source of truth.
+
 | Backend | Status | Notes |
 |---|---|---|
-| C → x86_64 | ✅ Functional | LIR → C99 → clang. Reference backend; 41-example C/LLVM equivalence subset. Typed registers/slots, typed `printf`, arrays, closures, deterministic quantum simulator. |
-| LLVM | ✅ Functional (core) | LIR → LLVM IR → clang. Same 41-example subset; typed registers/slots, typed `printf`, arrays, closures, deterministic quantum simulator. |
-| x86_64 native | ✅ Functional (scalar core) | Direct x86_64 assembly via clang. 35-example C equivalence subset: scalars, strings, functions (≤4 params), recursion, loops, branches. Rejects arrays/aggregates/quantum explicitly. |
-| OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build`. |
-| WASM | ✅ Functional (WAT) | LIR → WAT → wat2wasm (optional external tool). WASI `fd_write` for output, i64 integers, f64 floats, i32 string pointers. Integer-to-string conversion included. Control flow (br/br.cond) marked as not yet structured. |
-| ARM64 | ✅ Scalar emission (not runnable) | AArch64 AAPCS64 scalar-core assembly; recursion, loops, branches, `%ld` / `%s`; clang `-c` syntax checks where target available; no QEMU/cross-linker; rejects arrays/floats/quantum explicitly. `backend-arm64.yml`. |
-| RISC-V | ✅ Scalar emission (not runnable) | RV64 LP64 scalar-core assembly; recursion, loops, calls, `%ld` / `%s`; clang `-c` syntax checks where target available; no QEMU/cross-linker; rejects arrays/floats/quantum explicitly. `backend-riscv.yml`. |
-| PowerPC | ✅ Scalar emission (not runnable) | PowerPC64 ELFv2 assembly for scalar core; no PowerPC toolchain/QEMU; rejects arrays/floats/quantum explicitly; verified instruction patterns. `backend-powerpc.yml` manual. |
+| C → x86_64 | ✅ Functional | Reference backend; 41-example C/LLVM equivalence subset |
+| LLVM | ✅ Functional (core) | Same 41-example subset as C |
+| x86_64 native | ✅ Functional (scalar core) | 35-example equivalence; scalars, strings, functions (≤4 params), recursion, loops, branches |
+| OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build` |
+| WASM | ✅ Functional (WAT) | WAT emission; scalar + print basics; not runnable binary |
+| ARM64 | ✅ Scalar emission (not runnable) | AArch64 AAPCS64; `clang -c` where target available; no QEMU/cross-linker |
+| RISC-V | ✅ Scalar emission (not runnable) | RV64 LP64; `clang -c` where target available; no QEMU/cross-linker |
+| PowerPC | ✅ Scalar emission (not runnable) | PowerPC64 ELFv2; instruction patterns verified; no toolchain/QEMU |
 
 ---
 

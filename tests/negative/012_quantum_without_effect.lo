@@ -1,0 +1,6 @@
+# negative: quantum without [QUANTUM] effect — E0501_undeclared_effect (SPEC-05 EFF-040)
+#lingua: EN
+
+function main() returns Unit:
+    var q = alloc_qubit()   # EROARE: effect not declared in enclosing context
+    return ()
