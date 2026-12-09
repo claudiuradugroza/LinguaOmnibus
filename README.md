@@ -125,6 +125,46 @@ funcție main()                  function main()                 fonction main()
 
 — same AST shape — same LIR structure (string data aside) — equivalent behavior
 
+### Russian, Japanese, and Chinese
+
+```lo
+#lingua: RU
+function main() returns Unit:
+    print("Привет, мир!")
+    return ()
+
+#lingua: JA
+関数 main() returns Unit:
+    print("こんにちは、世界！")
+    返す ()
+
+#lingua: ZH
+函数 main() 返回类型 单位:
+    print("你好，世界！")
+    返回 ()
+```
+
+All three print their respective greetings and produce identical AST/LIR structure.
+
+#### Russian Fibonacci
+
+```lo
+#lingua: RU
+function fib(n: int32) returns int32:
+    if n <= 1 then:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+function main() returns Unit:
+    var res = fib(10)
+    print(res)
+    return ()
+```
+
+Output: `55`
+
+---
+
 ```text
 lir 1.2.0
 module main {
