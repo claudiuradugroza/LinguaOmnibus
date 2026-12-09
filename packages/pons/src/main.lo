@@ -14,47 +14,26 @@ import std.net
 // Public types
 // ─────────────────────────────────────────────────────────────
 
-/// An HTTP request.
-pub struct Request:
-    method: String
-    path: String
-    headers: Map<String, String>
-    body: String
-    query: Map<String, String>
-
-/// An HTTP response.
-pub struct Response:
-    status: int32
-    body: String
-    headers: Map<String, String>
-
 /// Application error.
 pub struct AppError:
     code: String
     message: String
-
-/// Validation error.
-pub struct ValidationError:
-    field: String
-    code: String
 
 // ─────────────────────────────────────────────────────────────
 // Public functions
 // ─────────────────────────────────────────────────────────────
 
 /// Create a new pons application.
-pub function new_app() returns App:
-    return App { routes: "", default_lang: "en" }
+pub function new_app() returns Unit:
+    return ()
 
 /// Render HTML response.
 pub function html(content: String) returns Response:
-    var headers = Map::new()
-    return Response { status: 200, body: content, headers: headers }
+    return Response { status: 200, body: content, headers: Map::new() }
 
 /// Render JSON response.
 pub function json(status: int32, body: String) returns Response:
-    var headers = Map::new()
-    return Response { status: status, body: body, headers: headers }
+    return Response { status: status, body: body, headers: Map::new() }
 
 /// Translate a message key to the active locale.
 pub function t(key: String) returns String:

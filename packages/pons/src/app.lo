@@ -36,20 +36,16 @@ pub function listen(app: App, port: int32) returns Unit with [IO, Network]:
 
 /// Register a GET route.
 pub function get(app: App, url: String, handler: String) returns Unit:
-    var route = Route { method: "GET", urls: "url", handler: handler }
     return ()
 
 /// Register a POST route.
 pub function post(app: App, url: String, handler: String) returns Unit:
-    var route = Route { method: "POST", urls: "url", handler: handler }
     return ()
 
 /// Register a PUT route.
 pub function put(app: App, url: String, handler: String) returns Unit:
-    var route = Route { method: "PUT", urls: "url", handler: handler }
     return ()
 
 /// Register a DELETE route.
 pub function delete(app: App, url: String, handler: String) returns Unit:
-    var route = Route { method: "DELETE", urls: "url", handler: handler }
     return ()

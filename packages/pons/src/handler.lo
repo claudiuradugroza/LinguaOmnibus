@@ -1,13 +1,11 @@
 #lingua: EN
-// handler.lo — Handler trait
+// handler.lo — Handler type
 //
 // Part of pons (RFC-0002).
 // Spec target: spec-0.1
-// Dependencies: request.lo, response.lo
+// Dependencies: none
 //
 // See: rfcs/0002-pons-web-framework.md §4.2
-
-import std.io
 
 // ─────────────────────────────────────────────────────────────
 // Public types
@@ -20,10 +18,10 @@ pub type Handler = String
 // Public functions
 // ─────────────────────────────────────────────────────────────
 
-/// Create a handler from a function.
+/// Create a handler from a function name.
 pub function make_handler(f: String) returns String:
     return f
 
-/// Invoke a handler with a request.
+/// Invoke a handler with a request name.
 pub function invoke(h: String, req: String) returns String:
     return h

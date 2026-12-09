@@ -3,11 +3,11 @@
   "lang": "ro",
   "version": "2026-01-01",
   "messages": {
-    "errors.email.invalid": "Va rugam introduceti o adresa de email valida.",
-    "errors.age.out_of_range": "Varsta trebuie sa fie intre 0 si 150.",
+    "errors.email.invalid": "Vă rugăm să introduceți o adresă de e-mail validă.",
+    "errors.age.out_of_range": "Vârsta trebuie să fie între 0 și 150.",
     "ui.buttons.submit": "Trimite",
-    "ui.buttons.cancel": "Anuleaza",
+    "ui.buttons.cancel": "Anulează",
     "about.title": "Despre",
-    "about.body": "Bine ati venit pe site-ul nostru."
+    "about.body": "Bine ați venit pe site-ul nostru."
   }
 }

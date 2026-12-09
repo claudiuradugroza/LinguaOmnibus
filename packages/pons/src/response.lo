@@ -23,18 +23,15 @@ pub struct Response:
 
 /// Create an HTML response.
 pub function html(content: String) returns Response:
-    var headers = Map::new()
-    return Response { status: 200, body: content, headers: headers }
+    return Response { status: 200, body: content, headers: Map::new() }
 
 /// Create a JSON response.
 pub function json(status: int32, body: String) returns Response:
-    var headers = Map::new()
-    return Response { status: status, body: body, headers: headers }
+    return Response { status: status, body: body, headers: Map::new() }
 
 /// Create a redirect response.
 pub function redirect(url: String) returns Response:
-    var headers = Map::new()
-    return Response { status: 302, body: "", headers: headers }
+    return Response { status: 302, body: "", headers: Map::new() }
 
 /// Create an error response.
 pub function error(status: int32, message: String) returns Response:
