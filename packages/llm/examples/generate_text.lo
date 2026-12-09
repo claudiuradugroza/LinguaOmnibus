@@ -7,7 +7,7 @@ extern function train_model(path: string) returns int32
 extern function generate_text(seed: string, n: int32) returns string
 
 function main() returns Unit:
-    var ret = train_model("C:\\tmp\\shakespeare.txt")
+    var ret = train_model("shakespeare.txt")
     if ret == 0 then:
         print("Model trained.")
         var out = generate_text("ROMEO: ", 200)

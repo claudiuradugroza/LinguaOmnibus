@@ -6,7 +6,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "engine.c"  /* include engine implementation */
+
+/* Forward declarations from engine.c */
+extern void train(const char* text);
+extern int generate(const char* seed, int n, char* out);
+extern int vocab_size(void);
+extern void reset_model(void);
 
 static char output_buf[4096];
 

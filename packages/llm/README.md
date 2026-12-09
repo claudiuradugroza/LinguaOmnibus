@@ -77,9 +77,10 @@ for f in packages/llm/src/*.lo packages/llm/examples/*.lo packages/llm/tests/*.l
   loc check "$f"
 done
 
-# Compile transformer + tokenizer + gpu
+# Compile transformer + tokenizer + gpu + engine + kernels
 cc -O2 -fopenmp -Wno-deprecated-declarations -D_CRT_SECURE_NO_WARNINGS \
    packages/llm/src/transformer.c packages/llm/src/tokenizer.c packages/llm/src/gpu.c \
+   packages/llm/src/engine_wrapper.c packages/llm/src/engine.c packages/llm/kernels/kernels.c \
    -o /tmp/llm_lib.so -shared
 ```
 

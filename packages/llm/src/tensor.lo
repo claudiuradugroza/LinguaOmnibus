@@ -18,7 +18,7 @@ pub function dot4(a: f32x4, b: f32x4) returns f64:
 
 /// Scale a vector.
 pub function scale4(v: f32x4, s: f32) returns f32x4:
-    var sv = simd_broadcast_f32(s)
+    var sv = make_f32x4(s, s, s, s)
     return v * sv
 
 /// ReLU: max(0, x).
