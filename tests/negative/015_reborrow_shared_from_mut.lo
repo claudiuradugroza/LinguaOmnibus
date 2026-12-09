@@ -1,0 +1,11 @@
+#lingua: EN
+# Reborrow test 4: shared reborrow from mutable reference
+# r2 = &r1 where r1: &mut int32 should be OK (shared reborrow)
+# But &mut r1 after &mut r1 should fail (r1 is frozen by mutable reborrow)
+
+function main() returns Unit:
+    var x = 42
+    var r1 = &mut x
+    var r2 = &r1           # OK: shared reborrow from mutable
+    var r3 = &mut r1       # ERROR: r1 is frozen by mutable reborrow r2
+    return ()

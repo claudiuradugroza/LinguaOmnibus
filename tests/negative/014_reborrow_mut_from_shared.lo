@@ -1,0 +1,9 @@
+#lingua: EN
+# Reborrow test 3: mutable reborrow from shared reference should fail
+# &mut r1 where r1: &int32 (shared ref) should fail (M0205_reborrow_conflict)
+
+function main() returns Unit:
+    var x = 42
+    var r1 = &x
+    var r2 = &mut r1   # ERROR: can't &mut from shared ref
+    return ()

@@ -1,0 +1,9 @@
+#lingua: EN
+# Test: use r1 directly after &mut r1 (should fail with M0205_reborrow_conflict)
+
+function main() returns Unit:
+    var x = 42
+    var r1 = &mut x
+    var r2 = &mut r1   # r1 frozen
+    var y = r1          # ERROR: r1 is reborrowed (frozen)
+    return ()

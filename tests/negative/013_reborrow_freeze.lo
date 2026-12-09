@@ -1,0 +1,10 @@
+#lingua: EN
+# Reborrow test 1: mutable reborrow freezes source
+# r2 = &mut r1 freezes r1; using r1 again should fail (M0205_reborrow_conflict)
+
+function main() returns Unit:
+    var x = 42
+    var r1 = &mut x
+    var r2 = &mut r1   # OK: mutable reborrow
+    var r3 = &mut r1   # ERROR: r1 is reborrowed (frozen)
+    return ()

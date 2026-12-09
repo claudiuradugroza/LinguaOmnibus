@@ -761,8 +761,8 @@ impl<'a> FnGen<'a> {
             match op {
                 "const.int" => {
                     let val = rhs["const.int".len()..].trim();
-                    out.push_str(&format!("  %{} = add i64 0, {}\n", lhs, val));
-                    self.values.insert(lhs, LlTy::I64);
+                    out.push_str(&format!("  %{} = add i32 0, {}\n", lhs, val));
+                    self.values.insert(lhs, LlTy::I32);
                 }
                 "const.float" => {
                     let val = rhs["const.float".len()..].trim();
@@ -2255,17 +2255,19 @@ impl Backend for LlvmBackend {
         fs::write(&ll_path, &ir).map_err(BackendError::IoError)?;
         let mut compiled = false;
         for compiler in ["clang", "C:\\Program Files\\LLVM\\bin\\clang.exe"] {
-            let result = Command::new(compiler)
-                .args([
-                    "-x",
-                    "ir",
-                    ll_path.to_str().unwrap(),
-                    "-o",
-                    bin_path.to_str().unwrap(),
-                    "-O3",
-                    "-march=x86-64",
-                ])
-                .status();
+            let mut args = vec![
+                "-x",
+                "ir",
+                ll_path.to_str().unwrap(),
+                "-o",
+                bin_path.to_str().unwrap(),
+                "-O3",
+                "-march=x86-64",
+                "-flto",
+                "-fuse-ld=lld",
+                "-fomit-frame-pointer",
+            ];
+            let result = Command::new(compiler).args(&args).status();
             match result {
                 Ok(s) if s.success() => {
                     compiled = true;

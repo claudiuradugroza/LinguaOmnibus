@@ -1,0 +1,8 @@
+#lingua: EN
+# Test: borrow x again after r1 = &mut x (x should still be MutBorrowed)
+
+function main() returns Unit:
+    var x = 42
+    var r1 = &mut x
+    var r2 = &mut x   # ERROR: x is mutably borrowed by r1
+    return ()

@@ -530,8 +530,8 @@ impl CBackend {
                 }
                 "const.int" => {
                     let val = rhs["const.int".len()..].trim();
-                    ctx.values.insert(lhs.clone(), CType::I64);
-                    return Ok(format!("    int64_t {} = {};", lhs, val));
+                    ctx.values.insert(lhs.clone(), CType::I32);
+                    return Ok(format!("    int32_t {} = {};", lhs, val));
                 }
                 "const.float" => {
                     let val = rhs["const.float".len()..].trim();
@@ -1496,17 +1496,19 @@ impl Backend for CBackend {
         let compilers = ["clang", "gcc", "cc", "tcc"];
         let mut compiled = false;
         for compiler in &compilers {
-            let result = Command::new(compiler)
-                .args(&[
-                    "-O3",
-                    march,
-                    "-std=c99",
-                    "-D_CRT_SECURE_NO_WARNINGS",
-                    "-o",
-                    temp_bin.to_str().unwrap(),
-                    temp_c.to_str().unwrap(),
-                ])
-                .status();
+            let mut args = vec![
+                "-O3",
+                march,
+                "-flto",
+                "-fuse-ld=lld",
+                "-fomit-frame-pointer",
+                "-std=c99",
+                "-D_CRT_SECURE_NO_WARNINGS",
+                "-o",
+                temp_bin.to_str().unwrap(),
+                temp_c.to_str().unwrap(),
+            ];
+            let result = Command::new(compiler).args(&args).status();
             match result {
                 Ok(status) if status.success() => {
                     compiled = true;
@@ -1519,17 +1521,19 @@ impl Backend for CBackend {
         if !compiled {
             // Try with full path to clang
             let clang_path = "C:\\Program Files\\LLVM\\bin\\clang.exe";
-            let result = Command::new(clang_path)
-                .args(&[
-                    "-O3",
-                    march,
-                    "-std=c99",
-                    "-D_CRT_SECURE_NO_WARNINGS",
-                    "-o",
-                    temp_bin.to_str().unwrap(),
-                    temp_c.to_str().unwrap(),
-                ])
-                .status();
+            let mut args = vec![
+                "-O3",
+                march,
+                "-flto",
+                "-fuse-ld=lld",
+                "-fomit-frame-pointer",
+                "-std=c99",
+                "-D_CRT_SECURE_NO_WARNINGS",
+                "-o",
+                temp_bin.to_str().unwrap(),
+                temp_c.to_str().unwrap(),
+            ];
+            let result = Command::new(clang_path).args(&args).status();
             if let Ok(status) = result {
                 if status.success() {
                     compiled = true;

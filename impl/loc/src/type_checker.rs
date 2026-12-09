@@ -59,6 +59,9 @@ enum Ownership {
     Borrowed(usize),
     /// Mutable borrow active (SPEC-04 MEM-011: exclusive).
     MutBorrowed,
+    /// Variable is frozen because it has been reborrowed.
+    /// Stores the previous ownership state to restore when the reborrow ends.
+    Reborrowed(Box<Ownership>),
 }
 
 impl TypeChecker {
@@ -253,35 +256,127 @@ impl TypeChecker {
                 // NLL: Register this borrow in borrow_stack keyed by borrow variable name.
                 // This allows tracking the borrow variable's lifetime for early release.
                 if let Expr::Borrow { mutable, operand, .. } = val {
-                    if let Expr::Ident(borrowed_var, _) = &**operand {
-                        if let Some(current) = self.borrow_stack.last_mut() {
-                            current.insert(
-                                v.name.clone(),
-                                BorrowEntry {
-                                    borrowed_var: borrowed_var.clone(),
-                                    kind: if *mutable {
-                                        BorrowKind::Mutable
-                                    } else {
-                                        BorrowKind::Shared
-                                    },
-                                },
-                            );
-                        }
-                        // Mark the borrowed variable as borrowed in env
-                        // so that conflicting accesses are rejected.
-                        if let Some(scope) = self.env.last_mut() {
-                            if let Some((ty, _)) = scope.get(borrowed_var) {
-                                let ty = ty.clone();
-                                if *mutable {
-                                    scope.insert(borrowed_var.clone(), (ty, Ownership::MutBorrowed));
-                                } else {
-                                    // Count shared borrows
-                                    match scope.get(borrowed_var) {
-                                        Some((_, Ownership::Borrowed(n))) => {
-                                            scope.insert(borrowed_var.clone(), (ty, Ownership::Borrowed(n + 1)));
+                    // Detect reborrow: operand is a variable holding Ref/MutRef type,
+                    // e.g. `&mut r1` where r1: &mut T (mutable reborrow) or `& r1`
+                    // where r1: &mut T or r1: &T (shared reborrow).
+                    let is_reborrow = if let Expr::Ident(name, _) = &**operand {
+                        self.env.iter().rev().find_map(|scope| scope.get(name))
+                            .map(|(ty, _)| matches!(ty, Type::Ref(_) | Type::MutRef(_)))
+                            .unwrap_or(false)
+                    } else {
+                        false
+                    };
+
+                    if is_reborrow {
+                        if let Expr::Ident(name, _) = &**operand {
+                            // --- Reborrow checks ---
+                            // 1. Source variable must be usable (not moved, not already reborrowed)
+                            for scope in self.env.iter().rev() {
+                                if let Some((_, own)) = scope.get(name) {
+                                    match own {
+                                        Ownership::Moved => {
+                                            self.errors.push(LocError::UseAfterMove { binding: name.clone() });
                                         }
-                                        _ => {
-                                            scope.insert(borrowed_var.clone(), (ty, Ownership::Borrowed(1)));
+                                        Ownership::Reborrowed(_) => {
+                                            self.errors.push(LocError::ReborrowConflict { binding: name.clone() });
+                                        }
+                                        _ => {}
+                                    }
+                                    break;
+                                }
+                            }
+                            // 2. Mutable reborrow (&mut r1) requires r1: MutRef
+                            if *mutable {
+                                let is_mut_ref = self.env.iter().rev().find_map(|scope| scope.get(name))
+                                    .map(|(ty, _)| matches!(ty, Type::MutRef(_)))
+                                    .unwrap_or(false);
+                                if !is_mut_ref {
+                                    self.errors.push(LocError::ReborrowConflict { binding: name.clone() });
+                                }
+                            }
+                            // 3. Aliasing: &mut reborrow conflicts with any existing borrow of source;
+                            //    & reborrow conflicts only with existing &mut of source.
+                            for borrow_scope in self.borrow_stack.iter() {
+                                for entry in borrow_scope.values() {
+                                    if entry.borrowed_var == *name {
+                                        if *mutable {
+                                            self.errors.push(LocError::BorrowConflict);
+                                        } else {
+                                            if matches!(entry.kind, BorrowKind::Mutable) {
+                                                self.errors.push(LocError::BorrowConflict);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            // 4. Freeze the source variable: save previous state, mark Reborrowed
+                            if let Some(scope) = self.env.last_mut() {
+                                if let Some((ty, own)) = scope.get(name) {
+                                    let prev = own.clone();
+                                    scope.insert(name.clone(), (ty.clone(), Ownership::Reborrowed(Box::new(prev))));
+                                }
+                            }
+                            // 5. Register the borrow entry keyed by the new variable.
+                            if let Some(current) = self.borrow_stack.last_mut() {
+                                current.insert(
+                                    v.name.clone(),
+                                    BorrowEntry {
+                                        borrowed_var: name.clone(),
+                                        kind: if *mutable {
+                                            BorrowKind::Mutable
+                                        } else {
+                                            BorrowKind::Shared
+                                        },
+                                    },
+                                );
+                            }
+                        }
+                    } else {
+                        // --- Regular borrow (operand is a non-reference variable) ---
+                        if let Expr::Ident(borrowed_var, _) = &**operand {
+                            // Check aliasing rules against ALL active borrows (NLL-aware)
+                            for borrow_scope in self.borrow_stack.iter() {
+                                for entry in borrow_scope.values() {
+                                    if entry.borrowed_var == *borrowed_var {
+                                        if *mutable {
+                                            // &mut requires exclusive access: conflicts with ANY existing borrow
+                                            self.errors.push(LocError::BorrowConflict);
+                                        } else {
+                                            // & conflicts only with an active &mut
+                                            if matches!(entry.kind, BorrowKind::Mutable) {
+                                                self.errors.push(LocError::BorrowConflict);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if let Some(current) = self.borrow_stack.last_mut() {
+                                current.insert(
+                                    v.name.clone(),
+                                    BorrowEntry {
+                                        borrowed_var: borrowed_var.clone(),
+                                        kind: if *mutable {
+                                            BorrowKind::Mutable
+                                        } else {
+                                            BorrowKind::Shared
+                                        },
+                                    },
+                                );
+                            }
+                            // Mark the borrowed variable as borrowed in env
+                            if let Some(scope) = self.env.last_mut() {
+                                if let Some((ty, _)) = scope.get(borrowed_var) {
+                                    let ty = ty.clone();
+                                    if *mutable {
+                                        scope.insert(borrowed_var.clone(), (ty, Ownership::MutBorrowed));
+                                    } else {
+                                        match scope.get(borrowed_var) {
+                                            Some((_, Ownership::Borrowed(n))) => {
+                                                scope.insert(borrowed_var.clone(), (ty, Ownership::Borrowed(n + 1)));
+                                            }
+                                            _ => {
+                                                scope.insert(borrowed_var.clone(), (ty, Ownership::Borrowed(1)));
+                                            }
                                         }
                                     }
                                 }
@@ -507,25 +602,39 @@ impl TypeChecker {
                 .map(|(name, _)| name.clone())
                 .collect();
             for borrow_var_name in to_release {
+                // Find the borrowed variable that this borrow refers to, before removing.
+                let borrowed_var = current.get(&borrow_var_name).map(|e| e.borrowed_var.clone());
                 current.remove(&borrow_var_name);
-                // Restore ownership of the borrowed variable
-                // Count remaining active borrows on this variable
+                // Count remaining active borrows on the borrowed variable.
                 let remaining_borrows: Vec<&BorrowEntry> = current
                     .values()
-                    .filter(|e| e.borrowed_var == borrow_var_name)
-                    .collect();
-                if let Some(scope) = self.env.last_mut() {
-                    if let Some((ty, _)) = scope.get(&borrow_var_name) {
-                        let ty = ty.clone();
-                        if remaining_borrows.is_empty() {
-                            // No more borrows on this variable - restore to Owned
-                            scope.insert(borrow_var_name.clone(), (ty, Ownership::Owned));
-                        } else if remaining_borrows.iter().all(|e| matches!(e.kind, BorrowKind::Shared)) {
-                            // Only shared borrows remain - count them
-                            let count = remaining_borrows.len();
-                            scope.insert(borrow_var_name.clone(), (ty, Ownership::Borrowed(count)));
+                    .filter(|e| {
+                        if let Some(ref bv) = borrowed_var {
+                            e.borrowed_var == *bv
+                        } else {
+                            false
                         }
-                        // If any MutBorrowed remains, stay as MutBorrowed (already set)
+                    })
+                    .collect();
+                if let Some(borrowed_var) = borrowed_var {
+                    if let Some(scope) = self.env.last_mut() {
+                        if let Some((ty, current_own)) = scope.get(&borrowed_var) {
+                            let ty = ty.clone();
+                            if remaining_borrows.is_empty() {
+                                // No more borrows on this variable.
+                                // If it was reborrowed (frozen), restore to previous state.
+                                let restored = match current_own {
+                                    Ownership::Reborrowed(prev) => prev.as_ref().clone(),
+                                    _ => Ownership::Owned,
+                                };
+                                scope.insert(borrowed_var, (ty, restored));
+                            } else if remaining_borrows.iter().all(|e| matches!(e.kind, BorrowKind::Shared)) {
+                                // Only shared borrows remain - count them
+                                let count = remaining_borrows.len();
+                                scope.insert(borrowed_var, (ty, Ownership::Borrowed(count)));
+                            }
+                            // If any MutBorrowed remains, stay as MutBorrowed (already set)
+                        }
                     }
                 }
             }
@@ -693,6 +802,10 @@ impl TypeChecker {
                         if *ownership == Ownership::MutBorrowed {
                             self.errors.push(LocError::BorrowConflict);
                         }
+                        // Ownership: cannot use a reborrowed (frozen) variable directly
+                        if matches!(ownership, Ownership::Reborrowed(_)) {
+                            self.errors.push(LocError::ReborrowConflict { binding: name.clone() });
+                        }
                         return ty.clone();
                     }
                 }
@@ -738,41 +851,32 @@ impl TypeChecker {
             }
             Expr::Borrow { mutable, operand, .. } => {
                 let ot = self.infer_expr(operand);
-                // Determine borrowed variable name
-                if let Expr::Ident(name, _) = &**operand {
-                    // 1. Check if the borrowed variable itself has been moved (use-after-move)
-                    for scope in self.env.iter().rev() {
-                        if let Some((_, own)) = scope.get(name) {
-                            if *own == Ownership::Moved {
-                                self.errors.push(LocError::UseAfterMove { binding: name.clone() });
-                            }
-                            break;
-                        }
-                    }
-                    // 2. Check aliasing rules against ALL active borrows (NLL-aware)
-                    // Walk borrow scopes from innermost to outermost, looking for any
-                    // borrow whose borrowed_var matches `name`.
-                    for borrow_scope in self.borrow_stack.iter() {
-                        for entry in borrow_scope.values() {
-                            if entry.borrowed_var == *name {
-                                if *mutable {
-                                    // &mut requires exclusive access: conflicts with ANY existing borrow
-                                    self.errors.push(LocError::BorrowConflict);
-                                } else {
-                                    // & conflicts only with an active &mut
-                                    if matches!(entry.kind, BorrowKind::Mutable) {
-                                        self.errors.push(LocError::BorrowConflict);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if *mutable {
-                    Type::MutRef(Box::new(ot))
+                // Detect reborrow: operand is a variable holding Ref/MutRef type.
+                let is_reborrow = if let Expr::Ident(name, _) = &**operand {
+                    self.env.iter().rev().find_map(|scope| scope.get(name))
+                        .map(|(ty, _)| matches!(ty, Type::Ref(_) | Type::MutRef(_)))
+                        .unwrap_or(false)
                 } else {
-                    Type::Ref(Box::new(ot))
+                    false
+                };
+                if is_reborrow {
+                    // Reborrow: result type derives from the source reference's inner type.
+                    if *mutable {
+                        // &mut r1 where r1: MutRef(T) → MutRef(T) (= ot)
+                        ot
+                    } else {
+                        // & r1 where r1: MutRef(T) → Ref(T); & r1 where r1: Ref(T) → Ref(T) (= ot)
+                        match &ot {
+                            Type::MutRef(inner) => Type::Ref(inner.clone()),
+                            _ => ot,
+                        }
+                    }
+                } else {
+                    if *mutable {
+                        Type::MutRef(Box::new(ot))
+                    } else {
+                        Type::Ref(Box::new(ot))
+                    }
                 }
             }
             Expr::Assign { target, value, .. } => {
