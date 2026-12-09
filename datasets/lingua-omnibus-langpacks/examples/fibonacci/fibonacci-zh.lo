@@ -1,0 +1,11 @@
+#lingua: ZH
+函数 fib(n: int32) 返回类型 int32:
+    如果 n <= 1 然后:
+        返回 n
+    否则:
+        返回 fib(n - 1) + fib(n - 2)
+
+函数 main() 返回类型 单位:
+    变量 res = fib(10)
+    print(res)
+    返回 ()

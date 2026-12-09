@@ -1,0 +1,4 @@
+#lingua: JA
+関数 main() returns Unit:
+    print("こんにちは、世界！")
+    返す ()

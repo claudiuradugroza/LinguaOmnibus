@@ -1,0 +1,11 @@
+#lingua: JA
+関数 fib(n: int32) returns int32:
+    もし n <= 1 なら:
+        返す n
+    そうでなければ:
+        返す fib(n - 1) + fib(n - 2)
+
+関数 main() returns Unit:
+    変数 res = fib(10)
+    print(res)
+    返す ()
