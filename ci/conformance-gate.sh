@@ -7,7 +7,7 @@ set -euo pipefail
 echo "=== Lingua Omnibus Conformance Gate ==="
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LOC="$REPO_ROOT/impl/loc/target/release/loc"
+LOC="$REPO_ROOT/impl/target/release/loc"
 
 if [ ! -x "$LOC" ]; then
     echo "Building loc..."
