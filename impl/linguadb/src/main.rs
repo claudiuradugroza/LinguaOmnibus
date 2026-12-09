@@ -115,9 +115,13 @@ fn cmd_insert(args: &[String]) -> Result<(), DbError> {
     for (k, v) in assignments {
         row.insert(k, v);
     }
-    // Fill missing columns with empty only when column type permits; leave
-    // consistency checks to `Database::insert`, which requires all columns.
-    let _ = schema;
+    // Fill missing columns with empty strings so that `Database::insert`
+    // (which requires all columns) can validate types properly.
+    for (name, _) in &schema {
+        if !row.contains_key(name) {
+            row.insert(name.clone(), String::new());
+        }
+    }
     let db = open_db()?;
     db.insert(table, row)?;
     println!("Inserted into {}", table);

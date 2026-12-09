@@ -537,13 +537,6 @@ fn compare_cells(cell: &str, op: CmpOp, value: &Literal) -> bool {
 /// `'quoted'`; quoted `""` inside quotes is an escaped quote.
 pub fn parse_assignments(input: &str) -> Result<Vec<(String, String)>, DbError> {
     let mut result = Vec::new();
-    let mut i = 0;
-    let bytes_len = input.len();
-    let mut name = String::new();
-    let mut value = String::new();
-    let mut in_value = false;
-    let mut quoted: Option<char> = None;
-    let mut have_any = false;
 
     // Simple splitter honoring quotes.
     let mut fields: Vec<String> = Vec::new();
@@ -597,7 +590,6 @@ pub fn parse_assignments(input: &str) -> Result<Vec<(String, String)>, DbError> 
         }
     }
     fields.push(cur);
-    let _ = (i, bytes_len, name, value, in_value, quoted, have_any);
 
     for field in fields {
         let field = field.trim();
