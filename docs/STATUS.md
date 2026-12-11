@@ -80,7 +80,7 @@ check requires `clang` as the assembler/linker driver.
 | SIMD (f32x4, i32x4, ...) | ⚠️ Partial | C backend: SSE/AVX intrinsics; LLVM backend: vector IR; x86_64 native: rejected explicitly |
 | FFI (extern function) | ⚠️ Partial | Declarations parsed/emitted; linking depends on symbols |
 | linguadb | ⚠️ Partial | Embedded persistent tables; WHERE; per-process ACID tx; no client-server |
-| stdlib | ⚠️ Partial | core, io, string, math, simd, thread |
+| stdlib | ⚠️ Partial | core, io, string (builtins), db, quantum |
 | security | ✅ Capability checking | SPEC-11; opt-in `--sandbox`; `lopm.toml` + CLI grants; no OS-level syscall sandbox |
 | LLM engine | ❌ Prototype | Char-level bigram; **not** a real transformer LLM |
 | Hybrid quantum runtime | ✅ Functional | Deterministic state-vector simulator; measurement = most probable outcome |

@@ -100,7 +100,7 @@ Notes:
 | PowerPC64 native emission | ✅ Scalar emission (not runnable; no PowerPC toolchain; verified instruction patterns; `backend-powerpc.yml` manual) |
 | FFI (extern function) | ⚠️ Partial (declarations parsed/emitted; linking depends on symbols) |
 | linguadb | ⚠️ Implemented subset (embedded persistent tables; WHERE; per-process ACID tx; atomic rename; no client-server / full SQL) |
-| stdlib | ⚠️ Partial (core, io, string, math, simd, thread) |
+| stdlib | ⚠️ Partial (core, io, string as compiler builtins, db, quantum) |
 | security | ✅ Capability checking + standalone checker (SPEC-11; opt-in `--sandbox`; `lopm.toml` + CLI grants); no OS-level syscall sandbox or package signing |
 | LLM engine | Prototype (char-level bigram, file I/O, generation) — **not** a real transformer LLM |
 | Hybrid quantum runtime | ✅ Functional (deterministic state-vector simulator in C/LLVM backends: alloc_qubit, H, CNOT, measure; measurement = most probable outcome, reproducible) |

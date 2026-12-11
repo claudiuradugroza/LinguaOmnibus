@@ -200,7 +200,7 @@ SPEC-06            LIR (Intermediate Representation)	  ✅ Draft	LIR-001...042 (
 SPEC-07            Backends	                          ✅ Draft	BACK-001...008 (8 rules)
 SPEC-08            LinguaDB	                          ✅ Draft	LDB-001...008 (8 rules)
 SPEC-09            Toolchain	                          ✅ Draft	TOOL-001...010 (10 rules)
-SPEC-10            Standard Library	                  ✅ Draft	STD-001...008 (8 rules)
+SPEC-10            Standard Library	                  ✅ Final — RC1	STD-001...010 (10 rules)
 SPEC-11            Security	                          ✅ Draft	SEC-001...008 (8 rules)
 SPEC-12            Compatibility & Versioning	          ✅ Draft	COMP-001...008 (8 rules)
 SPEC-13            Governance	                          ✅ Draft	GOV-001...008 (8 rules)
