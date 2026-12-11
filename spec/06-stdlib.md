@@ -1,0 +1,162 @@
+SPEC-06: Standard Library
+
+Version: 1.0-RC1
+Status: Final — RC1 (frozen for release candidate 1)
+Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/03-types.md (spec-0.1), spec/05-effects.md (spec-0.1), spec/09-toolchain.md (spec-0.1)
+Applies to: every standard library implementation, every .lo source file importing std modules
+
+1. Motivation
+
+The standard library provides core, io, string, db, and quantum modules. API stability follows SemVer for the language version. This document defines:
+
+    the standard library modules and their APIs,
+
+    the stability guarantee,
+
+    the module system (compilation units per SPEC-09),
+
+    which functions are LO source vs. compiler builtins (honest about the RC1 implementation split).
+
+2. Normative specification
+
+STD-001. The standard library API surface (module names, function names, signatures) is stable under SemVer for the language version: MAJOR bumps break API, MINOR adds features, PATCH fixes bugs.
+
+STD-002. The core module MUST provide: print, panic, assert, type introspection functions.
+
+STD-003. The io module MUST provide: file read/write (requires KW_IO effect).
+
+STD-004. The string module MUST provide: len, concat, contains, to_upper, to_lower (no effect required).
+
+STD-005. The db module MUST provide: database client operations (requires KW_DATABASE effect, SPEC-08).
+
+STD-006. The quantum module MUST provide: alloc_qubit, measure, quantum gates (requires KW_QUANTUM effect).
+
+STD-007. Option<T> and Result<T, E> MUST be in the core module with standard combinators (map, and_then, unwrap, etc.).
+
+STD-008. Every public function MUST have a doc-comment (/// per LEX-084) consumable by lodoc.
+
+STD-009. Functions that require an effect (KW_IO, KW_DATABASE, KW_QUANTUM) MUST fail type-checking with E0501_undeclared_effect when called from a function that does not declare that effect.
+
+STD-010. std.string functions are compiler builtins in RC1 (mapped to embedded C/LLVM string kernels); they are NOT LO source. The import std.string declaration is accepted as a namespace marker. A future version may reimplement std.string in LO (dogfooding).
+
+3. Formal grammar or tables
+
+Table — standard library modules:
+
+| Module | Purpose | Effects required | Implementation (RC1) |
+|--------|---------|------------------|----------------------|
+| std.core | Primitive operations, Option, Result, print, panic, assert | none | Rust (impl/stdlib/src/lib.rs) + LO builtins |
+| std.io | Input/output, file system | KW_IO | Rust + LO builtins |
+| std.string | String operations: len, concat, contains, to_upper, to_lower | none | Compiler builtins → embedded C/LLVM kernels |
+| std.db | LinguaDB client | KW_DATABASE | Rust stub + LO builtins |
+| std.quantum | Qubit allocation, measurement, gates | KW_QUANTUM | Rust stub + LO builtins |
+
+Table — std.core API:
+
+| Function | Signature | Notes |
+|----------|-----------|-------|
+| print | (msg: string) -> Unit | |
+| panic | (msg: string) -> Never | aborts |
+| assert | (cond: bool, msg: string) -> Unit | |
+
+Table — std.io API:
+
+| Function | Signature | Effects |
+|----------|-----------|---------|
+| read_file | (path: string) -> string | KW_IO |
+| write_file | (path: string, content: string) -> Unit | KW_IO |
+
+Table — std.string API:
+
+| Function | Signature | Notes |
+|----------|-----------|-------|
+| len | (s: string) -> int32 | Unicode scalar count |
+| concat | (a: string, b: string) -> string | freshly allocated a+b |
+| contains | (s: string, sub: string) -> bool | substring |
+| to_upper | (s: string) -> string | ASCII letters upcased, UTF-8 preserved |
+| to_lower | (s: string) -> string | ASCII letters lowered, UTF-8 preserved |
+
+Table — std.db API:
+
+| Function | Signature | Effects |
+|----------|-----------|---------|
+| db_create_table | (name: string) -> bool | KW_DATABASE |
+| db_insert | (table: string, key: string, value: string) -> bool | KW_DATABASE |
+| db_select | (table: string, key: string) -> string | KW_DATABASE |
+| db_update | (table: string, key: string, value: string) -> bool | KW_DATABASE |
+| db_delete | (table: string, key: string) -> bool | KW_DATABASE |
+
+Table — std.quantum API:
+
+| Function | Signature | Effects |
+|----------|-----------|---------|
+| alloc_qubit | () -> int32 | KW_QUANTUM |
+| measure | (qubit: int32) -> int32 | KW_QUANTUM |
+| h_gate | (qubit: int32) -> Unit | KW_QUANTUM |
+| cnot_gate | (q1: int32, q2: int32) -> Unit | KW_QUANTUM |
+
+4. Examples
+
+4.1 Using std.io — EN and RO
+
+#lingua: EN
+import std.io
+function main() with [IO] returns Unit:
+    std.io.read_file("input.txt")
+    return Unit
+
+#lingua: RO
+import std.io
+funcție main() cu [IO] returnează Unit:
+    std.io.read_file("input.txt")
+    return Unit
+
+4.2 Using std.string — EN
+
+#lingua: EN
+import std.string
+function main() returns Unit:
+    print(len("hello"))        # 5
+    print(concat("a", "b"))    # ab
+    print(contains("abc", "b"))# 1 (true)
+    print(to_upper("abc"))     # ABC
+    print(to_lower("ABC"))     # abc
+    return Unit
+
+5. Conformance tests
+
+Minimum required at spec-0.1 / RC1. Every file carries a # covers: STD-NNN header per CONV-013.
+
+| Rule | Test path |
+|------|-----------|
+| STD-001 … STD-008 | conformance/std/001/stdlib.lo |
+| STD-004 (std.string) | conformance/std/002/string.lo |
+
+6. Interactions with other sections
+
+SPEC-00: STD rules reify the STD prefix (CONV-020).
+
+SPEC-03: Standard library types are SPEC-03 types.
+
+SPEC-05: std.io, std.db, std.quantum require KW_IO, KW_DATABASE, KW_QUANTUM effects respectively. std.string requires no effect.
+
+SPEC-08: std.db is the client for LinguaDB.
+
+SPEC-09: Modules are compilation units; lopm distributes std packages.
+
+7. Open questions (RC1 status)
+
+Q1. Is std part of the compiler or a separate package? — RESOLVED for RC1: std is shipped with the compiler (impl/stdlib/) but versioned independently per SemVer.
+
+Q2. Should std be usable without the standard library (no_std)? — DEFERRED to spec-1.0 for embedded targets.
+
+Q3. Module path resolution. How does import resolve std.io → std/io.lo? — RESOLVED for RC1: lopm-managed module search path; std modules are compiler builtins in RC1, the import is a namespace marker.
+
+8. Change log
+
+| Version | Date | Summary |
+|---------|------|---------|
+| 0.1 | 2026-11-20 | Initial draft. Defines std modules, stability guarantee, doc-comment requirement. |
+| 1.0-RC1 | 2026-12-11 | Finalized for RC1. Added std.string module, effect requirements (STD-009), builtin-vs-LO-source honesty (STD-010), resolved Q1/Q3, deferred Q2. |
+
+End of SPEC-06 (spec-0.1 / RC1).
