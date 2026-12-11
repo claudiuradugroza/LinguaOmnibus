@@ -1,4 +1,4 @@
-SPEC-06: Intermediate Representation (LIR)
+SPEC-15: Intermediate Representation (LIR)
 
 Version: 0.1 (Draft)
 Status: Draft — open for RFC review
@@ -191,4 +191,4 @@ Q4. LIR version bump policy. When does LIR version increment independently of la
 |---------|------|---------|
 | 0.1 | 2026-11-20 | Initial draft. Defines LIR versions, text format, instruction set, identity rules (CONV-042), binary format. |
 
-End of SPEC-06 (spec-0.1).
+End of SPEC-15 (spec-0.1).

@@ -17,7 +17,7 @@ Pentru fiecare SPEC-NN s-a întrebat: "Does SPEC-NN comply with all 13 principle
 | SPEC-03 | Type System | 1–13 | None | ✅ Aprobat |
 | SPEC-04 | Memory Model | 1–13 | None | ✅ Aprobat |
 | SPEC-05 | Effects & Concurrency | 1–13 | None | ✅ Aprobat |
-| SPEC-06 | LIR | 1–13 | None | ✅ Aprobat |
+| SPEC-15 | LIR | 1–13 | None | ✅ Aprobat |
 | SPEC-07 | Backends | 1–13 | None | ✅ Aprobat |
 | SPEC-08 | LinguaDB | 1–13 | None | ✅ Aprobat |
 | SPEC-09 | Toolchain | 1–13 | None | ✅ Aprobat |
@@ -37,7 +37,7 @@ Pentru fiecare SPEC-NN s-a întrebat: "Does SPEC-NN comply with all 13 principle
 | 5 | Federated packages | CONV-080, lopm.toml cu registri arbitrari |
 | 6 | Offline-first | lopm install --vendor, CONV-080 local mode |
 | 7 | Zero telemetry | SEC-007 (telemetry dezactivat implicit) |
-| 8 | Open formats | LIR, .lo, .ldb, manifest lopm documentate (SPEC-06, SPEC-08) |
+| 8 | Open formats | LIR, .lo, .ldb, manifest lopm documentate (SPEC-15, SPEC-08) |
 | 9 | Foundation governance | SPEC-13, governance/CHARTER.md, fără BDFL |
 | 10 | Licență permisivă | LICENSE Apache 2.0 |
 | 11 | Hardware accesibil | SPEC-04 MEM-033 (stivă 1 MiB, 32-bit, 512 MB RAM) |

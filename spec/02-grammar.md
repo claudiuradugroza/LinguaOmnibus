@@ -246,7 +246,7 @@ GRAM-051. A node MUST be an object with at minimum:
   }
 }
 
-lingua_meta MUST be stripped before LIR generation (SPEC-06). Two ASTs that differ only in lingua_meta MUST be considered identical for the purposes of GRAM-053.
+lingua_meta MUST be stripped before LIR generation (SPEC-15). Two ASTs that differ only in lingua_meta MUST be considered identical for the purposes of GRAM-053.
 
 GRAM-052. Every production rule in §2.4 that is visible (i.e. has a name and appears on the right-hand side of item or statement or expr) MUST map to exactly one AST node kind from §8. The mapping is:
 
@@ -328,7 +328,7 @@ SPEC-04 (MEMORY): var_decl vs const_decl distinction is syntactic here; ownershi
 
 SPEC-05 (EFFECTS): GRAM-030's effects_clause position (GRAM-038) is normative; effect semantics live in SPEC-05.
 
-SPEC-06 (LIR): GRAM-051 requires lingua_meta stripping; GRAM-054's canonical AST is a CI artefact, not an LIR artefact.
+SPEC-15 (LIR): GRAM-051 requires lingua_meta stripping; GRAM-054's canonical AST is a CI artefact, not an LIR artefact.
 
 SPEC-09 (TOOL): loc dump-ast --canonical implements GRAM-054; lofmt consumes GRAM-045's indent_unit; lolsp consumes lingua_meta byte offsets for hover.
 

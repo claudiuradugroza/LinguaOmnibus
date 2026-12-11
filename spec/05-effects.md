@@ -169,7 +169,7 @@ SPEC-03: TYPE-037…TYPE-039 (effects in signatures, effect subsumption) are the
 
 SPEC-04: MEM-044 panic unwinding interacts with effects (panics in effectful functions).
 
-SPEC-06 (LIR): LIR must encode effect annotations on function declarations so that CONV-042 (byte-identical LIR) holds.
+SPEC-15 (LIR): LIR must encode effect annotations on function declarations so that CONV-042 (byte-identical LIR) holds.
 
 SPEC-08 (LINGUADB): KW_DATABASE effect is required for all database operations.
 

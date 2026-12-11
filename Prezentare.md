@@ -196,7 +196,7 @@ SPEC-02            Grammar & Pack Derivation	          ✅ Draft	GRAM-001...073 
 SPEC-03            Type System	                          ✅ Draft	TYPE-001...042 (42 rules)
 SPEC-04            Memory Model	                          ✅ Draft	MEM-001...063 (63 rules)
 SPEC-05            Effects & Concurrency	          ✅ Draft	EFF-001...051 (51 rules)
-SPEC-06            LIR (Intermediate Representation)	  ✅ Draft	LIR-001...042 (42 rules)
+SPEC-15            LIR (Intermediate Representation)	  ✅ Draft	LIR-001...042 (42 rules)
 SPEC-07            Backends	                          ✅ Draft	BACK-001...008 (8 rules)
 SPEC-08            LinguaDB	                          ✅ Draft	LDB-001...008 (8 rules)
 SPEC-09            Toolchain	                          ✅ Draft	TOOL-001...010 (10 rules)
@@ -474,7 +474,7 @@ What just happened:
 
     The parser built a unified AST (SPEC-02, GRAM-050).
 
-    The compiler generated LIR (SPEC-06, future).
+    The compiler generated LIR (SPEC-15, future).
 
     The backend emitted an x86_64 binary.
 
@@ -896,7 +896,7 @@ var similar =
 
 # 12. A taste of quantum
 
-(Design preview; see SPEC-03 for linear types and SPEC-06 for LIR.)
+(Design preview; see SPEC-03 for linear types and SPEC-15 for LIR.)
 
 # 12.1 A Bell pair
 

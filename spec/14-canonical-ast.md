@@ -451,7 +451,7 @@ SPEC-02: GRAM-053 (AST identity) and GRAM-054 (canonical JSON) are operationaliz
 
 SPEC-03: Type nodes (`PrimType`, `OptionT`, …) mirror SPEC-03's `Type` enum exactly.
 
-SPEC-06 (LIR): LIR is generated from the canonical AST; type annotations in LIR MUST match SPEC-14 type nodes exactly.
+SPEC-15 (LIR): LIR is generated from the canonical AST; type annotations in LIR MUST match SPEC-14 type nodes exactly.
 
 SPEC-09 (TOOL): `loc dump-ast --canonical` (TOOL-006) implements this spec. lolsp hover/definition consume the canonical AST structure; lofmt consumes it for formatting; lodoc consumes it for documentation.
 

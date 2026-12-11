@@ -168,7 +168,7 @@ LEX-076. A multiline String is """…""" and processes escape sequences; a multi
 
 LEX-077. Adjacent String literals separated only by whitespace, comments, or a single line terminator MUST be concatenated by the lexer into a single String token, without any interposed content. This allows long strings to be broken across lines.
 
-LEX-078. Unicode U+2028 (LINE SEPARATOR) and U+2029 (PARAGRAPH SEPARATOR) MUST be preserved literally inside String literals but MUST be re-encoded as \u{2028} / \u{2029} in LIR output (SPEC-06).
+LEX-078. Unicode U+2028 (LINE SEPARATOR) and U+2029 (PARAGRAPH SEPARATOR) MUST be preserved literally inside String literals but MUST be re-encoded as \u{2028} / \u{2029} in LIR output (SPEC-15).
 
 LEX-079. Bidi control characters (U+200E, U+200F, U+202A–U+202E, U+2066–U+2069) inside a String or Char literal MUST be preserved as data (they are legitimate content). When the token is emitted to LIR, they MUST be re-encoded as \u{XXXX} escapes so that the LIR file is neutral to bidi display.
 
@@ -350,7 +350,7 @@ SPEC-02 (GRAM): consumes the token stream from SPEC-01. Grammar productions refe
 
 SPEC-03 (TYPES): LEX-065 (integer overflow) references the integer type bounds defined in SPEC-03.
 
-SPEC-06 (LIR): LEX-078 and LEX-079 require LIR to escape U+2028, U+2029 and bidi controls in string literals.
+SPEC-15 (LIR): LEX-078 and LEX-079 require LIR to escape U+2028, U+2029 and bidi controls in string literals.
 
 SPEC-09 (TOOL): lofmt is bound by LEX-021, LEX-064, LEX-066, LEX-085, LEX-092. lolsp depends on LEX-013 for error recovery. lodoc consumes LEX-084 metadata. loc --explain-detection implements LEX-104.
 

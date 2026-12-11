@@ -2,12 +2,12 @@ SPEC-07: Backends
 
 Version: 0.1 (Draft)
 Status: Draft — open for RFC review
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/02-grammar.md (spec-0.1), spec/03-types.md (spec-0.1), spec/04-memory.md (spec-0.1), spec/05-effects.md (spec-0.1), spec/06-lir.md (spec-0.1)
+Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/02-grammar.md (spec-0.1), spec/03-types.md (spec-0.1), spec/04-memory.md (spec-0.1), spec/05-effects.md (spec-0.1), spec/15-lir.md (spec-0.1)
 Applies to: every backend implementation (LLVM, WASM, QASM), every loc implementation
 
 1. Motivation
 
-Backends consume LIR (SPEC-06) and produce target-specific machine code or intermediate representation. Supported targets: x86_64, ARM64, RISC-V, PowerPC, WebAssembly, and quantum backends (OpenQASM 3.0). This document defines:
+Backends consume LIR (SPEC-15) and produce target-specific machine code or intermediate representation. Supported targets: x86_64, ARM64, RISC-V, PowerPC, WebAssembly, and quantum backends (OpenQASM 3.0). This document defines:
 
     the backend contract (consume LIR, produce target output),
 
@@ -19,7 +19,7 @@ Backends consume LIR (SPEC-06) and produce target-specific machine code or inter
 
 2. Normative specification
 
-BACK-001. Each backend MUST consume LIR (text or binary per SPEC-06) and produce target-specific output.
+BACK-001. Each backend MUST consume LIR (text or binary per SPEC-15) and produce target-specific output.
 
 BACK-002. The supported target triples are: x86_64-unknown-linux, x86_64-pc-windows, aarch64-unknown-linux, riscv64-unknown-linux, powerpc64-unknown-linux, wasm32-unknown-unknown.
 
@@ -95,7 +95,7 @@ Minimum required at spec-0.1. Every file carries a # covers: BACK-NNN header per
 
 SPEC-00: BACK rules reify the BACK prefix (CONV-020).
 
-SPEC-06 (LIR): BACK-001 consumes LIR; LIR byte-identical output (CONV-042) requires backend determinism.
+SPEC-15 (LIR): BACK-001 consumes LIR; LIR byte-identical output (CONV-042) requires backend determinism.
 
 SPEC-04 (MEM): Memory model per target (stack size, heap layout) — MEM-033.
 

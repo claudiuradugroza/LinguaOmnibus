@@ -2,7 +2,7 @@ SPEC-12: Compatibility & Versioning
 
 Version: 0.1 (Draft)
 Status: Draft — open for RFC review
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/02-grammar.md (spec-0.1), spec/03-types.md (spec-0.1), spec/04-memory.md (spec-0.1), spec/05-effects.md (spec-0.1), spec/06-lir.md (spec-0.1), spec/07-backends.md (spec-0.1), spec/08-linguadb.md (spec-0.1), spec/09-toolchain.md (spec-0.1), spec/06-stdlib.md (spec-0.1), spec/11-security.md (spec-0.1)
+Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/02-grammar.md (spec-0.1), spec/03-types.md (spec-0.1), spec/04-memory.md (spec-0.1), spec/05-effects.md (spec-0.1), spec/15-lir.md (spec-0.1), spec/07-backends.md (spec-0.1), spec/08-linguadb.md (spec-0.1), spec/09-toolchain.md (spec-0.1), spec/06-stdlib.md (spec-0.1), spec/11-security.md (spec-0.1)
 Applies to: every conforming implementation, every language pack, the LTS migration tool
 
 1. Motivation

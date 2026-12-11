@@ -206,7 +206,7 @@ SPEC-04 (MEMORY): TYPE-027…033 (ownership, borrowing, drop) defer lifetime det
 
 SPEC-05 (EFFECTS): TYPE-037…039 (effects in signatures) defer effect semantics to SPEC-05.
 
-SPEC-06 (LIR): Type annotations in LIR MUST match SPEC-03 types exactly.
+SPEC-15 (LIR): Type annotations in LIR MUST match SPEC-03 types exactly.
 
 SPEC-09 (TOOL): lolsp hover/type-information uses TYPE inference results.
 

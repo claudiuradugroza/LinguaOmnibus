@@ -4,7 +4,7 @@ Status: Draft
 Author: Claudiu Groza (Vemeth)
 Created: 2026-11-23
 Target spec version: spec-0.1
-Depends on: SPEC-00, SPEC-06 (LIR), SPEC-07 (Backends)
+Depends on: SPEC-00, SPEC-15 (LIR), SPEC-07 (Backends)
 Supersedes: none
 
 ## 1. Summary

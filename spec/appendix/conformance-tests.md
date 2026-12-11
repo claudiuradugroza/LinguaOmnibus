@@ -33,7 +33,7 @@ Each test file MUST declare covered rule identifiers in a header comment:
 - **type** — type system (SPEC-03)
 - **mem** — memory model (SPEC-04)
 - **eff** — effects & concurrency (SPEC-05)
-- **lir** — intermediate representation (SPEC-06)
+- **lir** — intermediate representation (SPEC-15)
 - **back** — backends (SPEC-07)
 - **ldb** — LinguaDB (SPEC-08)
 - **tool** — toolchain (SPEC-09)

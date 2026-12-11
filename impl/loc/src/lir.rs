@@ -65,7 +65,7 @@ struct ClosureInfo {
     is_void: bool,
 }
 
-/// Emit LIR text from an AST (SPEC-06).
+/// Emit LIR text from an AST (SPEC-15).
 /// Uses canonical register names (%r1, %r2, ...) for byte-identical output across languages.
 pub struct LirEmitter {
     output: String,

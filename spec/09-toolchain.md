@@ -2,7 +2,7 @@ SPEC-09: Toolchain
 
 Version: 0.1 (Draft)
 Status: Draft — open for RFC review
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/06-lir.md (spec-0.1), spec/08-linguadb.md (spec-0.1)
+Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/15-lir.md (spec-0.1), spec/08-linguadb.md (spec-0.1)
 Applies to: loc, lopm, lolsp, lofmt, lodoc, lotest implementations
 
 1. Motivation
@@ -107,7 +107,7 @@ Minimum required at spec-0.1. Every file carries a # covers: TOOL-NNN header per
 
 SPEC-00: TOOL rules reify the TOOL prefix (CONV-020); CONV-034 declaration format; CONV-080 federated registry.
 
-SPEC-06 (LIR): loc emits LIR; loc emit-lir outputs LIR per SPEC-06.
+SPEC-15 (LIR): loc emits LIR; loc emit-lir outputs LIR per SPEC-15.
 
 SPEC-08 (LINGUADB): Database client operations in toolchain.
 

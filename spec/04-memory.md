@@ -213,7 +213,7 @@ SPEC-03: TYPE-027…TYPE-033 (linear types, move, borrow, drop) are the type-lev
 
 SPEC-05: Effects and capabilities (KW_IO, etc.) interact with MEM-044 panic unwinding.
 
-SPEC-06 (LIR): LIR must encode move, borrow, and drop instructions so that two implementations produce identical LIR for the same ownership program (CONV-042).
+SPEC-15 (LIR): LIR must encode move, borrow, and drop instructions so that two implementations produce identical LIR for the same ownership program (CONV-042).
 
 SPEC-09 (TOOL): lolsp borrow-checker diagnostics use MEM-004…MEM-014 error codes. lofmt does not alter ownership semantics.
 
@@ -227,7 +227,7 @@ Q2. GC presence declaration. MEM-054 adds a "gc" field to CONV-034. Is this suff
 
 Q3. #![no_drop] safety. MEM-044 is a warning, not an error. Should manual memory management without drop be an error in safe LO? Proposal: keep as warning; safe LO requires drop.
 
-Q4. Qubit release without measure. MEM-061 requires measure or release. Is an explicit release_qubit(q) needed? Proposal: add release_qubit in SPEC-06 LIR intrinsics.
+Q4. Qubit release without measure. MEM-061 requires measure or release. Is an explicit release_qubit(q) needed? Proposal: add release_qubit in SPEC-15 LIR intrinsics.
 
 Q5. Move out of const. Can a const binding own non-Copy data? Proposal: const implies immutable reference, not ownership; const + non-Copy → M0103_const_owns_noncopy error. Deferred to RFC-0007.
 

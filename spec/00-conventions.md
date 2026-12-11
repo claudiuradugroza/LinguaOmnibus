@@ -63,7 +63,7 @@ CONV-020. The following prefixes are reserved and normative:
 | TYPE   | SPEC-03 Type System |
 | MEM    | SPEC-04 Memory Model |
 | EFF    | SPEC-05 Effects & Concurrency |
-| LIR    | SPEC-06 Intermediate Representation |
+| LIR    | SPEC-15 Intermediate Representation |
 | BACK   | SPEC-07 Backends |
 | LDB    | SPEC-08 LinguaDB |
 | TOOL   | SPEC-09 Toolchain |
@@ -78,7 +78,7 @@ CONV-021. Prefixes RFC, X-, and any token of the form [A-Z]+-[0-9]+ not listed i
 
 CONV-030. The Lingua Omnibus language version MUST follow Semantic Versioning 2.0.0 (MAJOR.MINOR.PATCH). A MAJOR bump indicates a breaking change to the grammar, type system, memory model, effects, or LIR format. A MINOR bump adds features without breaking existing conforming programs. A PATCH bump corrects documentation or bug-fix-only clarifications.
 
-CONV-031. The LIR format MUST have its own version, independent of the language version, also SemVer 2.0.0, communicated in the LIR file header (see SPEC-06). This permits a language version 1.4.0 to emit LIR 1.2.0.
+CONV-031. The LIR format MUST have its own version, independent of the language version, also SemVer 2.0.0, communicated in the LIR file header (see SPEC-15). This permits a language version 1.4.0 to emit LIR 1.2.0.
 
 CONV-032. Language packs MUST be versioned by an ISO 8601 date of the form YYYY-MM-DD, not by SemVer, because natural-language keyword changes are not semantically comparable. The current pack version MUST be recorded in every language pack's keywords.json under the field "version".
 
@@ -124,7 +124,7 @@ CONV-041. A conforming implementation MUST NOT add behaviour that contradicts a 
 
     Extensions MUST NOT change the meaning of a program that compiles without them.
 
-CONV-042. Programs that do not require an extension MUST compile identically on any two conforming implementations declaring the same spec_compatibility and the same lir_version. "Identically" here means: the generated LIR after optimization passes documented as optional in SPEC-06 MUST be byte-identical.
+CONV-042. Programs that do not require an extension MUST compile identically on any two conforming implementations declaring the same spec_compatibility and the same lir_version. "Identically" here means: the generated LIR after optimization passes documented as optional in SPEC-15 MUST be byte-identical.
 
 ### 2.6 Deprecation
 
@@ -190,7 +190,7 @@ The following terms are used with the meanings below throughout the specificatio
 |------|------------|-----|-----|-----|-----|-----|
 | program | A .lo source file or a set of them linked into a build unit. | program | programme | Programm | programa | プログラム |
 | language pack | A JSON+test directory enabling one natural language (CONV-060). | pachet lingvistic | pack linguistique | Sprachpaket | paquete lingüístico | 言語パック |
-| LIR | Lingua Intermediate Representation — the universal semantic form (SPEC-06). | LIR | LIR | LIR | LIR | LIR |
+| LIR | Lingua Intermediate Representation — the universal semantic form (SPEC-15). | LIR | LIR | LIR | LIR | LIR |
 | unified AST | The tree produced by every language pack's parser, structurally identical across languages. | AST unificat | AST unifié | vereinheitlichter AST | AST unificado | 統一AST |
 | conforming implementation | Defined in CONV-040. | implementare conformă | implémentation conforme | konforme Implementierung | implementación conforme | 適合実装 |
 | conformance test | A .lo file under conformance/ exercising one or more rule identifiers. | test de conformanță | test de conformité | Konformitätstest | prueba de conformidad | 適合性テスト |
@@ -199,7 +199,7 @@ The following terms are used with the meanings below throughout the specificatio
 | language pack version | ISO date of a pack release (CONV-032). | versiune de pachet | version de pack | Pack-Version | versión de paquete | パックバージョン |
 | extension | Implementation-specific behaviour outside the spec, gated by CONV-041. | extensie | extension | Erweiterung | extensión | 拡張 |
 | capability | A declared permission required by effects (SPEC-05, SPEC-11). | capabilitate | capacité | Fähigkeit | capacidad | 権限 |
-| qubit | A linear quantum resource (SPEC-03, SPEC-06). | qubit | qubit | Qubit | cúbit | 量子ビット |
+| qubit | A linear quantum resource (SPEC-03, SPEC-15). | qubit | qubit | Qubit | cúbit | 量子ビット |
 | effect | A declared side-effect class in a function signature (SPEC-05). | efect | effet | Effekt | efecto | エフェクト |
 | lifetime | A lexical region governing a value's validity (SPEC-04). | durată de viață | durée de vie | Lebensdauer | tiempo de vida | ライフタイム |
 | ownership | The single-owner rule for non-Copy values (SPEC-04). | proprietate | propriété | Eigentum | propiedad | 所有権 |
@@ -316,7 +316,7 @@ Every rule identifier in this document MUST be referenced by at least one test f
 
     SPEC-02 (GRAM): each grammar rule MUST be tagged with a GRAM-NNN identifier; the mapping to the language-pack keyword slot is declared in grammar-notes.md.
 
-    SPEC-06 (LIR): MUST honour CONV-031 (independent version) and CONV-034 (declared LIR version). LIR byte-identical output is required by CONV-042.
+    SPEC-15 (LIR): MUST honour CONV-031 (independent version) and CONV-034 (declared LIR version). LIR byte-identical output is required by CONV-042.
 
     SPEC-09 (TOOL): loc, lopm, lolsp, lofmt, lodoc, lotest MUST expose the compatibility declaration of CONV-034 in their machine-readable version output.
 

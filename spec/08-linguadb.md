@@ -2,7 +2,7 @@ SPEC-08: LinguaDB
 
 Version: 0.1 (Draft)
 Status: Draft — open for RFC review
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/02-grammar.md (spec-0.1), spec/03-types.md (spec-0.1), spec/06-lir.md (spec-0.1)
+Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/02-grammar.md (spec-0.1), spec/03-types.md (spec-0.1), spec/15-lir.md (spec-0.1)
 Applies to: every LinguaDB implementation, every .lo source file using database operations
 
 1. Motivation
@@ -85,7 +85,7 @@ SPEC-03: Table column types are SPEC-03 types.
 
 SPEC-05: KW_DATABASE effect required for database operations (EFF-005).
 
-SPEC-06 (LIR): Database operations compile to LIR instructions.
+SPEC-15 (LIR): Database operations compile to LIR instructions.
 
 SPEC-09 (TOOL): lopm manages database dependencies; loc compiles db blocks.
 
