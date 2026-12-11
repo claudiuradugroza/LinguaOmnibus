@@ -1062,7 +1062,8 @@ impl TypeChecker {
                 // Effect checking for builtins with known effects
                 match name.as_str() {
                     "print" | "stdout" | "c_puts" => {
-                        if !self.current_effects.contains(&Effect::Io) {
+                        // print effect checked only when sandbox enabled (SPEC-11)
+                        if self.capabilities.sandbox && !self.current_effects.contains(&Effect::Io) {
                             self.errors.push(LocError::UndeclaredEffect);
                         }
                         self.require_capability("io");
@@ -1085,9 +1086,6 @@ impl TypeChecker {
                             self.errors.push(LocError::UndeclaredEffect);
                         }
                         self.require_capability("database");
-                    }
-                    "print" | "stdout" | "c_puts" => {
-                        self.require_capability("io");
                     }
                     _ => {}
                 }

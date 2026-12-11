@@ -1632,6 +1632,18 @@ impl Parser {
                 "KW_UNIT" => Ok(Expr::Literal(Literal::Unit, Span::default())),
                 other => Ok(Expr::Ident(other.to_string(), Span::default())),
             },
+            Token::BitOr => self.parse_closure(false),
+            // `|| { body }` — closure with no parameters
+            Token::OrOr => {
+                let body = self.parse_block()?;
+                Ok(Expr::Closure {
+                    capture_mode: CaptureMode::Shared,
+                    params: Vec::new(),
+                    captured_vars: Vec::new(),
+                    body,
+                    span: Span::default(),
+                })
+            }
             Token::LParen => {
                 if matches!(self.peek(), Token::RParen) {
                     self.advance(); // skip )
