@@ -309,19 +309,19 @@ impl X86_64Backend {
                     asm.push_str(&format!("    mov qword ptr {}, 0\n", mem(slot)));
                 }
                 "const.int" => {
-                    let value: i128 = rest.parse().unwrap_or(0);
+                    let value: i32 = rest.parse().unwrap_or(0);
                     let slot = st.alloc_slot(&lhs)?;
                     asm.push_str(&format!(
-                        "    mov qword ptr {}, {}\n",
+                        "    mov dword ptr {}, {}\n",
                         mem(slot),
-                        value as i64
+                        value
                     ));
                     st.reg_ty.insert(lhs, XTy::Int);
                 }
                 "const.bool" => {
-                    let value: i64 = rest.parse().unwrap_or(0);
+                    let value: i32 = rest.parse().unwrap_or(0);
                     let slot = st.alloc_slot(&lhs)?;
-                    asm.push_str(&format!("    mov qword ptr {}, {}\n", mem(slot), value));
+                    asm.push_str(&format!("    mov dword ptr {}, {}\n", mem(slot), value));
                     st.reg_ty.insert(lhs, XTy::Bool);
                 }
                 "const.float" => {

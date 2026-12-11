@@ -781,6 +781,79 @@ impl TypeChecker {
         Ok(ty)
     }
 
+    /// Check that all effects used in `expr` are declared in the current
+    /// effect context. Used for `spawn` closure verification.
+    fn check_effects_in_expr(&mut self, expr: &Expr) -> LocResult<()> {
+        match expr {
+            Expr::Call { callee, args, .. } => {
+                if let Expr::Ident(name, _) = callee.as_ref() {
+                    if let Some((_params, _ret, effects)) = self.functions.get(name) {
+                        let effects: Vec<_> = effects.clone();
+                        for eff in &effects {
+                            if !self.current_effects.contains(eff) {
+                                self.errors.push(LocError::UndeclaredEffect);
+                            }
+                            if let Some(cap) = capability_for_effect(eff) {
+                                self.require_capability(cap);
+                            }
+                        }
+                    }
+                }
+                for arg in args {
+                    self.check_effects_in_expr(arg)?;
+                }
+                Ok(())
+            }
+            Expr::Block(b) => self.check_effects_in_block(b),
+            Expr::IfExpr { cond, then, else_, .. } => {
+                self.check_effects_in_expr(cond)?;
+                self.check_effects_in_expr(then)?;
+                self.check_effects_in_expr(else_)?;
+                Ok(())
+            }
+            _ => Ok(())
+        }
+    }
+
+    fn check_effects_in_block(&mut self, block: &Block) -> LocResult<()> {
+        for stmt in &block.statements {
+            self.check_effects_in_statement(stmt)?;
+        }
+        Ok(())
+    }
+
+    fn check_effects_in_statement(&mut self, stmt: &Statement) -> LocResult<()> {
+        match stmt {
+            Statement::ExprStmt(e, _) => self.check_effects_in_expr(e),
+            Statement::VarDecl(v) => {
+                if let Some(val) = &v.value {
+                    self.check_effects_in_expr(val)?;
+                }
+                Ok(())
+            }
+            Statement::ReturnStmt(r) => {
+                if let Some(v) = &r.value {
+                    self.check_effects_in_expr(v)?;
+                }
+                Ok(())
+            }
+            Statement::IfStmt(i) => {
+                self.check_effects_in_expr(&i.cond)?;
+                self.check_effects_in_block(&i.then_block)?;
+                if let Some(eb) = &i.else_block {
+                    self.check_effects_in_block(eb)?;
+                }
+                Ok(())
+            }
+            Statement::WhileStmt(w) => {
+                self.check_effects_in_expr(&w.cond)?;
+                self.check_effects_in_block(&w.body)?;
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn infer_expr(&mut self, e: &Expr) -> Type {
         match e {
             Expr::Literal(Literal::Int(_), _) => Type::Int32,
@@ -988,11 +1061,17 @@ impl TypeChecker {
                 }
                 // Effect checking for builtins with known effects
                 match name.as_str() {
-                    "read_file" | "c_read_file" | "write_file" | "c_write_file" => {
+                    "print" | "stdout" | "c_puts" => {
                         if !self.current_effects.contains(&Effect::Io) {
                             self.errors.push(LocError::UndeclaredEffect);
                         }
                         self.require_capability("io");
+                    }
+                    "read_file" | "c_read_file" | "write_file" | "c_write_file" => {
+                        if !self.current_effects.contains(&Effect::Filesystem) {
+                            self.errors.push(LocError::UndeclaredEffect);
+                        }
+                        self.require_capability("filesystem");
                     }
                     "alloc_qubit" | "KW_MEASURE" | "measure" | "H" | "CNOT" => {
                         if !self.current_effects.contains(&Effect::Quantum) {
@@ -1133,10 +1212,13 @@ impl TypeChecker {
                 inner
             }
             Expr::SpawnExpr { closure, .. } => {
-                let _ = self.infer_expr(closure);
-                // EFF-030: spawn returns a JoinHandle<T>. In spec-0.1's
-                // synchronous lowering the handle wraps an already-computed
-                // result; `.join()` returns it.
+                // EFF-030: spawn runs its closure immediately on the current
+                // thread and returns a completed handle. `join()` returns it.
+                // Check closure effects: any effect used in the closure must be
+                // declared in the current context.
+                if let Expr::Closure { body, .. } = closure.as_ref() {
+                    let _ = self.check_effects_in_block(body);
+                }
                 Type::Generic("JoinHandle".into())
             }
             Expr::Closure { params: _, captured_vars, .. } => {
