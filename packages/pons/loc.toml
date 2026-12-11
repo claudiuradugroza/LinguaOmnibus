@@ -10,10 +10,12 @@ spec_compatibility = "0.1"
 lir_version = "1.2.0"
 
 [dependencies]
-std.io   = "0.1"
-std.net  = "0.1"
-std.json = "0.1"
-std.time = "0.1"
+std.io = "0.1"
+
+# Planned dependencies (not yet in SPEC-06 stdlib):
+# std.net  = "0.1"   # TCP listener, HTTP parser — planned for stdlib v0.2
+# std.json = "0.1"   # JSON parsing/serialization — planned for stdlib v0.2
+# std.time = "0.1"   # Timestamps, cookies — planned for stdlib v0.2
 
 [pons]
 default_lang = "en"

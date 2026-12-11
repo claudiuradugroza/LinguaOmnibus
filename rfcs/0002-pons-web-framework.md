@@ -3,11 +3,11 @@
 Status: Draft
 Author: Claudiu Groza (Vemeth)
 Created: 2026-11-23
-Last updated: 2026-11-23
+Last updated: 2026-12-11
 Tracking issue: (to be opened)
 Discussion: (to be opened on GitHub Discussions)
 Target spec version: spec-0.1 (no spec changes required)
-Depends on: SPEC-00, SPEC-01, SPEC-02, SPEC-05 (planned), SPEC-08 (planned), SPEC-09 (planned), SPEC-10 (planned)
+Depends on: SPEC-00, SPEC-01, SPEC-02, SPEC-05 (planned), SPEC-06 (planned), SPEC-08 (planned), SPEC-09 (planned)
 Supersedes: none
 Superseded by: none
 
@@ -241,5 +241,6 @@ Open PR with [RFC-0002] in title. General discussion on GitHub Discussions. Subs
 | Date | Author | Change |
 |------|--------|--------|
 | 2026-11-23 | Claudiu Groza | Initial draft |
+| 2026-12-11 | Claudiu Groza | Updated SPEC-10 → SPEC-06 dependency (stdlib renumbered); fixed loc.toml dependencies (removed std.net, std.json, std.time — not yet in stdlib) |
 
 End of RFC-0002 (Draft).

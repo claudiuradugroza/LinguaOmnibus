@@ -198,7 +198,7 @@ SPEC-03 (Types)	Result<T,E>, Option<T>, types liniare pentru conexiuni DB
 SPEC-05 (Effects)	with [IO, Database, Network] — pons e cel mai bun demo pentru effects
 SPEC-08 (LinguaDB)	db.insert, db.find, db.update — API-ul pe care pons îl expune
 SPEC-09 (Toolchain)	loc run pornește serverul, lopm add pons îl instalează
-SPEC-10 (Stdlib)	std.io, std.net — dependențe ale pons
+SPEC-06 (Stdlib)	std.io, std.net — dependențe ale pons
 SPEC-11 (Security)	Capabilities pentru Network — pons le respectă
 
 Nicio regulă nouă de limbaj nu e necesară. Pons e construit peste specificație, nu în ea. Asta e exact ce vrem.
@@ -268,7 +268,7 @@ Last updated: 2026-11-23
 Tracking issue: (to be opened)
 Discussion: (to be opened on GitHub Discussions)
 Target spec version: spec-0.1 (no spec changes required)
-Depends on: SPEC-00, SPEC-01, SPEC-02, SPEC-05 (planned), SPEC-08 (planned), SPEC-09 (planned), SPEC-10 (planned)
+Depends on: SPEC-00, SPEC-01, SPEC-02, SPEC-05 (planned), SPEC-08 (planned), SPEC-09 (planned), SPEC-06 (planned)
 Supersedes: none
 Superseded by: none
 
@@ -692,7 +692,7 @@ SPEC-03 (planned)	Result, Option, Map<String,String> for routes
 SPEC-05 (planned)	with [IO, Database, Network] effects
 SPEC-08 (planned)	LinguaDB engine, schema verification
 SPEC-09 (planned)	lopm add pons, loc run
-SPEC-10 (planned)	std.net, std.io, std.json
+SPEC-06 (planned)	std.net, std.io, std.json
 
 If any of these specs change in ways that break pons, the fix is in the framework, not in the spec.
 11. Implementation plan
@@ -1025,7 +1025,7 @@ Prerequisites — pons requires the following specs to be implemented:
 
     SPEC-09 (toolchain) — for loc run, lopm add
 
-    SPEC-10 (stdlib) — for std.net, std.json
+    SPEC-06 (stdlib) — for std.net, std.json
 
 Decorator syntax note: pons's public examples use app.get(route: …, handler: …) registration style, which works with spec-0.1 grammar as-is. A decorator style (@app.get(…)) is proposed in RFC-0002 §8-Q1 and would require a small grammar extension (potential RFC-0003). Registration style is the safe default until that RFC is accepted.
 Contributing
@@ -1251,7 +1251,7 @@ function {helper_name}({params}) returns {ReturnType}:
 - ❌ Calling a network function without `with [Network]`.
 - ❌ Calling a database function without `with [Database]`.
 - ❌ Hard-coded language strings in code (`if lang == "ro"`) — use locales.
-- ❌ Referring to a stdlib function that doesn't exist in SPEC-10's planned API.
+- ❌ Referring to a stdlib function that doesn't exist in SPEC-06's planned API.
 - ❌ Inventing keywords (`module`, `class`, `interface` if not declared).
 - ❌ 200-line functions without decomposition.
 - ❌ Placeholder comments like `// TODO: implement` — every function must be
@@ -1265,14 +1265,14 @@ the TEMPLATE. No markdown fences around it, no preamble, no "here is your
 file". Start directly with `#lingua: EN`.
 
 If the file requires a stdlib function that is not yet available
-(e.g., `std.json::parse` in a milestone where SPEC-10 isn't complete), you
+(e.g., `std.json::parse` in a milestone where SPEC-06 isn't complete), you
 MUST flag it as:
 
 
 // ⚠ STDLIB DEPENDENCY: std.json::parse
 // Required by: this file
-// Status: NOT YET SPECIFIED in SPEC-10
-// Workaround: stub returns Err(NotImplemented) until SPEC-10 is finalized
+// Status: NOT YET SPECIFIED in SPEC-06
+// Workaround: stub returns Err(NotImplemented) until SPEC-06 is finalized
 
 
 and proceed with a stub that returns `Err("not_implemented")`. Never invent
