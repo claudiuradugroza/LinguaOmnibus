@@ -1,6 +1,11 @@
 use std::env;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+
+use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use std::io::Cursor;
+use tar::{Archive, EntryType, Header, Builder as TarBuilder};
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -37,7 +42,31 @@ fn cmd_version() -> Result<(), String> {
 fn cmd_install(args: &[String]) -> Result<(), String> {
     let vendor = args.iter().any(|a| a == "--vendor");
     let offline = args.iter().any(|a| a == "--offline");
-    let positional: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    let mut registry: Option<String> = None;
+    let mut positional: Vec<&String> = Vec::new();
+
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a.starts_with("--registry=") {
+            registry = Some(a.splitn(2, '=').nth(1).unwrap().to_string());
+        } else if a == "--registry" && i + 1 < args.len() {
+            i += 1;
+            registry = Some(args[i].clone());
+        } else if !a.starts_with("--") {
+            positional.push(a);
+        }
+        i += 1;
+    }
+
+    // Remote registry install: `lopm install --registry <url> <pkg>`
+    if let Some(reg_url) = &registry {
+        if let Some(pkg_name) = positional.first() {
+            return cmd_install_remote(reg_url, pkg_name);
+        }
+        return Err("remote registry install requires a package name: \
+            lopm install --registry <url> <pkg>".to_string());
+    }
 
     // Local directory install: `lopm install <path-to-package>`
     if let Some(path_str) = positional.first() {
@@ -98,22 +127,82 @@ fn cmd_install(args: &[String]) -> Result<(), String> {
         println!("Installed {} package(s) from vendor/", count);
         Ok(())
     } else {
-        // Remote registry install is not implemented in spec-0.1.
-        // Supported: local directory, `lopm install --vendor`, `--offline`.
+        // No positional arg, no --vendor/--offline, no --registry.
         let registries = load_registries();
         println!("Registries configured: {:?}", registries);
         Err(
-            "remote registry install not implemented in spec-0.1; \
-             use `lopm install <local-dir>`, `lopm install --vendor`, or `lopm install --offline`. \
+            "no package source specified; \
+             use `lopm install <local-dir>`, \
+             `lopm install --registry <url> <pkg>`, \
+             `lopm install --vendor`, or `lopm install --offline`. \
              No network fetch or package signature verification is performed."
                 .to_string(),
         )
     }
 }
 
-fn cmd_publish(_args: &[String]) -> Result<(), String> {
+/// Install a package from a remote HTTP registry.
+/// Protocol: GET {registry}/packages/{name}/{version} → tar.gz
+fn cmd_install_remote(registry: &str, pkg_spec: &str) -> Result<(), String> {
+    // Parse "name" or "name@version"
+    let (name, version) = if let Some((n, v)) = pkg_spec.split_once('@') {
+        (n.to_string(), Some(v.to_string()))
+    } else {
+        (pkg_spec.to_string(), None)
+    };
+
+    let version = version.unwrap_or_else(|| "latest".to_string());
+    let url = format!("{}/packages/{}/{}", registry.trim_end_matches('/'), name, version);
+
+    println!("Downloading {}@{} from {}", name, version, registry);
+
+    let resp = ureq::get(&url)
+        .call()
+        .map_err(|e| format!("failed to fetch from registry: {}", e))?;
+
+    if resp.status() != 200 {
+        return Err(format!(
+            "registry returned HTTP {} for {}@{}",
+            resp.status(), name, version
+        ));
+    }
+
+    let mut body = Vec::new();
+    resp.into_reader()
+        .read_to_end(&mut body)
+        .map_err(|e| format!("failed to read response body: {}", e))?;
+
+    // Extract tar.gz into vendor/
+    let vendor_dir = PathBuf::from("vendor");
+    fs::create_dir_all(&vendor_dir).map_err(|e| e.to_string())?;
+
+    let tar_gz = GzDecoder::new(&body[..]);
+    let mut archive = Archive::new(tar_gz);
+    archive
+        .unpack(&vendor_dir)
+        .map_err(|e| format!("failed to extract package: {}", e))?;
+
+    println!("Installed {}@{} into vendor/", name, version);
+    Ok(())
+}
+
+fn cmd_publish(args: &[String]) -> Result<(), String> {
+    let mut registry: Option<String> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a.starts_with("--registry=") {
+            registry = Some(a.splitn(2, '=').nth(1).unwrap().to_string());
+        } else if a == "--registry" && i + 1 < args.len() {
+            i += 1;
+            registry = Some(args[i].clone());
+        }
+        i += 1;
+    }
+
     // Verify the current package checks out, then stage a distributable
-    // package directory. No network registry upload or signature in spec-0.1.
+    // package directory.
     let manifest_path = PathBuf::from("loc.toml");
     if !manifest_path.exists() {
         return Err("loc.toml not found. Run 'lopm init' first.".to_string());
@@ -125,6 +214,12 @@ fn cmd_publish(_args: &[String]) -> Result<(), String> {
     let name = manifest_field(&manifest, "name").ok_or("package name missing in loc.toml")?;
     let version = manifest_field(&manifest, "version").unwrap_or_else(|| "0.1.0".to_string());
     let pkg_name = format!("{}-{}", name, version);
+
+    if let Some(reg_url) = &registry {
+        return cmd_publish_remote(reg_url, &name, &version);
+    }
+
+    // Local stage: .lopm-packages/name-version/
     let dest_root = PathBuf::from(".lopm-packages");
     let dest = dest_root.join(&pkg_name);
     if dest.exists() {
@@ -151,6 +246,109 @@ fn cmd_publish(_args: &[String]) -> Result<(), String> {
     println!(
         "No remote registry upload, archive compression, or signature; publish is a verified local package directory in spec-0.1."
     );
+    Ok(())
+}
+
+/// Publish a package to a remote HTTP registry.
+/// Protocol: PUT {registry}/packages/{name}/{version} with tar.gz body
+fn cmd_publish_remote(registry: &str, name: &str, version: &str) -> Result<(), String> {
+    let manifest_path = PathBuf::from("loc.toml");
+    let manifest = read_clean_utf8(&manifest_path)?;
+
+    // Build tar.gz in memory from src/ + tests/ + loc.toml
+    let tar_bytes = create_package_tar(&manifest_path)?;
+
+    let url = format!(
+        "{}/packages/{}/{}",
+        registry.trim_end_matches('/'),
+        name,
+        version
+    );
+
+    println!("Publishing {}@{} to {}", name, version, registry);
+
+    let resp = ureq::put(&url)
+        .set("Content-Type", "application/tar+gzip")
+        .send_bytes(&tar_bytes)
+        .map_err(|e| format!("failed to publish to registry: {}", e))?;
+
+    if resp.status() != 200 && resp.status() != 201 {
+        return Err(format!(
+            "registry returned HTTP {} for {}@{}",
+            resp.status(), name, version
+        ));
+    }
+
+    println!("Published {}@{} to {}", name, version, registry);
+    Ok(())
+}
+
+/// Create a tar.gz package from loc.toml, src/, and tests/.
+fn create_package_tar(manifest_path: &Path) -> Result<Vec<u8>, String> {
+    let manifest = read_clean_utf8(manifest_path)?;
+    let name = manifest_field(&manifest, "name").ok_or("package name missing in loc.toml")?;
+    let version = manifest_field(&manifest, "version").unwrap_or_else(|| "0.1.0".to_string());
+    let pkg_dir = format!("{}-{}/", name, version);
+
+    let mut buf = Vec::new();
+    let encoder = GzEncoder::new(&mut buf, Compression::new(6));
+    let mut tar = TarBuilder::new(encoder);
+
+    // Add loc.toml
+    let manifest_bytes = manifest.as_bytes();
+    let mut header = Header::new_gnu();
+    header.set_path(format!("{}loc.toml", pkg_dir))
+        .map_err(|e| format!("failed to set header path: {}", e))?;
+    header.set_size(manifest_bytes.len() as u64);
+    header.set_mode(0o644);
+    header.set_entry_type(EntryType::Regular);
+    tar.append_data(&mut header, format!("{}loc.toml", pkg_dir), Cursor::new(manifest_bytes))
+        .map_err(|e| format!("failed to tar loc.toml: {}", e))?;
+
+    // Add src/
+    let src = PathBuf::from("src");
+    if src.exists() {
+        add_dir_to_tar(&mut tar, &src, &format!("{}src/", pkg_dir))?;
+    }
+
+    // Add tests/
+    let tests = PathBuf::from("tests");
+    if tests.exists() {
+        add_dir_to_tar(&mut tar, &tests, &format!("{}tests/", pkg_dir))?;
+    }
+
+    tar.into_inner()
+        .map_err(|e| format!("failed to finalize tar: {}", e))?;
+    Ok(buf)
+}
+
+fn add_dir_to_tar(
+    tar: &mut TarBuilder<GzEncoder<&mut Vec<u8>>>,
+    dir: &Path,
+    prefix: &str,
+) -> Result<(), String> {
+    for entry in fs::read_dir(dir).map_err(|e| format!("cannot read {}: {}", dir.display(), e))? {
+        let entry = entry.map_err(|e| format!("cannot read dir entry: {}", e))?;
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') || name == "target" || name == "vendor" {
+            continue;
+        }
+        let dest_path = format!("{}{}", prefix, name);
+        if path.is_dir() {
+            add_dir_to_tar(tar, &path, &format!("{}/", dest_path))?;
+        } else {
+            let data = fs::read(&path).map_err(|e| format!("cannot read {}: {}", path.display(), e))?;
+            let mut header = Header::new_gnu();
+            header.set_path(&dest_path)
+                .map_err(|e| format!("failed to set header path: {}", e))?;
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            header.set_entry_type(EntryType::Regular);
+            tar.append_data(&mut header, &dest_path, Cursor::new(data))
+                .map_err(|e| format!("failed to tar {}: {}", path.display(), e))?;
+        }
+    }
     Ok(())
 }
 

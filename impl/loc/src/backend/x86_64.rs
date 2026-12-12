@@ -85,12 +85,20 @@ struct GenInfo {
     defined: HashSet<String>,
 }
 
+#[derive(Clone)]
+struct ArrayInfo {
+    base_slot: i32,
+    elem_ty: XTy,
+    len: usize,
+}
+
 struct FnState {
     asm_name: String,
     ret_ty: XTy,
     slots: HashMap<String, i32>,
     alloca_ty: HashMap<String, XTy>,
     reg_ty: HashMap<String, XTy>,
+    array_info: HashMap<String, ArrayInfo>,
     next_slot: i32,
 }
 
@@ -102,6 +110,7 @@ impl FnState {
             slots: HashMap::new(),
             alloca_ty: HashMap::new(),
             reg_ty: HashMap::new(),
+            array_info: HashMap::new(),
             next_slot: -8,
         }
     }
@@ -296,17 +305,56 @@ impl X86_64Backend {
 
             match op {
                 "alloca" => {
-                    let ty = XTy::from_lir(rest);
-                    if ty == XTy::Ptr {
-                        return Err(BackendError::UnsupportedInstruction(format!(
-                            "x86_64 backend: aggregate allocation not supported: {}",
-                            instr
-                        )));
+                    let ty_raw = rest.trim();
+                    if ty_raw.starts_with('[') {
+                        // Array allocation: [elem_type; len]
+                        let inner = ty_raw.trim_start_matches('[').trim_end_matches(']');
+                        let parts: Vec<&str> = inner.splitn(2, ';').collect();
+                        if parts.len() != 2 {
+                            return Err(BackendError::ParseError(format!(
+                                "malformed array alloca: {}",
+                                instr
+                            )));
+                        }
+                        let elem_ty = XTy::from_lir(parts[0]);
+                        let len: usize = parts[1].trim().parse().map_err(|_| {
+                            BackendError::ParseError(format!("invalid array length: {}", instr))
+                        })?;
+                        if len == 0 {
+                            return Err(BackendError::ParseError(format!(
+                                "zero-length array: {}", instr
+                            )));
+                        }
+                        let bytes = len * 8;
+                        st.next_slot -= bytes as i32;
+                        let base_slot = st.next_slot;
+                        st.array_info.insert(lhs.clone(), ArrayInfo {
+                            base_slot,
+                            elem_ty,
+                            len,
+                        });
+                        st.alloca_ty.insert(lhs.clone(), XTy::Ptr);
+                        st.reg_ty.insert(lhs.clone(), XTy::Ptr);
+                        for i in 0..len {
+                            let slot = base_slot + (i as i32 * 8);
+                            asm.push_str(&format!(
+                                "    mov qword ptr {}, 0\n",
+                                mem(slot)
+                            ));
+                        }
+                    } else {
+                        let ty = XTy::from_lir(ty_raw);
+                        if ty == XTy::Ptr {
+                            return Err(BackendError::UnsupportedInstruction(format!(
+                                "x86_64 backend: aggregate allocation not supported: {}",
+                                instr
+                            )));
+                        }
+                        let slot = st.alloc_slot(&lhs)?;
+                        st.alloca_ty.insert(lhs.clone(), ty.clone());
+                        st.reg_ty.insert(lhs, ty);
+                        asm.push_str(&format!("    mov qword ptr {}, 0\n", mem(slot)));
                     }
-                    let slot = st.alloc_slot(&lhs)?;
-                    st.alloca_ty.insert(lhs.clone(), ty.clone());
-                    st.reg_ty.insert(lhs, ty);
-                    asm.push_str(&format!("    mov qword ptr {}, 0\n", mem(slot)));
                 }
                 "const.int" => {
                     let value: i32 = rest.parse().unwrap_or(0);
@@ -369,6 +417,25 @@ impl X86_64Backend {
                     let src = norm(rest);
                     let src_ty = st.value_ty(&src);
                     if src_ty == XTy::Ptr {
+                        // Array load: return base address of the array
+                        if let Some(info) = st.array_info.get(&src) {
+                            let base_slot = info.base_slot;
+                            let elem_ty = info.elem_ty.clone();
+                            let len = info.len;
+                            let dst_slot = st.alloc_slot(&lhs)?;
+                            asm.push_str(&format!(
+                                "    lea rax, [rbp - {}]\n",
+                                -base_slot
+                            ));
+                            asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst_slot)));
+                            st.reg_ty.insert(lhs.clone(), XTy::Ptr);
+                            st.array_info.insert(lhs, ArrayInfo {
+                                base_slot,
+                                elem_ty,
+                                len,
+                            });
+                            return Ok(());
+                        }
                         return Err(BackendError::UnsupportedInstruction(format!(
                             "x86_64 backend: aggregate load not supported: {}",
                             instr
@@ -381,10 +448,32 @@ impl X86_64Backend {
                     st.reg_ty.insert(lhs, src_ty);
                 }
                 "index" => {
-                    return Err(BackendError::UnsupportedInstruction(format!(
-                        "x86_64 backend: array indexing not supported: {}",
-                        instr
-                    )));
+                    // index %arr, idx → load arr[idx]
+                    let args = split_args(rest);
+                    if args.len() != 2 {
+                        return Err(BackendError::ParseError(format!(
+                            "malformed index: {}",
+                            instr
+                        )));
+                    }
+                    let obj = norm(&args[0]);
+                    let idx = norm(&args[1]);
+                    let info = st.array_info.get(&obj).cloned().ok_or_else(|| {
+                        BackendError::UnsupportedInstruction(format!(
+                            "x86_64 backend: index on non-array: {}",
+                            instr
+                        ))
+                    })?;
+                    let idx_slot = st.slot(&idx)?;
+                    let elem_size = 8i32;
+                    let dst_slot = st.alloc_slot(&lhs)?;
+                    // Compute address: base + idx * 8
+                    asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(idx_slot)));
+                    asm.push_str(&format!("    imul rax, {}\n", elem_size));
+                    asm.push_str(&format!("    add rax, {}\n", -info.base_slot));
+                    asm.push_str(&format!("    mov rax, qword ptr [rax]\n"));
+                    asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst_slot)));
+                    st.reg_ty.insert(lhs, info.elem_ty);
                 }
                 "add" | "sub" | "mul" | "div" | "rem" | "bitand" | "bitor" | "bitxor"
                 | "shl" | "shr" | "eq" | "ne" | "lt" | "le" | "gt" | "ge" => {
@@ -474,40 +563,54 @@ impl X86_64Backend {
         match op {
             "store" => {
                 let args = split_args(&instr["store".len()..]);
-                if args.len() >= 3 {
-                    return Err(BackendError::UnsupportedInstruction(format!(
-                        "x86_64 backend: array stores not supported: {}",
-                        instr
-                    )));
-                }
-                if args.len() != 2 {
+                if args.len() == 3 {
+                    // Array store: store %obj, %idx, %val
+                    let obj = norm(&args[0]);
+                    let idx = norm(&args[1]);
+                    let val = norm(&args[2]);
+                    let info = st.array_info.get(&obj).ok_or_else(|| {
+                        BackendError::UnsupportedInstruction(format!(
+                            "x86_64 backend: store to non-array: {}",
+                            instr
+                        ))
+                    })?;
+                    let val_slot = st.slot(&val)?;
+                    let idx_slot = st.slot(&idx)?;
+                    // Compute address: base + idx * 8
+                    asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(idx_slot)));
+                    asm.push_str(&format!("    imul rax, {}\n", 8i32));
+                    asm.push_str(&format!("    add rax, {}\n", -info.base_slot));
+                    asm.push_str(&format!("    mov rcx, qword ptr {}\n", mem(val_slot)));
+                    asm.push_str(&format!("    mov qword ptr [rax], rcx\n"));
+                } else if args.len() == 2 {
+                    let dst_reg = norm(&args[0]);
+                    let src_reg = norm(&args[1]);
+                    let dst_ty = st
+                        .alloca_ty
+                        .get(&dst_reg)
+                        .cloned()
+                        .ok_or_else(|| {
+                            BackendError::UnsupportedInstruction(format!(
+                                "x86_64 backend: store target %{} is not an allocation",
+                                dst_reg
+                            ))
+                        })?;
+                    if dst_ty == XTy::Ptr {
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "x86_64 backend: aggregate stores not supported: {}",
+                            instr
+                        )));
+                    }
+                    let dst_slot = st.slot(&dst_reg)?;
+                    let src_slot = st.slot(&src_reg)?;
+                    asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(src_slot)));
+                    asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst_slot)));
+                } else {
                     return Err(BackendError::ParseError(format!(
                         "malformed store: {}",
                         instr
                     )));
                 }
-                let dst_reg = norm(&args[0]);
-                let src_reg = norm(&args[1]);
-                let dst_ty = st
-                    .alloca_ty
-                    .get(&dst_reg)
-                    .cloned()
-                    .ok_or_else(|| {
-                        BackendError::UnsupportedInstruction(format!(
-                            "x86_64 backend: store target %{} is not an allocation",
-                            dst_reg
-                        ))
-                    })?;
-                if dst_ty == XTy::Ptr {
-                    return Err(BackendError::UnsupportedInstruction(format!(
-                        "x86_64 backend: aggregate stores not supported: {}",
-                        instr
-                    )));
-                }
-                let dst_slot = st.slot(&dst_reg)?;
-                let src_slot = st.slot(&src_reg)?;
-                asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(src_slot)));
-                asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst_slot)));
             }
             "ret" => {
                 let value = instr["ret".len()..].trim();

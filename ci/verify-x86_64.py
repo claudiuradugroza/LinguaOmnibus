@@ -36,6 +36,7 @@ SUPPORTED_STEMS = {
     "option",
     "enums",
     "structs",
+    "arrays",
     "visitor",
 }
 RUN_TIMEOUT = 10  # seconds
