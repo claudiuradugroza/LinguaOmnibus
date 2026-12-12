@@ -1008,7 +1008,10 @@ impl TypeChecker {
                 // JoinHandle.join(): return the spawned result.
                 if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
                     if field == "join" && args.is_empty() {
-                        let _ = self.infer_expr(object);
+                        let obj_ty = self.infer_expr(object);
+                        if let Type::JoinHandle(inner) = obj_ty {
+                            return *inner;
+                        }
                         return Type::Int32;
                     }
                 }
@@ -1144,9 +1147,11 @@ impl TypeChecker {
                 for arg in args {
                     let _ = self.infer_expr(arg);
                 }
-                // JoinHandle.join(): return the spawned result.
-                // Synchronous lowering: join on an already-computed value.
+                // JoinHandle.join(): wait for the spawned thread and return its result.
                 if method == "join" && args.is_empty() {
+                    if let Type::JoinHandle(inner) = obj_ty {
+                        return *inner;
+                    }
                     return Type::Int32;
                 }
                 let type_name = match &obj_ty {
@@ -1232,19 +1237,29 @@ impl TypeChecker {
                     self.errors.push(LocError::AwaitOutsideAsync);
                 }
                 let inner = self.infer_expr(operand);
-                // Unwrap Future<T> if modeled; synchronous lowering returns
-                // the already-computed inner value.
-                inner
+                // Unwrap JoinHandle<T> -> T if awaited on a handle.
+                if let Type::JoinHandle(h) = inner {
+                    *h
+                } else {
+                    inner
+                }
             }
             Expr::SpawnExpr { closure, .. } => {
-                // EFF-030: spawn runs its closure immediately on the current
-                // thread and returns a completed handle. `join()` returns it.
+                // EFF-030: spawn creates an OS thread running the closure
+                // concurrently and returns a JoinHandle<T>. `join()` waits for
+                // the thread and yields its result.
                 // Check closure effects: any effect used in the closure must be
                 // declared in the current context.
-                if let Expr::Closure { body, .. } = closure.as_ref() {
+                let closure_ty = if let Expr::Closure { body, .. } = closure.as_ref() {
                     let _ = self.check_effects_in_block(body);
-                }
-                Type::Generic("JoinHandle".into())
+                    // Closure return type inference is limited: closure-local
+                    // variables are not in the type checker's environment, so
+                    // we default to Int32. Full closure type inference is Faza 2+.
+                    Type::Int32
+                } else {
+                    Type::Unit
+                };
+                Type::JoinHandle(Box::new(closure_ty))
             }
             Expr::Closure { params: _, captured_vars, .. } => {
                 // Closure type inference:

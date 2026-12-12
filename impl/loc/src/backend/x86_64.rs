@@ -546,6 +546,53 @@ impl X86_64Backend {
                     asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
                     st.reg_ty.insert(lhs, ty);
                 }
+                "spawn_thread" => {
+                    // spawn_thread(func, arg) -> thread handle (int64)
+                    let args = split_args(rest);
+                    if args.len() != 2 {
+                        return Err(BackendError::ParseError(format!(
+                            "malformed spawn_thread: {}",
+                            instr
+                        )));
+                    }
+                    let func_name = norm(&args[0]);
+                    let arg_reg = norm(&args[1]);
+                    let arg_slot = st.slot(&arg_reg)?;
+                    let dst = st.alloc_slot(&lhs)?;
+                    // Resolve the closure function name (lo_ prefix for local functions)
+                    let callee = if info.defined.contains(&func_name) {
+                        format!("lo_{}", self.sanitize(&func_name))
+                    } else {
+                        self.sanitize(&func_name)
+                    };
+                    // Put function pointer in first arg register
+                    asm.push_str(&format!("    mov rax, offset {}\n", callee));
+                    asm.push_str(&format!("    mov {}, rax\n", ARG_REGS[0]));
+                    // Put argument in second arg register
+                    asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(arg_slot)));
+                    asm.push_str(&format!("    mov {}, rax\n", ARG_REGS[1]));
+                    asm.push_str("    call spawn_thread\n");
+                    asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
+                    st.reg_ty.insert(lhs, XTy::Int);
+                }
+                "join_thread" => {
+                    // join_thread(handle) -> result (int32)
+                    let args = split_args(rest);
+                    if args.len() != 1 {
+                        return Err(BackendError::ParseError(format!(
+                            "malformed join_thread: {}",
+                            instr
+                        )));
+                    }
+                    let handle = norm(&args[0]);
+                    let handle_slot = st.slot(&handle)?;
+                    let dst = st.alloc_slot(&lhs)?;
+                    asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(handle_slot)));
+                    asm.push_str(&format!("    mov {}, rax\n", ARG_REGS[0]));
+                    asm.push_str("    call join_thread\n");
+                    asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
+                    st.reg_ty.insert(lhs, XTy::Int);
+                }
                 "call" => {
                     self.emit_call(asm, st, Some(&lhs), instr, info)?;
                 }
@@ -1093,11 +1140,19 @@ impl Backend for X86_64Backend {
         let mut args = Vec::new();
         #[cfg(target_os = "windows")]
         args.push("-Wl,/SUBSYSTEM:CONSOLE");
+        #[cfg(not(target_os = "windows"))]
+        args.push("-pthread");
         args.push("-O3");
         args.push("-march=x86-64");
         args.push("-o");
         args.push(temp_bin.to_str().unwrap());
         args.push(temp_asm.to_str().unwrap());
+        // Link thread kernels (spawn_thread, join_thread, mutexes, etc.)
+        let kernels_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../stdlib/thread/thread_kernels.c");
+        if kernels_path.exists() {
+            args.push(kernels_path.to_str().unwrap());
+        }
         let status = Command::new(clang_path)
             .args(&args)
             .status()

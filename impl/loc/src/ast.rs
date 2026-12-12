@@ -330,6 +330,8 @@ pub enum Type {
     Ref(Box<Type>),
     /// Mutable reference &mut T (SPEC-04 MEM-011)
     MutRef(Box<Type>),
+    /// JoinHandle<T> returned by spawn() — handle to a concurrently-running task.
+    JoinHandle(Box<Type>),
 }
 
 impl Type {
@@ -348,6 +350,7 @@ impl Type {
             Type::Tuple(ts) => ts.iter().all(|t| t.is_copy()),
             Type::Function(_, _) => true,
             Type::Path(_) => true, // conservative: user types assumed Copy unless derived otherwise
+            Type::JoinHandle(_) => false, // JoinHandle is a unique thread handle — not Copy
         }
     }
 }
@@ -379,6 +382,7 @@ impl Type {
             Type::Generic(g) => g.clone(),
             Type::Ref(t) => format!("&{}", t.lir_name()),
             Type::MutRef(t) => format!("&mut {}", t.lir_name()),
+            Type::JoinHandle(t) => format!("joinhandle<{}>", t.lir_name()),
         }
     }
 }

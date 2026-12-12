@@ -946,10 +946,12 @@ impl LirEmitter {
                 self.emit_expr(operand)
             }
             Expr::MethodCall { object, method, args, .. } => {
-                // JoinHandle.join(): in spec-0.1 synchronous lowering the
-                // handle already holds the computed result; `.join()` returns it.
+                // JoinHandle.join(): wait for the spawned thread and return its result.
                 if method == "join" && args.is_empty() {
-                    return self.emit_expr(object);
+                    let obj = self.emit_expr(object);
+                    let reg = self.new_reg();
+                    self.output.push_str(&format!("    {} = join_thread {}\n", reg, obj));
+                    return reg;
                 }
                 // Resolve to function call: method(args...) or obj_method(obj, args...)
                 let _ = self.emit_expr(object);
@@ -959,11 +961,13 @@ impl LirEmitter {
                 reg
             }
             Expr::Call { callee, args, .. } => {
-                // JoinHandle.join(): in spec-0.1 synchronous lowering the
-                // handle already holds the computed result; `.join()` returns it.
+                // JoinHandle.join(): wait for the spawned thread and return its result.
                 if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
                     if field == "join" && args.is_empty() {
-                        return self.emit_expr(object);
+                        let obj = self.emit_expr(object);
+                        let reg = self.new_reg();
+                        self.output.push_str(&format!("    {} = join_thread {}\n", reg, obj));
+                        return reg;
                     }
                 }
                 if let Expr::Ident(name, _) = callee.as_ref() {
@@ -1060,10 +1064,12 @@ impl LirEmitter {
                 closure_reg
             }
             Expr::AwaitExpr { operand, .. } => {
-                // Spec-0.1 synchronous lowering: awaiting an already-computed
-                // (synchronously evaluated) value returns it. Async functions
-                // run synchronously; there is no suspension point.
-                self.emit_expr(operand)
+                // Real concurrency: await on a JoinHandle waits for the thread
+                // and yields its result, same as join().
+                let obj = self.emit_expr(operand);
+                let reg = self.new_reg();
+                self.output.push_str(&format!("    {} = join_thread {}\n", reg, obj));
+                reg
             }
             Expr::Block(b) => {
                 // Expression block: evaluate inner statements; value = trailing
@@ -1088,10 +1094,9 @@ impl LirEmitter {
                 }
             }
             Expr::SpawnExpr { closure, .. } => {
-                // Spec-0.1 synchronous lowering: `spawn(closure)` evaluates
-                // the closure immediately on the current thread and returns
-                // its result. The JoinHandle is modeled as an already-completed
-                // handle; `.join()` returns it. No lightweight thread is created.
+                // Real concurrency: spawn creates an OS thread running the closure
+                // concurrently via spawn_thread(func_ptr, arg) from thread_kernels.c.
+                // Returns a thread handle (intptr_t) that join() can wait on.
                 match closure.as_ref() {
                     Expr::Closure { params, captured_vars, body, .. } => {
                         let captured = self.closure_captures(params, captured_vars, body);
@@ -1110,21 +1115,30 @@ impl LirEmitter {
                             cap_types.push(ty);
                         }
                         let info = self.lower_closure(params, &captured, body, &cap_types, cap_regs);
+                        // Emit spawn_thread(closure_fn, arg) -> thread handle.
+                        // If no captures, emit const.int 0 first, then use it as arg.
                         let all_args = info.captures.clone();
+                        let (call_args, dummy_const) = if all_args.is_empty() {
+                            let dummy = self.new_reg();
+                            self.output.push_str(&format!("    {} = const.int 0\n", dummy));
+                            (vec![dummy.clone()], true)
+                        } else {
+                            (all_args, false)
+                        };
                         let reg = self.new_reg();
                         if info.is_void {
                             self.output.push_str(&format!(
-                                "    call %{}({})\n",
-                                info.fn_name,
-                                all_args.join(", ")
-                            ));
-                            self.output.push_str(&format!("    {} = const.int 0\n", reg));
-                        } else {
-                            self.output.push_str(&format!(
-                                "    {} = call %{}({})\n",
+                                "    {} = spawn_thread {}, {}\n",
                                 reg,
                                 info.fn_name,
-                                all_args.join(", ")
+                                call_args.join(", ")
+                            ));
+                        } else {
+                            self.output.push_str(&format!(
+                                "    {} = spawn_thread {}, {}\n",
+                                reg,
+                                info.fn_name,
+                                call_args.join(", ")
                             ));
                         }
                         reg

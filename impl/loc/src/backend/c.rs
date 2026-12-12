@@ -758,6 +758,47 @@ impl CBackend {
                     }
                     return Ok(format!("    {} = {};", c_decl(&lhs, &ty), src));
                 }
+                "spawn_thread" => {
+                    // spawn_thread(func, arg) -> thread handle (intptr_t)
+                    let args = split_args(rhs["spawn_thread".len()..].trim());
+                    if args.len() != 2 {
+                        return Err(BackendError::ParseError(format!(
+                            "malformed spawn_thread: {}",
+                            instr
+                        )));
+                    }
+                    let func = self.sanitize_reg(args[0]);
+                    let arg = self.sanitize_reg(args[1]);
+                    ctx.values.insert(lhs.clone(), CType::I64);
+                    // Resolve function name: local functions get lo_ prefix
+                    let callee = if ctx.defined.contains(&func) {
+                        format!("lo_{}", self.sanitize_ident(&func))
+                    } else {
+                        self.sanitize_ident(&func)
+                    };
+                    // Cast closure function to thread function signature via intptr_t.
+                    // Suppress -Wincompatible-function-pointer-types.
+                    return Ok(format!(
+                        "    #pragma GCC diagnostic push\n    #pragma GCC diagnostic ignored \"-Wincompatible-function-pointer-types\"\n    int64_t {} = spawn_thread((intptr_t (*)(void*))(intptr_t){}, (void*)(intptr_t){});\n    #pragma GCC diagnostic pop\n",
+                        lhs, callee, arg
+                    ));
+                }
+                "join_thread" => {
+                    // join_thread(handle) -> result (int, since thread func returns int)
+                    let args = split_args(rhs["join_thread".len()..].trim());
+                    if args.len() != 1 {
+                        return Err(BackendError::ParseError(format!(
+                            "malformed join_thread: {}",
+                            instr
+                        )));
+                    }
+                    let handle = self.sanitize_reg(args[0]);
+                    ctx.values.insert(lhs.clone(), CType::I32);
+                    return Ok(format!(
+                        "    int32_t {} = join_thread({});",
+                        lhs, handle
+                    ));
+                }
                 "call" => {
                     return self.emit_call(Some(&lhs), instr, ctx);
                 }
