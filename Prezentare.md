@@ -196,7 +196,7 @@ SPEC-02            Grammar & Pack Derivation	          ✅ Draft	GRAM-001...073 
 SPEC-03            Type System	                  ✅ Final — RC1	TYPE-001...042 (42 rules)
 SPEC-04            Memory Model	                          ✅ Draft	MEM-001...063 (63 rules)
 SPEC-05            Effects & Concurrency	          ✅ Draft	EFF-001...051 (51 rules)
-SPEC-15            LIR (Intermediate Representation)	  ✅ Draft	LIR-001...042 (42 rules)
+SPEC-15            LIR (Intermediate Representation)	  ✅ Final — RC1	LIR-001...042 (27 rules)
 SPEC-07            Backends	                          ✅ Draft	BACK-001...008 (8 rules)
 SPEC-08            LinguaDB	                          ✅ Draft	LDB-001...008 (8 rules)
 SPEC-09            Toolchain	                          ✅ Draft	TOOL-001...010 (10 rules)

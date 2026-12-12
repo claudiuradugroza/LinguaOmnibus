@@ -17,7 +17,7 @@ Pentru fiecare SPEC-NN s-a întrebat: "Does SPEC-NN comply with all 13 principle
 | SPEC-03 | Type System | 1–13 | None | ✅ Aprobat |
 | SPEC-04 | Memory Model | 1–13 | None | ✅ Aprobat |
 | SPEC-05 | Effects & Concurrency | 1–13 | None | ✅ Aprobat |
-| SPEC-15 | LIR | 1–13 | None | ✅ Aprobat |
+| SPEC-15 | LIR | 1–27 | None | ✅ Aprobat |
 | SPEC-07 | Backends | 1–13 | None | ✅ Aprobat |
 | SPEC-08 | LinguaDB | 1–13 | None | ✅ Aprobat |
 | SPEC-09 | Toolchain | 1–13 | None | ✅ Aprobat |

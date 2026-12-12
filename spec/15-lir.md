@@ -1,7 +1,7 @@
 SPEC-15: Intermediate Representation (LIR)
 
-Version: 0.1 (Draft)
-Status: Draft — open for RFC review
+Version: 1.0-RC1
+Status: Final — RC1 (frozen for release candidate 1)
 Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/02-grammar.md (spec-0.1), spec/03-types.md (spec-0.1), spec/04-memory.md (spec-0.1), spec/05-effects.md (spec-0.1)
 Applies to: every loc implementation, every backend implementation, every LIR consumer
 
@@ -9,7 +9,7 @@ Applies to: every loc implementation, every backend implementation, every LIR co
 
 LIR (Lingua Intermediate Representation) is the universal semantic form produced by every language pack's compiler front end and consumed by every back end. LIR has its own version, independent of the language version (CONV-031). Two conforming implementations compiling the same program MUST produce byte-identical LIR (CONV-042). This document defines:
 
-    LIR text format and binary format,
+    the LIR text format and binary format,
 
     the LIR instruction set,
 
@@ -25,7 +25,7 @@ LIR-001. The LIR format MUST have its own SemVer version, independent of the lan
 
 LIR-002. The LIR file header MUST declare the LIR version: lir {MAJOR}.{MINOR}.{PATCH}.
 
-LIR-003. The current LIR version is 1.2.0 (example in SPEC-00 §4.1).
+LIR-003. The current LIR version is 1.2.0.
 
 2.2 LIR text format
 
@@ -45,27 +45,35 @@ LIR-016. All values are SSA (single static assignment): a virtual register (%nam
 
 2.3 LIR instruction set
 
-LIR-020. Arithmetic: add, sub, mul, div, rem for int and float types.
+LIR-020. Arithmetic: add, sub, mul, div, rem for int and float types; neg for unary negation.
 
-LIR-021. Comparison: eq, ne, lt, le, gt, ge.
+LIR-021. Comparison: eq, ne, lt, le, gt, ge for int and float types.
 
 LIR-022. Logic: and, or, xor, not, shl, shr.
 
-LIR-023. Memory: alloc, load, store, copy, move, drop.
+LIR-023. Constants: const.int, const.float, const.bool, const.str, const.char, const.byte, const.unit, const.null.
 
-LIR-024. Control: call, ret, br, br.cond, switch.
+LIR-024. Memory: alloc (scalar and array [elem; len]), load, store (scalar and array [obj, idx, val]), index, copy, move, drop.
 
-LIR-025. Quantum: qubit.alloc, qubit.measure, qubit.gate.
+LIR-025. Control: call, ret, br, br.cond, switch.
 
-LIR-026. Effects: effect.enter, effect.exit (annotate effect scope).
+LIR-026. Concurrency: spawn_thread (func, arg) → thread handle; join_thread (handle) → result.
+
+LIR-027. Quantum: qubit.alloc, qubit.measure, qubit.gate.
+
+LIR-028. Effects: effect.enter, effect.exit (annotate effect scope).
+
+LIR-029. Type conversion: cast <expr> as <type>.
+
+LIR-030. Closures: closure <capture_mode> (<param_count>) { ... } with capture arguments.
 
 2.4 LIR identity (CONV-042)
 
-LIR-030. Two conforming implementations compiling the same .lo program (same #lingua: semantics, same pack version, same spec_compatibility, same lir_version) MUST produce byte-identical LIR after optimization passes documented as optional in this spec.
+LIR-031. Two conforming implementations compiling the same .lo program (same #lingua: semantics, same pack version, same spec_compatibility, same lir_version) MUST produce byte-identical LIR after optimization passes documented as optional in this spec.
 
-LIR-031. Optional optimization passes: dead code elimination, constant folding, inlining. These MUST NOT change observable semantics.
+LIR-032. Optional optimization passes: dead code elimination, constant folding, inlining. These MUST NOT change observable semantics.
 
-LIR-032. The LIR version in the header MUST match the lir_version declared in CONV-034.
+LIR-033. The LIR version in the header MUST match the lir_version declared in CONV-034.
 
 2.5 LIR binary format
 
@@ -93,6 +101,7 @@ Table — LIR opcodes:
 | mul | %a, %b | multiplication |
 | div | %a, %b | division |
 | rem | %a, %b | remainder |
+| neg | %a | unary negation |
 | eq | %a, %b | equality |
 | ne | %a, %b | inequality |
 | lt | %a, %b | less than |
@@ -105,8 +114,20 @@ Table — LIR opcodes:
 | not | %a | bitwise/not |
 | shl | %a, %b | shift left |
 | shr | %a, %b | shift right |
+| cast | %a as <type> | type conversion |
+| const.int | %n | integer constant |
+| const.float | %n | floating-point constant |
+| const.bool | %b | boolean constant |
+| const.str | %s | string constant |
+| const.char | %c | character constant |
+| const.byte | %b | byte constant |
+| const.unit | | unit value |
+| const.null | | null pointer |
+| alloca | [%elem; len] or <type> | allocate stack slot (scalar or array) |
 | load | %ptr | load from pointer |
-| store | %ptr, %val | store to pointer |
+| store | %ptr, %val | store scalar to pointer |
+| store | %obj, %idx, %val | store array element |
+| index | %arr, %idx | load array element |
 | copy | %src | copy (Copy types) |
 | move | %src | move (linear types) |
 | drop | %val | drop value |
@@ -114,11 +135,15 @@ Table — LIR opcodes:
 | ret | %val | return value |
 | br | %label | unconditional branch |
 | br.cond | %cond, %label_true, %label_false | conditional branch |
+| switch | %operand, %label+ | jump table |
+| spawn_thread | %func, %arg | spawn OS thread → thread handle |
+| join_thread | %handle | join thread → result |
 | qubit.alloc | | allocate qubit |
 | qubit.measure | %qubit | measure qubit → bool |
 | qubit.gate | %qubit, %gate | apply quantum gate |
 | effect.enter | %effect | enter effect scope |
 | effect.exit | %effect | exit effect scope |
+| closure | <mode> (<n>) { ... } | closure with captures |
 
 4. Examples
 
@@ -145,6 +170,25 @@ module math {
   }
 }
 
+4.3 Concurrent LIR (spawn/join)
+
+lir 1.2.0
+module concurrent {
+  fn worker : (i32) -> i32 {
+  entry:
+    %doubled = mul %n, const.int 2
+    ret %doubled
+  }
+  fn main : () -> unit {
+  entry:
+    %arg = const.int 21
+    %h = spawn_thread %worker, %arg
+    %result = join_thread %h
+    call @std.io.print(%result)
+    ret unit
+  }
+}
+
 5. Conformance tests
 
 Minimum required at spec-0.1. Every file carries a # covers: LIR-NNN header per CONV-013.
@@ -153,9 +197,9 @@ Minimum required at spec-0.1. Every file carries a # covers: LIR-NNN header per 
 |------|-----------|
 | LIR-001 … LIR-003 | conformance/lir/001/version.lo |
 | LIR-010 … LIR-016 | conformance/lir/010/text_format.lo |
-| LIR-020 … LIR-026 | conformance/lir/020/instruction_set.lo |
-| LIR-030 … LIR-032 | conformance/lir/030/identity.lo |
-| LIR-040 … LIR-042 | conformance/lir/030/binary_format.lo |
+| LIR-020 … LIR-030 | conformance/lir/020/instruction_set.lo |
+| LIR-031 … LIR-033 | conformance/lir/030/identity.lo |
+| LIR-040 … LIR-042 | conformance/lir/040/binary_format.lo |
 
 6. Interactions with other sections
 
@@ -190,5 +234,6 @@ Q4. LIR version bump policy. When does LIR version increment independently of la
 | Version | Date | Summary |
 |---------|------|---------|
 | 0.1 | 2026-11-20 | Initial draft. Defines LIR versions, text format, instruction set, identity rules (CONV-042), binary format. |
+| 1.0-RC1 | 2026-12-11 | Finalized for RC1. Added const.* opcodes, alloca arrays, spawn_thread/join_thread concurrency, cast, closure opcodes. Updated opcode table and examples. |
 
-End of SPEC-15 (spec-0.1).
+End of SPEC-15 (spec-0.1 / RC1).
