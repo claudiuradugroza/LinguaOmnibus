@@ -755,7 +755,7 @@ impl LirEmitter {
             Expr::Cast { target_type, .. } => target_type.clone(),
             Expr::Assign { value, .. } => self.infer_expr_type(value),
             Expr::AwaitExpr { operand, .. } => self.infer_expr_type(operand),
-            Expr::SpawnExpr { .. } => Type::Int32,
+            Expr::SpawnExpr { .. } => Type::Int64,
             _ => Type::Int32,
         }
     }

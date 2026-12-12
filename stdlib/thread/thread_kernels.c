@@ -38,14 +38,18 @@ intptr_t spawn_thread(thread_func_t func, void* arg) {
 #endif
 }
 
-/* Join a thread. */
+/* Join a thread. Returns the thread's exit code. */
 int join_thread(intptr_t handle) {
 #ifdef _WIN32
+    DWORD exitCode;
     WaitForSingleObject((HANDLE)handle, INFINITE);
+    GetExitCodeThread((HANDLE)handle, &exitCode);
     CloseHandle((HANDLE)handle);
-    return 0;
+    return (int)exitCode;
 #else
-    return pthread_join((pthread_t)handle, NULL);
+    void *retval;
+    pthread_join((pthread_t)handle, &retval);
+    return (int)(intptr_t)retval;
 #endif
 }
 
