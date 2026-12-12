@@ -24,21 +24,21 @@ extern function db_update(table: string, key: string, value: string) returns boo
 extern function db_delete(table: string, key: string) returns bool
 
 /// Create an in-memory table. False if it already exists or limits are hit.
-pub function create_table(name: string) returns bool:
+pub function db_create_table(name: string) returns bool:
     return db_create_table(name)
 
 /// Insert key->value into table. False if key exists or table missing.
-pub function insert(table: string, key: string, value: string) returns bool:
+pub function db_insert(table: string, key: string, value: string) returns bool:
     return db_insert(table, key, value)
 
 /// Select value for key in table. Empty string if missing.
-pub function select(table: string, key: string) returns string:
+pub function db_select(table: string, key: string) returns string:
     return db_select(table, key)
 
 /// Update value for existing key. False if key/table missing.
-pub function update(table: string, key: string, value: string) returns bool:
+pub function db_update(table: string, key: string, value: string) returns bool:
     return db_update(table, key, value)
 
 /// Delete key from table. False if key/table missing.
-pub function delete(table: string, key: string) returns bool:
+pub function db_delete(table: string, key: string) returns bool:
     return db_delete(table, key)

@@ -13,6 +13,7 @@ members = [
     "wasm",
     "linguadb",
     "security",
+    "stdlib",
 ]
 
 [workspace.package]
