@@ -1,0 +1,9 @@
+# negative: struct match pattern not yet implemented — T0701_unsupported_pattern
+#lingua: EN
+
+function main() returns Unit:
+    var x = 1
+    match x:
+        Point { x: a, y: b }:
+            print(a)
+    return ()

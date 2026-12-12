@@ -1125,7 +1125,49 @@ impl Parser {
         let tok = self.advance();
         match tok {
             Token::Ident(s) if s == "_" => Ok(Pattern::Wildcard),
+            // Struct pattern: StructName { field1: p1, field2: p2 }
+            Token::Ident(s) if matches!(self.peek(), Token::LBrace) => {
+                self.advance(); // consume '{'
+                let mut fields = Vec::new();
+                while !matches!(self.peek(), Token::RBrace) {
+                    let field_name = match self.advance() {
+                        Token::Ident(n) => n,
+                        t => return Err(LocError::Internal(format!("expected field name, got {:?}", t))),
+                    };
+                    self.expect(&Token::Colon)?;
+                    let field_pattern = self.parse_pattern()?;
+                    fields.push((field_name, field_pattern));
+                    if matches!(self.peek(), Token::Comma) {
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                }
+                self.expect(&Token::RBrace)?;
+                Ok(Pattern::Struct { name: s, fields })
+            }
             Token::Ident(s) => Ok(Pattern::Ident(s)),
+            // Tuple pattern: (p1, p2, ...)
+            Token::LParen => {
+                let mut items = Vec::new();
+                if !matches!(self.peek(), Token::RParen) {
+                    loop {
+                        items.push(self.parse_pattern()?);
+                        if matches!(self.peek(), Token::Comma) {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                self.expect(&Token::RParen)?;
+                if items.len() == 1 {
+                    // Single parenthesized pattern, not a tuple
+                    Ok(items.into_iter().next().unwrap())
+                } else {
+                    Ok(Pattern::Tuple(items))
+                }
+            }
             Token::Keyword(slot) => match slot.as_str() {
                 "KW_TRUE" => Ok(Pattern::Literal(Literal::Bool(true))),
                 "KW_FALSE" => Ok(Pattern::Literal(Literal::Bool(false))),

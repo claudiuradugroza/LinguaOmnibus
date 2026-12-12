@@ -71,6 +71,7 @@ pub enum LocError {
     InvalidCast,
     QubitNotCopy,
     QuantumNoClone,
+    UnsupportedPattern { kind: String },
     MissingCapability,
     // General
     IoError(String),
@@ -139,6 +140,9 @@ impl fmt::Display for LocError {
             LocError::InvalidCast => write!(f, "T0601_invalid_cast: invalid cast"),
             LocError::QubitNotCopy => write!(f, "T0101_qubit_not_copy: qubit is not Copy"),
             LocError::QuantumNoClone => write!(f, "T0303_quantum_no_clone: quantum type cannot be cloned"),
+            LocError::UnsupportedPattern { kind } => {
+                write!(f, "T0701_unsupported_pattern: pattern kind '{}' not yet implemented", kind)
+            }
             LocError::IoError(msg) => write!(f, "IO error: {}", msg),
             LocError::Io(e) => write!(f, "IO error: {}", e),
             LocError::SerdeJson(e) => write!(f, "JSON error: {}", e),
@@ -208,6 +212,7 @@ impl LocError {
             LocError::InvalidCast => "T0601",
             LocError::QubitNotCopy => "T0101",
             LocError::QuantumNoClone => "T0303",
+            LocError::UnsupportedPattern { .. } => "T0701",
             _ => "E0000",
         }
     }

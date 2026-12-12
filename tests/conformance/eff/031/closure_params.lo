@@ -1,0 +1,13 @@
+# conformance/eff/031/closure_params.lo
+# covers: GRAM-050 (closure_expr), closure with parameters and capture
+#lingua: EN
+
+function main() returns Unit:
+    var f = |x: int32| x + 1
+    var r = f(5)
+    print(r)
+    var offset = 10
+    var g = |y: int32| y + offset
+    var s = g(3)
+    print(s)
+    return ()

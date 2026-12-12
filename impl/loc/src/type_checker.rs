@@ -500,16 +500,43 @@ impl TypeChecker {
             Statement::MatchStmt(m) => {
                 let scrutinee_ty = self.infer_expr(&m.expr);
                 for arm in &m.arms {
-                    // Bindings introduced by patterns are scoped to the arm.
-                    let mut scope = std::collections::HashMap::new();
-                    insert_pattern_bindings(&arm.pattern, &scrutinee_ty, &mut scope);
-                    self.env.push(scope);
-                    self.borrow_stack.push(std::collections::HashMap::new());
-                    self.last_use_stack.push(std::collections::HashMap::new());
-                    self.check_block(&arm.body)?;
-                    self.borrow_stack.pop();
-                    self.last_use_stack.pop();
-                    self.env.pop();
+                    // Reject unsupported pattern kinds explicitly (no silent wrong paths)
+                    let pattern_supported = match &arm.pattern {
+                        Pattern::Tuple(_) => {
+                            self.errors.push(LocError::UnsupportedPattern {
+                                kind: "tuple".into(),
+                            });
+                            false
+                        }
+                        Pattern::Struct { name, .. } => {
+                            self.errors.push(LocError::UnsupportedPattern {
+                                kind: format!("struct {}", name),
+                            });
+                            false
+                        }
+                        _ => true,
+                    };
+                    if pattern_supported {
+                        // Bindings introduced by patterns are scoped to the arm.
+                        let mut scope = std::collections::HashMap::new();
+                        insert_pattern_bindings(&arm.pattern, &scrutinee_ty, &mut scope);
+                        self.env.push(scope);
+                        self.borrow_stack.push(std::collections::HashMap::new());
+                        self.last_use_stack.push(std::collections::HashMap::new());
+                        self.check_block(&arm.body)?;
+                        self.borrow_stack.pop();
+                        self.last_use_stack.pop();
+                        self.env.pop();
+                    } else {
+                        // Still check the body for errors, but without bindings
+                        self.env.push(std::collections::HashMap::new());
+                        self.borrow_stack.push(std::collections::HashMap::new());
+                        self.last_use_stack.push(std::collections::HashMap::new());
+                        self.check_block(&arm.body)?;
+                        self.borrow_stack.pop();
+                        self.last_use_stack.pop();
+                        self.env.pop();
+                    }
                 }
                 Ok(())
             }
