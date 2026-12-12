@@ -69,6 +69,8 @@ pub enum LocError {
     EffectMismatch,
     AwaitOutsideAsync,
     InvalidCast,
+    QubitNotCopy,
+    QuantumNoClone,
     MissingCapability,
     // General
     IoError(String),
@@ -135,6 +137,8 @@ impl fmt::Display for LocError {
             LocError::AwaitOutsideAsync => write!(f, "E0201_await_outside_async: await outside async function"),
             LocError::MissingCapability => write!(f, "E0401_missing_capability: capability not granted"),
             LocError::InvalidCast => write!(f, "T0601_invalid_cast: invalid cast"),
+            LocError::QubitNotCopy => write!(f, "T0101_qubit_not_copy: qubit is not Copy"),
+            LocError::QuantumNoClone => write!(f, "T0303_quantum_no_clone: quantum type cannot be cloned"),
             LocError::IoError(msg) => write!(f, "IO error: {}", msg),
             LocError::Io(e) => write!(f, "IO error: {}", e),
             LocError::SerdeJson(e) => write!(f, "JSON error: {}", e),
@@ -202,6 +206,8 @@ impl LocError {
             LocError::AwaitOutsideAsync => "E0201",
             LocError::MissingCapability => "E0401",
             LocError::InvalidCast => "T0601",
+            LocError::QubitNotCopy => "T0101",
+            LocError::QuantumNoClone => "T0303",
             _ => "E0000",
         }
     }

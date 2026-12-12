@@ -193,7 +193,7 @@ Document	                 Status                              	Rules
 SPEC-00            Conventions & Terminology	          ✅ Draft	CONV-001...080 (80 rules) + glossary in 6 languages
 SPEC-01            Lexical Structure                   	  ✅ Draft	LEX-001...104 (40+ rules) + Unicode baseline
 SPEC-02            Grammar & Pack Derivation	          ✅ Draft	GRAM-001...073 (40+ rules) + AST contract + schema
-SPEC-03            Type System	                          ✅ Draft	TYPE-001...042 (42 rules)
+SPEC-03            Type System	                  ✅ Final — RC1	TYPE-001...042 (42 rules)
 SPEC-04            Memory Model	                          ✅ Draft	MEM-001...063 (63 rules)
 SPEC-05            Effects & Concurrency	          ✅ Draft	EFF-001...051 (51 rules)
 SPEC-15            LIR (Intermediate Representation)	  ✅ Draft	LIR-001...042 (42 rules)

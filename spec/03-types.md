@@ -1,7 +1,7 @@
 SPEC-03: Type System
 
-Version: 0.1 (Draft)
-Status: Draft — open for RFC review
+Version: 1.0-RC1
+Status: Final — RC1 (frozen for release candidate 1)
 Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/02-grammar.md (spec-0.1)
 Applies to: every .lo source file, every loc implementation, every lolsp implementation, every language pack
 
@@ -225,5 +225,6 @@ Q4. Effect polymorphism. Functions generic over effects. Proposal: defer to spec
 | Version | Date | Summary |
 |---------|------|---------|
 | 0.1 | 2026-11-20 | Initial draft from info.docx. Defines primitive types, composite types, generics, inference, linear/quantum types, Option/Result, effects in signatures, type compatibility. |
+| 1.0-RC1 | 2026-12-11 | Finalized for RC1. Added T0101_qubit_not_copy and T0303_quantum_no_clone error codes. Added conformance test conformance/type/002/string_qubit.lo. All TYPE rules verified against implementation. |
 
 End of SPEC-03 (spec-0.1).
