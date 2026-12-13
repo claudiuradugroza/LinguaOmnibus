@@ -164,8 +164,8 @@ impl TypeChecker {
                 }
                 Ok(())
             }
-            Item::StructDecl(_) => Ok(()),
-            Item::EnumDecl(_) => Ok(()),
+            Item::StructDecl(s) => self.check_struct(s),
+            Item::EnumDecl(e) => self.check_enum(e),
             Item::ConstDecl(c) => self.check_const(c),
             Item::VarDecl(v) => self.check_var(v),
             Item::Import(_) => Ok(()),
@@ -223,8 +223,52 @@ impl TypeChecker {
         }
     }
 
-    fn check_struct(&mut self, _s: &StructDecl) -> LocResult<()> { Ok(()) }
-    fn check_enum(&mut self, _e: &EnumDecl) -> LocResult<()> { Ok(()) }
+    fn check_struct(&mut self, s: &StructDecl) -> LocResult<()> {
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for field in &s.fields {
+            if !seen.insert(field.name.clone()) {
+                self.errors.push(LocError::ReturnTypeMismatch); // reused as generic "declaration conflict"
+            }
+            // Field type must be a known user type (struct/enum) or a primitive.
+            if !self.is_known_type(&field.ty) {
+                self.errors.push(LocError::InferenceFailed);
+            }
+        }
+        Ok(())
+    }
+
+    fn check_enum(&mut self, e: &EnumDecl) -> LocResult<()> {
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for variant in &e.variants {
+            if !seen.insert(variant.name.clone()) {
+                self.errors.push(LocError::ReturnTypeMismatch); // reused as generic "declaration conflict"
+            }
+            for arg_ty in &variant.args {
+                if !self.is_known_type(arg_ty) {
+                    self.errors.push(LocError::InferenceFailed);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// True if `ty` is a primitive type or a user-declared struct/enum.
+    fn is_known_type(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64 | Type::Int128
+            | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128
+            | Type::F32 | Type::F64 | Type::Bool | Type::Char | Type::Byte
+            | Type::String | Type::Unit | Type::Option(_) | Type::Result(_, _)
+            | Type::Map(_, _) | Type::Array(_) | Type::Generic(_) => true,
+            Type::Path(name) => self.structs.contains_key(name) || self.enums.contains_key(name),
+            Type::Function(_, _) => false,
+            Type::Ref(_) | Type::MutRef(_) => true,
+            Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2
+            | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2 => true,
+            // Quantum and aggregate types are known user/system types.
+            _ => true,
+        }
+    }
 
     fn check_const(&mut self, c: &ConstDecl) -> LocResult<()> {
         let val_ty = self.infer_expr(&c.value);
