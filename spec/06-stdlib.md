@@ -23,7 +23,7 @@ STD-001. The standard library API surface (module names, function names, signatu
 
 STD-002. The core module MUST provide: print, panic, assert, type introspection functions.
 
-STD-003. The io module MUST provide: file read/write (requires KW_IO effect).
+STD-003. The io module MUST provide: file read/write (requires KW_FILESYSTEM effect; see SPEC-05 EFF-007 and SPEC-11 filesystem capability).
 
 STD-004. The string module MUST provide: len, concat, contains, to_upper, to_lower (no effect required).
 
@@ -35,7 +35,7 @@ STD-007. Option<T> and Result<T, E> MUST be in the core module with standard com
 
 STD-008. Every public function MUST have a doc-comment (/// per LEX-084) consumable by lodoc.
 
-STD-009. Functions that require an effect (KW_IO, KW_DATABASE, KW_QUANTUM) MUST fail type-checking with E0501_undeclared_effect when called from a function that does not declare that effect.
+STD-009. Functions that require an effect (KW_FILESYSTEM, KW_DATABASE, KW_QUANTUM) MUST fail type-checking with E0501_undeclared_effect when called from a function that does not declare that effect. `print` (std.core) requires no declared effect; in sandbox mode it is gated by the `io` capability (E0401_missing_capability).
 
 STD-010. std.string functions are compiler builtins in RC1 (mapped to embedded C/LLVM string kernels); they are NOT LO source. The import std.string declaration is accepted as a namespace marker. A future version may reimplement std.string in LO (dogfooding).
 
@@ -46,7 +46,7 @@ Table — standard library modules:
 | Module | Purpose | Effects required | Implementation (RC1) |
 |--------|---------|------------------|----------------------|
 | std.core | Primitive operations, Option, Result, print, panic, assert | none | Rust (impl/stdlib/src/lib.rs) + LO builtins |
-| std.io | Input/output, file system | KW_IO | Rust + LO builtins |
+| std.io | Input/output, file system | KW_FILESYSTEM | Rust + LO builtins |
 | std.string | String operations: len, concat, contains, to_upper, to_lower | none | Compiler builtins → embedded C/LLVM kernels |
 | std.db | LinguaDB client | KW_DATABASE | Rust stub + LO builtins |
 | std.quantum | Qubit allocation, measurement, gates | KW_QUANTUM | Rust stub + LO builtins |
@@ -63,8 +63,8 @@ Table — std.io API:
 
 | Function | Signature | Effects |
 |----------|-----------|---------|
-| read_file | (path: string) -> string | KW_IO |
-| write_file | (path: string, content: string) -> Unit | KW_IO |
+| read_file | (path: string) -> string | KW_FILESYSTEM |
+| write_file | (path: string, content: string) -> Unit | KW_FILESYSTEM |
 
 Table — std.string API:
 
@@ -101,13 +101,13 @@ Table — std.quantum API:
 
 #lingua: EN
 import std.io
-function main() with [IO] returns Unit:
+function main() returns Unit with [FILESYSTEM]:
     std.io.read_file("input.txt")
     return Unit
 
 #lingua: RO
 import std.io
-funcție main() cu [IO] returnează Unit:
+funcție main() returnează Unit cu [FILESYSTEM]:
     std.io.read_file("input.txt")
     return Unit
 
@@ -138,7 +138,7 @@ SPEC-00: STD rules reify the STD prefix (CONV-020).
 
 SPEC-03: Standard library types are SPEC-03 types.
 
-SPEC-05: std.io, std.db, std.quantum require KW_IO, KW_DATABASE, KW_QUANTUM effects respectively. std.string requires no effect.
+SPEC-05: std.io requires KW_FILESYSTEM, std.db requires KW_DATABASE, std.quantum requires KW_QUANTUM. std.string requires no effect.
 
 SPEC-08: std.db is the client for LinguaDB.
 

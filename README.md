@@ -247,7 +247,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | File I/O | ✅ (read_file, write_file via FFI; backend coverage partial) |
 | Threading | ✅ (mutexes, sleep, cpu_count via FFI) |
 | Math (sqrt, exp, sin, cos, etc.) | ✅ (via FFI to libm) |
-| Effect system (IO, DB, Network, Quantum) | ✅ Enforced | Effects declared on functions; caller must declare callee's effects (E0501_undeclared_effect). Effect mismatch on assignment rejected (E0101_effect_mismatch). Quantum blocks require [QUANTUM]. File I/O builtins require [IO]. `read_file`/`write_file` require [FILESYSTEM] per SPEC-05. |
+| Effect system (IO, DB, Network, Quantum) | ✅ Enforced | Effects declared on functions; caller must declare callee's effects (E0501_undeclared_effect). Effect mismatch on assignment rejected (E0101_effect_mismatch). Quantum blocks require [QUANTUM]. `read_file`/`write_file` require [FILESYSTEM] per SPEC-05/SPEC-06; `print` is gated by the `io` capability only in sandbox mode (E0401_missing_capability). |
 | Ownership/borrowing | Implemented (move semantics, shared & mutable borrows, aliasing rules enforced, NLL release at last use) |
 | Async/await, spawn | ✅ Implemented (synchronous lowering) | `async function`, `await`, `spawn(closure)`, `JoinHandle.join()`. Async functions auto-carry `[IO]`; `await` only inside async (E0201); effects checked. `await` returns the already-computed value; `spawn` evaluates the closure immediately and returns a completed handle; no true concurrency in spec-0.1. |
 | Pattern matching (match) | ✅ Implemented | Literal patterns (int, float, string, bool, char, null), `_` wildcard, identifier binding, or-patterns `a \| b`. First matching arm runs; arms checked in order. Tuple/struct/enum patterns are not implemented. |

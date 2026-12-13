@@ -29,7 +29,7 @@ EFF-002. A function declaration MAY declare an effects clause: KW_WITH [ effect_
 
 EFF-003. A function with no effects clause is pure: it performs no side effects and MAY be called from any context.
 
-EFF-004. A function declaring KW_IO performs input/output. Calling it from a pure context is rejected (TYPE-038 / EFF-010).
+EFF-004. A function declaring KW_IO performs print/stdin/stdout. Calling it from a pure context is rejected (TYPE-038 / EFF-010).
 
 EFF-005. A function declaring KW_DATABASE performs database operations (SPEC-08).
 
@@ -107,10 +107,10 @@ Table — effect classes:
 
 | Effect | Meaning | Capability required |
 |--------|---------|---------------------|
-| KW_IO | Print, file read/write, stdin/stdout | IO capability |
+| KW_IO | Print, stdin/stdout | IO capability |
 | KW_DATABASE | LinguaDB queries (SPEC-08) | Database capability |
 | KW_NETWORK | HTTP, TCP, UDP | Network capability |
-| KW_FILESYSTEM | File create/delete, directory listing | Filesystem capability |
+| KW_FILESYSTEM | File read/write, create/delete, directory listing | Filesystem capability |
 | KW_QUANTUM | qubit allocation, measurement, gates | Quantum capability |
 
 4. Examples

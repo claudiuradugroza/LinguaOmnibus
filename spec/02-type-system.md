@@ -71,10 +71,10 @@ This document defines:
 
 | Effect | Capability | Meaning |
 |--------|------------|---------|
-| `[IO]` | `io` | Input/output builtins (`print`, `read_file`, `write_file`) |
+| `[IO]` | `io` | Print/stdout builtins (`print`) |
 | `[DATABASE]` | `database` | `db_create_table`, `db_insert`, `db_select`, `db_update`, `db_delete` |
 | `[NETWORK]` | `network` | Network I/O |
-| `[FILESYSTEM]` | `filesystem` | File system operations beyond `read_file`/`write_file` |
+| `[FILESYSTEM]` | `filesystem` | File system builtins (`read_file`, `write_file`) and other file operations |
 | `[QUANTUM]` | `quantum` | Quantum intrinsics (`alloc_qubit`, `H`, `CNOT`, `measure`) |
 
 **TYPE-023.** Async functions (`async function`) auto-carry `[IO]`. `await` requires an async context — rejected with `E0201_await_outside_async`.

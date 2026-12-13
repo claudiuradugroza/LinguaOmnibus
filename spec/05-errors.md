@@ -128,13 +128,13 @@ Effects and capabilities are opt-in. Without `--sandbox`, the capability checker
 
 ## 3. Capability checking
 
-**CAP-001.** Effects are enforced at type-check time. A function that uses `print` requires `[IO]`; `read_file` requires `[IO]`; `write_file` requires `[IO]`; quantum blocks require `[QUANTUM]`.
+**CAP-001.** Effects are enforced at type-check time. A function that uses `print` requires `[IO]`; `read_file` requires `[FILESYSTEM]`; `write_file` requires `[FILESYSTEM]`; quantum blocks require `[QUANTUM]`.
 
 **CAP-002.** `--sandbox` enables default-deny capability checking. Without `--sandbox`, the checker is permissive (trusted code).
 
 **CAP-003.** `--capabilities io,database` grants capabilities on the command line, merging with `lopm.toml` `[capabilities]` grants.
 
-**CAP-004.** `capability_for_effect` maps: `read_file`→`IO`, `print`→`IO`, `quantum.alloc`→`QUANTUM`, etc.
+**CAP-004.** `capability_for_effect` maps: `read_file`→`filesystem`, `write_file`→`filesystem`, `print`→`io`, `quantum.alloc`→`QUANTUM`, etc.
 
 **CAP-005.** `--sandbox` with no grants denies all capabilities except those explicitly granted.
 
@@ -143,7 +143,7 @@ Effects and capabilities are opt-in. Without `--sandbox`, the capability checker
 1. **OS-level syscall sandbox** — `--sandbox` is opt-in capability checking at compile time, not OS-level syscall interception.
 2. **Package signing** — not implemented in spec-0.1.
 3. **Runtime dynamic dispatch checks** — capability checking is static (compile-time), not runtime.
-4. **`read_file` uses `[FILESYSTEM]`** — currently `read_file` checks `[IO]`, not `[FILESYSTEM]`. This is a known inconsistency to be resolved in spec-0.2.
+4. **`read_file` uses `[FILESYSTEM]`** — implemented: `read_file`/`write_file` check `[FILESYSTEM]` and require the `filesystem` capability (SPEC-05 EFF-007, SPEC-06 STD-003).
 5. **Print checked only when sandbox enabled** — print capability checking is conditional on `--sandbox`.
 
 ## 4. Testing
@@ -164,5 +164,5 @@ Every rule in this specification carries a stable identifier (CAP-001 through CA
 4. **Async/await/spawn as real concurrency**. These use synchronous lowering; `spawn` runs immediately and returns a completed handle. No lightweight threads, scheduling, or async I/O suspension; the `'static`/`Send` bounds are not checked.
 5. **Escaping or higher-order closures**. Closures are lowered to direct calls with captured values as arguments. Storing a closure in a data structure, returning it, or calling it through a function pointer is not supported.
 6. **OS-level syscall sandbox** — `--sandbox` is opt-in capability checking at compile time, not OS-level syscall interception.
-7. **`read_file` uses `[FILESYSTEM]`** — currently `read_file` checks `[IO]`, not `[FILESYSTEM]`. This is a known inconsistency to be resolved in spec-0.2.
+7. **`read_file` uses `[FILESYSTEM]`** — implemented: `read_file`/`write_file` check `[FILESYSTEM]` and require the `filesystem` capability (SPEC-05 EFF-007, SPEC-06 STD-003).
 8. **Print checked only when sandbox enabled** — print capability checking is conditional on `--sandbox`.
