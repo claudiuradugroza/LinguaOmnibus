@@ -11,6 +11,8 @@ pub struct Parser {
     indent_stack: Vec<usize>,
     /// Base indentation (must be 0 per GRAM-012).
     base_indent: usize,
+    /// Current source line (1-based) for error reporting.
+    current_line: usize,
 }
 
 impl Parser {
@@ -21,6 +23,7 @@ impl Parser {
             lexer,
             indent_stack: vec![0],
             base_indent: 0,
+            current_line: 1,
         }
     }
 
@@ -90,6 +93,9 @@ impl Parser {
     fn advance(&mut self) -> Token {
         let tok = self.tokens.get(self.pos).cloned().unwrap_or(Token::Eof);
         self.pos += 1;
+        if matches!(tok, Token::Newline) {
+            self.current_line += 1;
+        }
         tok
     }
 
@@ -609,9 +615,9 @@ impl Parser {
             // Indentation-based fields
             loop {
                 self.eat_newlines();
-                // skip stray indents but NOT dedent (dedent ends the block)
-                while matches!(self.peek(), Token::Indent) {
-                    self.advance();
+                // An unexpected indent is an error, not something to skip silently.
+                if matches!(self.peek(), Token::Indent) {
+                    return Err(LocError::UnexpectedIndent { line: self.current_line });
                 }
                 if self.is_eof() {
                     break;
@@ -922,9 +928,9 @@ impl Parser {
                 while matches!(self.peek(), Token::Newline) {
                     self.advance();
                 }
-                // Skip stray indents
-                while matches!(self.peek(), Token::Indent) {
-                    self.advance();
+                // An unexpected indent is an error, not something to skip silently.
+                if matches!(self.peek(), Token::Indent) {
+                    return Err(LocError::UnexpectedIndent { line: self.current_line });
                 }
 
                 if self.is_eof() {
