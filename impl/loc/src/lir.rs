@@ -66,7 +66,9 @@ struct ClosureInfo {
 }
 
 /// Emit LIR text from an AST (SPEC-15).
-/// Uses canonical register names (%r1, %r2, ...) for byte-identical output across languages.
+/// Uses canonical register names (%r1, %r2, ...) and canonical symbols
+/// (symbol_1, symbol_2, ...) for byte-identical output across languages,
+/// independent of the source language's identifiers.
 pub struct LirEmitter {
     output: String,
     reg_counter: usize,
@@ -74,6 +76,9 @@ pub struct LirEmitter {
     /// Map from source variable name to canonical register name.
     var_map: std::collections::HashMap<String, String>,
     var_types: std::collections::HashMap<String, Type>,
+    /// Map from source identifier name to canonical symbol (symbol_1, ...).
+    symbol_map: std::collections::HashMap<String, String>,
+    symbol_counter: usize,
     fn_returns: std::collections::HashMap<String, String>,
     closure_fns: Vec<String>,
     closure_vars: std::collections::HashMap<String, ClosureInfo>,
@@ -88,11 +93,26 @@ impl LirEmitter {
             label_counter: 0,
             var_map: std::collections::HashMap::new(),
             var_types: std::collections::HashMap::new(),
+            symbol_map: std::collections::HashMap::new(),
+            symbol_counter: 0,
             fn_returns: std::collections::HashMap::new(),
             closure_fns: Vec::new(),
             closure_vars: std::collections::HashMap::new(),
             closure_counter: 0,
         }
+    }
+
+    /// Return the canonical symbol for a source identifier, assigning a fresh
+    /// `symbol_N` on first use. The same source name always maps to the same
+    /// symbol, so translated programs produce byte-identical LIR.
+    fn canonical(&mut self, name: &str) -> String {
+        if let Some(sym) = self.symbol_map.get(name) {
+            return sym.clone();
+        }
+        self.symbol_counter += 1;
+        let sym = format!("symbol_{}", self.symbol_counter);
+        self.symbol_map.insert(name.to_string(), sym.clone());
+        sym
     }
 
     pub fn emit(&mut self, file: &File) -> String {
@@ -143,25 +163,27 @@ impl LirEmitter {
 
     fn emit_function(&mut self, f: &FunctionDecl) {
         if f.is_extern {
+            let fn_sym = self.canonical(&f.name);
             let params_str = f.params.iter()
-                .map(|p| format!("{} {}", p.ty.lir_name(), p.name))
+                .map(|p| format!("{} {}", p.ty.lir_name(), self.canonical(&p.name)))
                 .collect::<Vec<_>>()
                 .join(", ");
             let ret_str = f.return_type.as_ref()
                 .map(|t| t.lir_name())
                 .unwrap_or_else(|| "unit".into());
-            self.output.push_str(&format!("  extern fn {} : ({}) -> {}\n", f.name, params_str, ret_str));
+            self.output.push_str(&format!("  extern fn {} : ({}) -> {}\n", fn_sym, params_str, ret_str));
             return;
         }
+        let fn_sym = self.canonical(&f.name);
         let params_str = f.params.iter()
-            .map(|p| format!("{} {}", p.ty.lir_name(), p.name))
+            .map(|p| format!("{} {}", p.ty.lir_name(), self.canonical(&p.name)))
             .collect::<Vec<_>>()
             .join(", ");
         let ret_str = f.return_type.as_ref()
             .map(|t| t.lir_name())
             .unwrap_or_else(|| "unit".into());
 
-        self.output.push_str(&format!("  fn {} : ({}) -> {}\n", f.name, params_str, ret_str));
+        self.output.push_str(&format!("  fn {} : ({}) -> {}\n", fn_sym, params_str, ret_str));
         self.output.push_str("  entry:\n");
         // Reset register counter for each function to ensure canonical LIR
         self.reg_counter = 0;
@@ -174,27 +196,27 @@ impl LirEmitter {
     }
 
     fn emit_function_prefixed(&mut self, f: &FunctionDecl, prefix: &str) {
-        let name = format!("{}_{}", prefix, f.name);
+        let fn_sym = format!("{}_{}", self.canonical(prefix), self.canonical(&f.name));
         if f.is_extern {
             let params_str = f.params.iter()
-                .map(|p| format!("{} {}", p.ty.lir_name(), p.name))
+                .map(|p| format!("{} {}", p.ty.lir_name(), self.canonical(&p.name)))
                 .collect::<Vec<_>>()
                 .join(", ");
             let ret_str = f.return_type.as_ref()
                 .map(|t| t.lir_name())
                 .unwrap_or_else(|| "unit".into());
-            self.output.push_str(&format!("  extern fn {} : ({}) -> {}\n", name, params_str, ret_str));
+            self.output.push_str(&format!("  extern fn {} : ({}) -> {}\n", fn_sym, params_str, ret_str));
             return;
         }
         let params_str = f.params.iter()
-            .map(|p| format!("{} {}", p.ty.lir_name(), p.name))
+            .map(|p| format!("{} {}", p.ty.lir_name(), self.canonical(&p.name)))
             .collect::<Vec<_>>()
             .join(", ");
         let ret_str = f.return_type.as_ref()
             .map(|t| t.lir_name())
             .unwrap_or_else(|| "unit".into());
 
-        self.output.push_str(&format!("  fn {} : ({}) -> {}\n", name, params_str, ret_str));
+        self.output.push_str(&format!("  fn {} : ({}) -> {}\n", fn_sym, params_str, ret_str));
         self.output.push_str("  entry:\n");
         let has_return = self.block_has_return(&f.body);
         self.emit_block(&f.body);
@@ -567,7 +589,7 @@ impl LirEmitter {
             sig_params.push(format!("{} cap{}", ty.lir_name(), i));
         }
         for p in params {
-            sig_params.push(format!("{} {}", p.ty.lir_name(), p.name));
+            sig_params.push(format!("{} {}", p.ty.lir_name(), self.canonical(&p.name)));
         }
 
         let mut prelude = String::new();
@@ -996,10 +1018,16 @@ impl LirEmitter {
                     }
                 }
                 let callee_name = if let Expr::Ident(n, _) = callee.as_ref() { n.clone() } else { String::new() };
-                let callee_str = self.emit_expr(callee);
                 let arg_strs: Vec<String> = args.iter().map(|a| self.emit_expr(a)).collect();
                 let is_void = self.fn_returns.get(&callee_name).map(|r| r == "unit").unwrap_or(false)
                     || matches!(callee_name.as_str(), "train_model" | "train_from_file" | "write_file" | "c_write_file" | "stdout" | "c_puts" | "reset_model");
+                // Canonical symbol for direct function calls, so translated programs
+                // produce byte-identical LIR regardless of source language.
+                let callee_str = if !callee_name.is_empty() {
+                    self.canonical(&callee_name)
+                } else {
+                    self.emit_expr(callee)
+                };
                 if is_void {
                     self.output.push_str(&format!("    call {}({})\n", callee_str, arg_strs.join(", ")));
                     // Return a dummy register
@@ -1015,7 +1043,8 @@ impl LirEmitter {
             Expr::FieldAccess { object, field, .. } => {
                 let obj = self.emit_expr(object);
                 let reg = self.new_reg();
-                self.output.push_str(&format!("    {} = getfield {}, {}\n", reg, obj, field));
+                let field_sym = self.canonical(&field);
+                self.output.push_str(&format!("    {} = getfield {}, {}\n", reg, obj, field_sym));
                 reg
             }
             Expr::Index { object, index, .. } => {
