@@ -4,7 +4,7 @@ This document records what is **actually verified** in this repository, how to
 reproduce each check, and what is **not** claimed. It is the source of truth for
 the verification claims in `README.md`.
 
-Last validated: **2026-12-07** on Windows 11 with Rust stable, clang/LLVM, and
+Last validated: **2026-12-13** on Windows 11 with Rust stable, clang/LLVM, and
 Python 3. CI runs the same checks on `windows-latest`.
 
 ## Reproduce everything
@@ -41,15 +41,15 @@ The authoritative verification results table is in
 [`docs/STATUS.md`](STATUS.md#verification-results). The table below is
 reproduced here for convenience; `docs/STATUS.md` is the source of truth.
 
-| Check | Command | Result (2026-12-08) |
+| Check | Command | Result (2026-12-13) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **124 / 124 pass** (112 conformance, 12 negative) |
+| Conformance + negative tests | `lotest` | **134 / 134 pass** (115 conformance, 19 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **20 / 20** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **20 / 20** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **45 examples agree**, 10 skipped |
-| C vs native x86_64 behavior | `verify-x86_64.py` | **39 examples agree**, 16 skipped |
+| C vs native x86_64 behavior | `verify-x86_64.py` | **41 examples agree**, 14 skipped |
 | `loc check` over examples | `loc check` loop | **51 / 51** files |
-| UTF-8 validity | `verify-utf8.py` | **319 files valid**, no BOM/mojibake |
+| UTF-8 validity | `verify-utf8.py` | **379 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | PowerPC64 scalar emission | `verify-powerpc.py` + `cargo test` + `backend-powerpc.yml` | scalar emission; not runnable |
 | ARM64 + RISC-V scalar emission | `verify-arm64-riscv.py` + `cargo test` + `backend-arm64.yml` + `backend-riscv.yml` | scalar emission; not runnable |
@@ -259,28 +259,31 @@ tool on `loc emit-lir` output instead.
 runs the negative tests and requires them to fail.
 
 ```text
-Total: 124, Passed: 124, Failed: 0
+Total: 134, Passed: 134, Failed: 0
 ```
 
-Conformance tests by prefix (112 total):
+Conformance tests by prefix (115 total):
 
 | Prefix | Tests | Prefix | Tests |
 |---|---:|---|---:|
 | `conv` | 37 | `mem` | 7 |
-| `gram` | 21 | `lir` | 5 |
-| `lex` | 19 | `eff` | 4 |
-| `type` | 8 | `tool` | 2 |
+| `gram` | 22 | `lir` | 5 |
+| `lex` | 19 | `eff` | 5 |
+| `type` | 9 | `tool` | 2 |
 | `back` | 1 | `comp` | 1 |
 | `gov` | 1 | `ldb` | 2 |
 | `sec` | 2 | `std` | 2 |
 
-Negative tests (12 total), all rejected as required:
+Negative tests (19 total), all rejected as required:
 
 ```text
-001_type_mismatch        005_type_mismatch        008_return_mut_local_ref
-002_undefined_var        006_borrow_conflict      009_return_borrowed_var
-003_missing_colon        007_return_local_ref     010_await_outside_async
-004_bad_indent           011_use_after_move       012_quantum_without_effect
+001_type_mismatch        005_type_mismatch        009_return_borrowed_var
+002_undefined_var        006_borrow_conflict      010_await_outside_async
+003_missing_colon        007_return_local_ref     011_use_after_move
+004_bad_indent           008_return_mut_local_ref 012_quantum_without_effect
+013_reborrow_freeze      016_double_borrow_x      018_tuple_pattern
+014_reborrow_mut_from_shared 017_use_reborrowed   019_struct_pattern
+015_reborrow_shared_from_mut
 ```
 
 ## Claim 5: Encoding and keyword hygiene
@@ -322,6 +325,11 @@ The following are explicitly **not** guaranteed today:
    completed handle. No lightweight threads, scheduling, or async I/O
    suspension; the `'static`/Send bounds of EFF-031/EFF-032 are not checked
    in spec-0.1.
+5. **File I/O effect is `[FILESYSTEM]`, not `[IO]`.** `read_file` and
+   `write_file` require the `[FILESYSTEM]` effect (SPEC-05 EFF-007, SPEC-06
+   STD-003) and the `filesystem` capability in sandbox mode. `print` requires
+   `[IO]` but is capability-gated only when `--sandbox` is enabled
+   (E0401_missing_capability).
 5. **Complete type checking, canonical AST, or LIR.** These remain partial; see
    `IMPLEMENTATION_STATUS.md`. In particular, module-scope constants in the
    JSON parser example are not yet lowered to defined LIR registers.
