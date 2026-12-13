@@ -1092,11 +1092,11 @@ impl TypeChecker {
                 // Effect checking for builtins with known effects
                 match name.as_str() {
                     "print" | "stdout" | "c_puts" => {
-                        // print effect checked only when sandbox enabled (SPEC-11)
-                        if self.capabilities.sandbox && !self.current_effects.contains(&Effect::Io) {
-                            self.errors.push(LocError::UndeclaredEffect);
+                        // print capability checked only when sandbox enabled (SPEC-11);
+                        // denial reports E0401_missing_capability, not E0501.
+                        if self.capabilities.sandbox {
+                            self.require_capability("io");
                         }
-                        self.require_capability("io");
                     }
                     "read_file" | "c_read_file" | "write_file" | "c_write_file" => {
                         if !self.current_effects.contains(&Effect::Filesystem) {

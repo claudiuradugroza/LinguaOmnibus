@@ -135,7 +135,8 @@ fn cmd_install(args: &[String]) -> Result<(), String> {
              use `lopm install <local-dir>`, \
              `lopm install --registry <url> <pkg>`, \
              `lopm install --vendor`, or `lopm install --offline`. \
-             No network fetch or package signature verification is performed."
+             Remote registry install is not implemented; \
+             no network fetch or package signature verification is performed."
                 .to_string(),
         )
     }
