@@ -79,6 +79,8 @@ pub trait Backend {
 | br L | goto L; |
 | condbr c, T, F | if (c) goto T; else goto F; |
 | label L: | L: |
+| spawn_thread f, a | spawn_thread(f, a) |
+| join_thread h | join_thread(h) |
 
 ## 4. Generated C conventions
 

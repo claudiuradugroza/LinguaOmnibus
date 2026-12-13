@@ -163,7 +163,38 @@ packages/pons/
 ### 4.3 Public API (v0.1 minimum)
 
 Types: App, Request, Response, ValidationError
-Functions: new_app, listen, get, post, put, delete, html, json, t, set_lang, db.insert, db.find, db.update
+
+Functions:
+
+| Function | Signature | Effects | Notes |
+|----------|-----------|---------|-------|
+| `new_app()` | `() -> Unit` | none | Create a new pons application |
+| `listen(app, port)` | `(App, int32) -> Unit` | `[IO, Network]` | Listen on a port |
+| `get(app, url, handler)` | `(App, string, string) -> Unit` | none | Register GET route |
+| `post(app, url, handler)` | `(App, string, string) -> Unit` | none | Register POST route |
+| `put(app, url, handler)` | `(App, string, string) -> Unit` | none | Register PUT route |
+| `delete(app, url, handler)` | `(App, string, string) -> Unit` | none | Register DELETE route |
+| `html(content)` | `(string) -> Response` | none | Render HTML response |
+| `json(status, body)` | `(int32, string) -> Response` | none | Render JSON response |
+| `t(key)` | `(string) -> string` | none | Translate message key |
+| `set_lang(code)` | `(string) -> Unit` | none | Set active language |
+| `print(msg)` | `(string) -> Unit` | none | Print to stdout |
+| `panic(msg)` | `(string) -> Unit` | none | Panic with message |
+| `assert(cond, msg)` | `(bool, string) -> Unit` | none | Assert condition |
+| `db_create_table(name)` | `(string) -> bool` | none | Create table |
+| `db_insert(table, key, value)` | `(string, string, string) -> bool` | none | Insert key-value |
+| `db_select(table, key)` | `(string, string) -> string` | none | Select value by key |
+| `db_update(table, key, value)` | `(string, string, string) -> bool` | none | Update key-value |
+| `db_delete(table, key)` | `(string, string) -> bool` | none | Delete key-value |
+| `alloc_qubit()` | `() -> usize` | `[QUANTUM]` | Allocate qubit |
+| `measure(qubit)` | `(usize) -> int32` | `[QUANTUM]` | Measure qubit |
+| `h_gate(qubit)` | `(usize) -> Unit` | `[QUANTUM]` | Hadamard gate |
+| `cnot_gate(q1, q2)` | `(usize, usize) -> Unit` | `[QUANTUM]` | CNOT gate |
+| `len(s)` | `(string) -> int32` | none | String length |
+| `concat(a, b)` | `(string, string) -> string` | none | String concat |
+| `contains(s, sub)` | `(string, string) -> bool` | none | Substring check |
+| `to_upper(s)` | `(string) -> string` | none | ASCII upper |
+| `to_lower(s)` | `(string) -> string` | none | ASCII lower |
 
 ### 4.4 Route resolution algorithm
 
