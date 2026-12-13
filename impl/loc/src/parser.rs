@@ -810,6 +810,15 @@ impl Parser {
                     // Generic type parameters: single uppercase letter
                     s if s.len() == 1 && s.chars().next().unwrap().is_uppercase() => Type::Generic(s.to_string()),
                     "Result" => Type::Result(Box::new(Type::Int32), Box::new(Type::Int32)),
+                    "Map" => {
+                        // Map<K, V> generic type
+                        self.expect(&Token::Lt)?;
+                        let k = self.parse_type()?;
+                        self.expect(&Token::Comma)?;
+                        let v = self.parse_type()?;
+                        self.expect(&Token::Gt)?;
+                        Type::Map(Box::new(k), Box::new(v))
+                    }
                     _ => {
                         // Check for generic type like QReg<5>, Option<Integer>
                         if matches!(self.peek(), Token::Lt) {
