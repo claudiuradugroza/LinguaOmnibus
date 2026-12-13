@@ -57,9 +57,9 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 
 ### Verified capabilities
 
-- **129 tests** — 112 conformance + 17 negative, all passing (`lotest`)
+- **134 tests** — 115 conformance + 19 negative, all passing (`lotest`)
 - **Cross-language parity** — 20 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
-- **Backend equivalence** — C and LLVM agree on stdout and exit code for 41 supported-core examples; C and native x86_64 agree on 35 scalar-core examples
+- **Backend equivalence** — C and LLVM agree on stdout and exit code for 41 supported-core examples; C and native x86_64 agree on 41 scalar-core examples
 - **30 language packs** — English, Romanian, French, Arabic, Chinese, Russian, and Japanese are exercised by examples; 23 packs have translated keywords only
 - **Arabic and Chinese** — parse, type-check, run, and print correct output; both are in the backend-equivalence set
 - **FFI** — `extern function` declarations are parsed and emitted; linking depends on the external symbols
@@ -218,7 +218,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 |---|---|---|
 | C → x86_64 | ✅ Functional | Reference backend; 41-example C/LLVM equivalence subset |
 | LLVM | ✅ Functional (core) | Same 41-example subset as C |
-| x86_64 native | ✅ Functional (scalar core) | 35-example equivalence; scalars, strings, functions (≤4 params), recursion, loops, branches |
+| x86_64 native | ✅ Functional (scalar core) | 41-example equivalence; scalars, strings, functions (≤4 params), recursion, loops, branches |
 | OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build` |
 | WASM | ✅ Functional (WAT) | WAT emission; scalar + print basics; not runnable binary |
 | ARM64 | ✅ Scalar emission (not runnable) | AArch64 AAPCS64; `clang -c` where target available; no QEMU/cross-linker |
@@ -276,7 +276,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | Tool | Status | Notes |
 |---|---|---|
 | loc (compiler) | ✅ Functional | build, run, check, dump-ast, emit-lir |
-| lotest (test runner) | ✅ Functional | 129 tests (112 conformance + 17 negative), all passing |
+| lotest (test runner) | ✅ Functional | 134 tests (115 conformance + 19 negative), all passing |
 | lopm (package manager) | ✅ Implemented subset | `init`, `check`, `list`, `version`, `publish`, `install`. `check`: loc.toml `[package]`, name, semver, BOM-free UTF-8, `.lo` `#lingua`. `publish`: verified local package staging `.lopm-packages/name-version/` (no remote registry/signing). `install`: local directory → `vendor/`, `--vendor`/`--offline`, `list`. `lopm test`, remote registry, package signature verification not implemented. End-to-end tested. |
 | lolsp (language server) | ✅ Implemented subset | JSON-RPC (Content-Length); diagnostics; completion (keywords + builtins + std.string/std.db + async/match/spawn); hover (builtins + local fn/var + keyword); definition (fn/var/struct/enum); full-document formatting; shutdown. Real-time incremental sync is full-document sync; no rename/refactor/code-actions; end-to-end tested. |
 | lofmt (formatter) | ✅ Safe formatting + `--check` + `--ast` | Trailing whitespace, leading/trailing blank lines, final newline, CRLF→LF. Leading indentation untouched. `--ast` verifies source + output re-parse. |
