@@ -209,7 +209,7 @@ The native backend is checked separately by `ci/verify-x86_64.py`, which
 compiles each scalar example with both C and x86_64 and compares
 `(exit code, stdout)`.
 
-**Result:** 39 examples agree; 16 are skipped (arrays, quantum, bell, plus the
+**Result:** 41 examples agree; 14 are skipped (arrays, quantum, bell, plus the
 same I/O/FFI examples skipped by the C/LLVM check).
 
 | Program | Expected | x86_64 result |
@@ -288,7 +288,7 @@ Negative tests (19 total), all rejected as required:
 
 ## Claim 5: Encoding and keyword hygiene
 
-- `ci/verify-utf8.py`: **319 files** are valid UTF-8 without a BOM or common
+- `ci/verify-utf8.py`: **379 files** are valid UTF-8 without a BOM or common
   mojibake signatures (all `.lo` files, `keywords.json` packs, and public
   Markdown/HTML documents).
 - `ci/keyword_collision_check.py`: **30 packs** validated. One warning:
@@ -317,14 +317,15 @@ The following are explicitly **not** guaranteed today:
 3. **All 30 language packs are production-tested.** Five packs (en, ro, fr,
    ar, zh) are exercised by examples; the other 25 have translated keywords
    only.
-4. **Async/await/spawn are synchronously lowered.** `async function`, `await`,
-   `spawn`, and `JoinHandle.join()` parse, type-check (async functions
-   auto-carry `[IO]`; `await` requires async context, E0201) and lower to
-   ordinary synchronous LIR. `await` returns an already-computed value; `spawn`
-   evaluates its closure immediately on the current thread and returns a
-   completed handle. No lightweight threads, scheduling, or async I/O
-   suspension; the `'static`/Send bounds of EFF-031/EFF-032 are not checked
-   in spec-0.1.
+4. **Async/await/spawn use real OS threads.** `spawn(closure)` creates an OS
+   thread running the closure concurrently (via `spawn_thread` from
+   `thread_kernels.c`) and returns a `JoinHandle<T>`; `await` / `join()`
+   waits for the thread via `join_thread` and yields its result. `async
+   function`, `await`, `spawn`, `JoinHandle.join()` parse, type-check
+   (async functions auto-carry `[IO]`; `await` requires async context, E0201)
+   and lower to LIR with `spawn_thread` / `join_thread` calls. No
+   scheduling, `'static`/Send bounds, or async I/O suspension are checked
+   in spec-0.1; the `'static`/Send bounds of EFF-031/EFF-032 are deferred.
 5. **File I/O effect is `[FILESYSTEM]`, not `[IO]`.** `read_file` and
    `write_file` require the `[FILESYSTEM]` effect (SPEC-05 EFF-007, SPEC-06
    STD-003) and the `filesystem` capability in sandbox mode. `print` requires

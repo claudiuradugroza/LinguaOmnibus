@@ -4,7 +4,7 @@ Single source of truth for what is implemented, what is tested, and what is
 **not** claimed. This document is updated with every release. If a claim in
 `README.md` is not backed by a row here, treat it as aspirational.
 
-Last validated: **2026-12-08** on Windows 11 with Rust stable, clang/LLVM, and
+Last validated: **2026-12-13** on Windows 11 with Rust stable, clang/LLVM, and
 Python 3.
 
 ## Verification commands
@@ -38,15 +38,15 @@ check requires `clang` as the assembler/linker driver.
 
 ## Verification results
 
-| Check | Command | Result (2026-12-08) |
+| Check | Command | Result (2026-12-13) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **124 / 124 pass** (112 conformance, 12 negative) |
+| Conformance + negative tests | `lotest` | **134 / 134 pass** (115 conformance, 19 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **20 / 20** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **20 / 20** groups |
-| C vs LLVM behavior | `verify-backend-equivalence.py` | **41 examples agree**, 10 skipped |
-| C vs native x86_64 behavior | `verify-x86_64.py` | **35 examples agree**, 16 skipped |
+| C vs LLVM behavior | `verify-backend-equivalence.py` | **45 examples agree**, 10 skipped |
+| C vs native x86_64 behavior | `verify-x86_64.py` | **41 examples agree**, 14 skipped |
 | `loc check` over examples | `loc check` loop | **51 / 51** files |
-| UTF-8 validity | `verify-utf8.py` | **319 files valid**, no BOM/mojibake |
+| UTF-8 validity | `verify-utf8.py` | **379 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | Capability checking (SPEC-11) | `verify-capabilities.py` | sandbox + grants, lopm.toml, CLI, effect↔capability map, E0401 |
 | lofmt / lopm / lolsp | `verify-tools.py` | formatting + `--check` + `--ast`; package init/check/publish/install; LSP diagnostics/completion/hover/definition/formatting; 51 checks |
@@ -107,13 +107,15 @@ The following are explicitly **not** guaranteed:
 3. **All 30 language packs are production-tested.** Seven packs (en, ro, fr,
    ar, zh, ru, ja) are exercised by examples; the other 23 have translated
    keywords only.
-4. **Async/await/spawn are synchronously lowered.** `async function`, `await`,
-   `spawn`, and `JoinHandle.join()` parse, type-check (async functions
-   auto-carry `[IO]`; `await` requires async context, E0201) and lower to
-   ordinary synchronous LIR. `await` returns an already-computed value; `spawn`
-   evaluates its closure immediately on the current thread and returns a
-   completed handle. No lightweight threads, scheduling, or async I/O
-   suspension; the `'static`/Send bounds are not checked in spec-0.1.
+4. **Async/await/spawn use real OS threads.** `spawn(closure)` creates an OS
+   thread running the closure concurrently (via `spawn_thread` from
+   `thread_kernels.c`) and returns a `JoinHandle<T>`; `await` / `join()`
+   waits for the thread via `join_thread` and yields its result. `async
+   function`, `await`, `spawn`, `JoinHandle.join()` parse, type-check
+   (async functions auto-carry `[IO]`; `await` requires async context, E0201)
+   and lower to LIR with `spawn_thread` / `join_thread` calls. No
+   scheduling, `'static`/Send bounds, or async I/O suspension are checked
+   in spec-0.1; the `'static`/Send bounds of EFF-031/EFF-032 are deferred.
 5. **Complete type checking, canonical AST, or LIR.** These remain partial;
    see component table above. Module-scope constants in the JSON parser
    example are not yet lowered to defined LIR registers.

@@ -44,7 +44,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | `#lingua:` case-insensitive | Yes | Yes | Yes |
 | Pattern matching (match) | Yes | Yes | Yes (literal patterns, `_`, or-patterns; tuple/struct/enum patterns not implemented) |
 | Closures / lambdas | Yes | Yes | Yes (non-escaping, lowered to `__closure_N` direct calls; no escaping/higher-order) |
-| Async / await / spawn | Yes | Yes | Yes (synchronous lowering; async auto-carries [IO]; await requires async; spawn runs immediately) |
+| Async / await / spawn | Yes | Yes | Yes (real OS threads; spawn creates OS thread via spawn_thread, await/join waits via join_thread; no scheduling or 'static/Send checks in spec-0.1) |
 | `#version` directive | Planned | No | No |
 
 ## Language packs
@@ -134,7 +134,7 @@ Notes:
    and rejects common mojibake signatures in sources, language packs, and
    public Markdown/HTML documents.
 5. **Effects enforced** at type-check time: undeclared effects rejected (E0501), effect mismatch on assignment rejected (E0101). Quantum blocks require [QUANTUM]; `read_file`/`write_file` require [FILESYSTEM] (SPEC-05 EFF-007, SPEC-06 STD-003); `print` requires [IO] but is capability-gated only in `--sandbox` mode (E0401_missing_capability).
-6. **Async/await/spawn use synchronous lowering.** `async function`, `await`, `spawn`, `JoinHandle.join()` implemented; async carries `[IO]`; `await` requires async (E0201); `spawn` runs its closure immediately and returns a completed handle. No real concurrency, scheduling, `'static`/Send checks, or async I/O suspension.
+6. **Async/await/spawn use real OS threads.** `spawn(closure)` creates an OS thread running the closure concurrently (via `spawn_thread`); `await`/`join()` waits via `join_thread` and returns its result. `async` auto-carries `[IO]`; `await` requires async (E0201). No scheduling, `'static`/Send checks, or async I/O suspension in spec-0.1.
 7. **23 language packs** have translated keywords only.
 8. **Type checker, canonical AST, and LIR** remain partial.
 9. **lopm remote registry, signing, `lopm test`, lolsp rename/refactor** are not implemented.

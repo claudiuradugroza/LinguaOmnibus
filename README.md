@@ -12,7 +12,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 
 [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-2c5282?style=flat-square)](LICENSE)
 [![spec-0.1](https://img.shields.io/badge/spec-0.1-2c5282?style=flat-square)](spec/00-conventions.md)
-[![tests](https://img.shields.io/badge/tests-129%20passing-2d6a4f?style=flat-square)](tests/)
+[![tests](https://img.shields.io/badge/tests-134%20passing-2d6a4f?style=flat-square)](tests/)
 [![backends](https://img.shields.io/badge/backends-7-2d6a4f?style=flat-square)](#backends)
 [![langpacks](https://img.shields.io/badge/langpacks-30-c9a961?style=flat-square)](langpacks/)
 [![Rust](https://img.shields.io/badge/Rust-1.75%2B-a8482a?style=flat-square)](impl/loc/)
@@ -249,7 +249,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | Math (sqrt, exp, sin, cos, etc.) | ✅ (via FFI to libm) |
 | Effect system (IO, DB, Network, Quantum) | ✅ Enforced | Effects declared on functions; caller must declare callee's effects (E0501_undeclared_effect). Effect mismatch on assignment rejected (E0101_effect_mismatch). Quantum blocks require [QUANTUM]. `read_file`/`write_file` require [FILESYSTEM] per SPEC-05/SPEC-06; `print` is gated by the `io` capability only in sandbox mode (E0401_missing_capability). |
 | Ownership/borrowing | Implemented (move semantics, shared & mutable borrows, aliasing rules enforced, NLL release at last use) |
-| Async/await, spawn | ✅ Implemented (synchronous lowering) | `async function`, `await`, `spawn(closure)`, `JoinHandle.join()`. Async functions auto-carry `[IO]`; `await` only inside async (E0201); effects checked. `await` returns the already-computed value; `spawn` evaluates the closure immediately and returns a completed handle; no true concurrency in spec-0.1. |
+| Async/await, spawn | ✅ Implemented (real OS threads) | `async function`, `await`, `spawn(closure)`, `JoinHandle.join()`. Async functions auto-carry `[IO]`; `await` only inside async (E0201); effects checked. `spawn` creates an OS thread running the closure concurrently (via `spawn_thread`); `await`/`join()` waits for the thread via `join_thread` and returns its result. No scheduling, `'static`/Send bounds, or async I/O suspension are checked in spec-0.1. |
 | Pattern matching (match) | ✅ Implemented | Literal patterns (int, float, string, bool, char, null), `_` wildcard, identifier binding, or-patterns `a \| b`. First matching arm runs; arms checked in order. Tuple/struct/enum patterns are not implemented. |
 | Closures/lambdas | ✅ Frontend + LIR + backend codegen; non-escaping closures lowered to direct calls of `__closure_N` with captures as leading arguments |
 | Macros | ✅ Spec-0.1 subset | `macro name(params): block`, invoke `name!(args)`. Expression + statement-block bodies; nested macros; param shadowing; arity; unknown-macro; recursion guard (32). **Not hygienic**; args re-evaluated per `param` occurrence; injected names can capture; no compile-time eval, no pattern matching, no proc macros. |
