@@ -1,0 +1,13 @@
+# Negative test: use a reborrowed (frozen) variable as a function argument �+' M0205_reborrow_conflict
+# r2 = &mut r1 freezes r1; passing r1 to consume() should fail
+#lingua: EN
+
+function consume(r: int32) returns Unit:
+    return ()
+
+function main() returns Unit:
+    var x = 42
+    var r1 = &mut x   # x mutably borrowed
+    var r2 = &mut r1  # OK: mutable reborrow, r1 frozen
+    consume(r1)       # ERROR: r1 is reborrowed (frozen) (M0205)
+    return ()

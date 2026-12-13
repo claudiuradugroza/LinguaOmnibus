@@ -317,11 +317,15 @@ impl TypeChecker {
                                 }
                             }
                             // 5. Register the borrow entry keyed by the new variable.
+                            // Record the ROOT of the borrow chain (not just the
+                            // immediate source) so NLL release keeps the original
+                            // variable borrowed while any transitive reborrow is live.
+                            let root = self.find_root_borrowed(name);
                             if let Some(current) = self.borrow_stack.last_mut() {
                                 current.insert(
                                     v.name.clone(),
                                     BorrowEntry {
-                                        borrowed_var: name.clone(),
+                                        borrowed_var: root,
                                         kind: if *mutable {
                                             BorrowKind::Mutable
                                         } else {
@@ -610,6 +614,28 @@ impl TypeChecker {
                 Ok(())
             }
         }
+    }
+
+    /// Find the ultimate source variable of a borrow chain.
+    /// E.g. if `r1` borrows `x` and `r2` reborrows `r1`, then root of `r2` is `x`.
+    /// Returns `name` itself if it is not an active borrow.
+    /// Used so that NLL release keeps the root variable borrowed while any
+    /// transitive reborrow of it is still live.
+    fn find_root_borrowed(&self, name: &str) -> String {
+        let mut current = name.to_string();
+        let mut seen = std::collections::HashSet::new();
+        while seen.insert(current.clone()) {
+            let found = self
+                .borrow_stack
+                .iter()
+                .rev()
+                .find_map(|scope| scope.get(&current).map(|e| e.borrowed_var.clone()));
+            match found {
+                Some(bv) if bv != current => current = bv,
+                _ => break,
+            }
+        }
+        current
     }
 
     /// Release borrows in the current scope whose variable's last use has passed.

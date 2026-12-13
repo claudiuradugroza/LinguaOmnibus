@@ -1,0 +1,10 @@
+# Negative test: reborrow chain freezes original source variable �+' M0201_borrow_conflict / M0205_reborrow_conflict
+# r2 = &mut r1 freezes r1; x remains mutably borrowed through the chain, so using x should fail
+#lingua: EN
+
+function main() returns Unit:
+    var x = 42
+    var r1 = &mut x   # x mutably borrowed
+    var r2 = &mut r1  # OK: mutable reborrow, r1 frozen
+    var x2 = x        # ERROR: x is mutably borrowed through the chain (M0201)
+    return ()
