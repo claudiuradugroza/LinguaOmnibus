@@ -360,16 +360,20 @@ impl X86_64Backend {
                     let value: i32 = rest.parse().unwrap_or(0);
                     let slot = st.alloc_slot(&lhs)?;
                     asm.push_str(&format!(
-                        "    mov dword ptr {}, {}\n",
+                        "    mov qword ptr {}, {}\n",
                         mem(slot),
-                        value
+                        value as i64
                     ));
                     st.reg_ty.insert(lhs, XTy::Int);
                 }
                 "const.bool" => {
                     let value: i32 = rest.parse().unwrap_or(0);
                     let slot = st.alloc_slot(&lhs)?;
-                    asm.push_str(&format!("    mov dword ptr {}, {}\n", mem(slot), value));
+                    asm.push_str(&format!(
+                        "    mov qword ptr {}, {}\n",
+                        mem(slot),
+                        value as i64
+                    ));
                     st.reg_ty.insert(lhs, XTy::Bool);
                 }
                 "const.float" => {
@@ -467,10 +471,13 @@ impl X86_64Backend {
                     let idx_slot = st.slot(&idx)?;
                     let elem_size = 8i32;
                     let dst_slot = st.alloc_slot(&lhs)?;
-                    // Compute address: base + idx * 8
+                    // Compute address: rbp + base_slot + idx * 8
+                    // base_slot is negative (stack offset), so this is
+                    // rbp + base_slot + idx * 8 = correct address
                     asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(idx_slot)));
                     asm.push_str(&format!("    imul rax, {}\n", elem_size));
-                    asm.push_str(&format!("    add rax, {}\n", -info.base_slot));
+                    asm.push_str(&format!("    add rax, {}\n", info.base_slot));
+                    asm.push_str(&format!("    add rax, rbp\n"));
                     asm.push_str(&format!("    mov rax, qword ptr [rax]\n"));
                     asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst_slot)));
                     st.reg_ty.insert(lhs, info.elem_ty);
@@ -566,7 +573,7 @@ impl X86_64Backend {
                         self.sanitize(&func_name)
                     };
                     // Put function pointer in first arg register
-                    asm.push_str(&format!("    mov rax, offset {}\n", callee));
+                    asm.push_str(&format!("    lea rax, [rip + {}]\n", callee));
                     asm.push_str(&format!("    mov {}, rax\n", ARG_REGS[0]));
                     // Put argument in second arg register
                     asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(arg_slot)));
@@ -623,10 +630,12 @@ impl X86_64Backend {
                     })?;
                     let val_slot = st.slot(&val)?;
                     let idx_slot = st.slot(&idx)?;
-                    // Compute address: base + idx * 8
+                    // Compute address: rbp + base_slot + idx * 8
+                    // base_slot is negative stack offset
                     asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(idx_slot)));
                     asm.push_str(&format!("    imul rax, {}\n", 8i32));
-                    asm.push_str(&format!("    add rax, {}\n", -info.base_slot));
+                    asm.push_str(&format!("    add rax, {}\n", info.base_slot));
+                    asm.push_str(&format!("    add rax, rbp\n"));
                     asm.push_str(&format!("    mov rcx, qword ptr {}\n", mem(val_slot)));
                     asm.push_str(&format!("    mov qword ptr [rax], rcx\n"));
                 } else if args.len() == 2 {
@@ -876,7 +885,7 @@ impl X86_64Backend {
                 }
                 _ => {
                     asm.push_str("    lea rcx, [rip + .Lfmt_int]\n");
-                    asm.push_str(&format!("    mov rdx, qword ptr {}\n", mem(slot)));
+                    asm.push_str(&format!("    mov edx, dword ptr {}\n", mem(slot)));
                     asm.push_str("    xor eax, eax\n");
                 }
             }
