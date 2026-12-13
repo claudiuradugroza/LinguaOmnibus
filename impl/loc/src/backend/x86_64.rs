@@ -360,9 +360,9 @@ impl X86_64Backend {
                     let value: i32 = rest.parse().unwrap_or(0);
                     let slot = st.alloc_slot(&lhs)?;
                     asm.push_str(&format!(
-                        "    mov dword ptr {}, {}\n",
+                        "    mov qword ptr {}, {}\n",
                         mem(slot),
-                        value
+                        value as i64
                     ));
                     st.reg_ty.insert(lhs, XTy::Int);
                 }
@@ -370,9 +370,9 @@ impl X86_64Backend {
                     let value: i32 = rest.parse().unwrap_or(0);
                     let slot = st.alloc_slot(&lhs)?;
                     asm.push_str(&format!(
-                        "    mov dword ptr {}, {}\n",
+                        "    mov qword ptr {}, {}\n",
                         mem(slot),
-                        value
+                        value as i64
                     ));
                     st.reg_ty.insert(lhs, XTy::Bool);
                 }
@@ -1204,7 +1204,7 @@ mod tests {
         let backend = X86_64Backend::new();
         let lir = "lir 1.2.0\nmodule main {\n  fn main : () -> unit\n  entry:\n    %r1 = alloca i32\n    %r2 = const.int 42\n    store %r1, %r2\n    %r3 = load %r1\n    ret unit\n  }\n}\n";
         let asm = backend.emit_asm(lir).expect("assembly");
-        assert!(asm.contains("mov dword ptr [rbp - 16], 42"));
+        assert!(asm.contains("mov qword ptr [rbp - 16], 42"));
         assert!(asm.contains("mov rax, qword ptr [rbp - 8]"));
     }
 }
