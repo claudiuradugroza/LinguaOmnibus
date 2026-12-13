@@ -1,21 +1,21 @@
 # Lingua Omnibus — Implementation Status
 
-Last updated: **2026-12-07**
+Last updated: **2026-12-13**
 
 This document describes what is implemented and tested, not what is specified.
 The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md).
 
 ## Verification snapshot
 
-| Check | Result (2026-12-07) |
+| Check | Result (2026-12-13) |
 |---|---|
-| `lotest` | **122 / 122 pass** (112 conformance, 10 negative) |
+| `lotest` | **134 / 134 pass** (115 conformance, 19 negative) |
 | Cross-language LIR parity | **20 / 20** groups |
 | Cross-language AST/LIR parity | **20 / 20** groups |
 | C vs LLVM backend equivalence | **45 examples agree**, 10 skipped |
-| C vs native x86_64 equivalence | **39 examples agree**, 16 skipped |
+| C vs native x86_64 equivalence | **41 examples agree**, 14 skipped |
 | `loc check` over examples | **51 / 51** files |
-| UTF-8 validity | **319 files valid, no BOM/mojibake** |
+| UTF-8 validity | **379 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
@@ -42,6 +42,9 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | Multi-word keywords | Yes | Yes | Yes |
 | INDENT/DEDENT tokens | Yes | Yes | Yes |
 | `#lingua:` case-insensitive | Yes | Yes | Yes |
+| Pattern matching (match) | Yes | Yes | Yes (literal patterns, `_`, or-patterns; tuple/struct/enum patterns not implemented) |
+| Closures / lambdas | Yes | Yes | Yes (non-escaping, lowered to `__closure_N` direct calls; no escaping/higher-order) |
+| Async / await / spawn | Yes | Yes | Yes (synchronous lowering; async auto-carries [IO]; await requires async; spawn runs immediately) |
 | `#version` directive | Planned | No | No |
 
 ## Language packs
@@ -65,20 +68,24 @@ Notes:
 | Prefix | Tests | Prefix | Tests |
 |---|---:|---|---:|
 | `conv` | 37 | `mem` | 7 |
-| `gram` | 21 | `lir` | 5 |
-| `lex` | 19 | `eff` | 4 |
-| `type` | 8 | `tool` | 2 |
+| `gram` | 22 | `lir` | 5 |
+| `lex` | 19 | `eff` | 5 |
+| `type` | 9 | `tool` | 2 |
 | `back` | 1 | `comp` | 1 |
 | `gov` | 1 | `ldb` | 2 |
 | `sec` | 2 | `std` | 2 |
 
-- **112** conformance tests, all passing.
-- **10** negative tests, all correctly rejected:
+- **115** conformance tests, all passing.
+- **19** negative tests, all correctly rejected:
   `001_type_mismatch`, `002_undefined_var`, `003_missing_colon`,
   `004_bad_indent`, `005_type_mismatch`, `006_borrow_conflict`,
   `007_return_local_ref`, `008_return_mut_local_ref`,
-  `009_return_borrowed_var`, `010_await_outside_async`.
-- **Total: 122 / 122.**
+  `009_return_borrowed_var`, `010_await_outside_async`,
+  `011_use_after_move`, `012_quantum_without_effect`,
+  `013_reborrow_freeze`, `014_reborrow_mut_from_shared`,
+  `015_reborrow_shared_from_mut`, `016_double_borrow_x`,
+  `017_use_reborrowed`, `018_tuple_pattern`, `019_struct_pattern`.
+- **Total: 134 / 134.**
 
 ## Toolchain
 
@@ -116,16 +123,17 @@ Notes:
    to 4 parameters), recursion, loops and branches. Arrays, aggregates and
    quantum intrinsics are rejected with an explicit error; use `--backend c`
    or `--backend llvm`. Fixed ~2 KiB stack frame.
-3. **Fixed temp paths and `-march=native`.** The C and LLVM backends use
-   `%TEMP%/loc-gen.c` and `%TEMP%/loc-out.ll`; parallel builds can race, and
-   binaries are host-tuned. Reproducible builds across machines are not claimed.
-   This can cause intermittent CI differences when many builds share the temp
-   directory.
+3. **Temp paths and `-march=native` — resolved.** The C and LLVM backends now use
+   `TempDir` (unique temp directory per invocation, `impl/loc/src/backend/temp.rs`)
+   and `-march=x86-64 -flto -fomit-frame-pointer` instead of `-march=native` for
+   reproducibility. Parallel builds no longer race on temp files. Byte-identical
+   LIR still produces byte-identical compiler input, though the final binary may
+   differ due to clang version differences.
 4. **UTF-8 BOM.** The lexer rejects a leading byte-order mark; `.lo` files must
    be saved as UTF-8 without BOM. `ci/verify-utf8.py` enforces BOM-free UTF-8
    and rejects common mojibake signatures in sources, language packs, and
    public Markdown/HTML documents.
-5. **Effects enforced** at type-check time: undeclared effects rejected (E0501), effect mismatch on assignment rejected (E0101). Quantum blocks require [QUANTUM]; file I/O builtins require [IO].
+5. **Effects enforced** at type-check time: undeclared effects rejected (E0501), effect mismatch on assignment rejected (E0101). Quantum blocks require [QUANTUM]; `read_file`/`write_file` require [FILESYSTEM] (SPEC-05 EFF-007, SPEC-06 STD-003); `print` requires [IO] but is capability-gated only in `--sandbox` mode (E0401_missing_capability).
 6. **Async/await/spawn use synchronous lowering.** `async function`, `await`, `spawn`, `JoinHandle.join()` implemented; async carries `[IO]`; `await` requires async (E0201); `spawn` runs its closure immediately and returns a completed handle. No real concurrency, scheduling, `'static`/Send checks, or async I/O suspension.
 7. **23 language packs** have translated keywords only.
 8. **Type checker, canonical AST, and LIR** remain partial.

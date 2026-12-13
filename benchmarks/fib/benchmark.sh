@@ -35,7 +35,7 @@ done
 # --- Native C ---
 echo "--- Native C (-O3 -march=native) ---"
 for i in $(seq 1 $RUNS); do
-    "$CLANG" -O3 -march=native -o benchmarks/fib/fib-native benchmarks/fib/fib-native.c >/dev/null 2>&1
+    "$CLANG" -O3 -march=x86-64 -flto -fuse-ld=lld -fomit-frame-pointer -o benchmarks/fib/fib-native benchmarks/fib/fib-native.c >/dev/null 2>&1
     start=$(date +%s%N)
     benchmarks/fib/fib-native.exe >/dev/null 2>&1
     end=$(date +%s%N)
