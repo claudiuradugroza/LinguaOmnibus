@@ -1622,7 +1622,7 @@ mod tests {
         let backend = CBackend::new();
         let result = backend.emit_instruction("    %r1 = const.int 42", "test", &mut ctx());
         assert!(result.is_ok());
-        assert!(result.unwrap().contains("int64_t r1 = 42"));
+        assert!(result.unwrap().contains("int32_t r1 = 42"));
     }
 
     #[test]
