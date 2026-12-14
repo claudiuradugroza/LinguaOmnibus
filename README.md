@@ -129,9 +129,9 @@ funcție main()                  function main()                 fonction main()
 
 ```lo
 #lingua: RU
-function main() returns Unit:
+функция main() возвращает Unit:
     print("Привет, мир!")
-    return ()
+    вернуть ()
 
 #lingua: JA
 関数 main() returns Unit:
@@ -150,15 +150,15 @@ All three print their respective greetings and produce identical AST/LIR structu
 
 ```lo
 #lingua: RU
-function fib(n: int32) returns int32:
-    if n <= 1 then:
-        return n
-    return fib(n - 1) + fib(n - 2)
+функция fib(n: int32) возвращает int32:
+    если n <= 1 тогда:
+        вернуть n
+    вернуть fib(n - 1) + fib(n - 2)
 
-function main() returns Unit:
-    var res = fib(10)
+функция main() возвращает Unit:
+    переменная res = fib(10)
     print(res)
-    return ()
+    вернуть ()
 ```
 
 Output: `55`
