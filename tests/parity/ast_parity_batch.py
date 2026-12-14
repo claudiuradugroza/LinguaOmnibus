@@ -1,0 +1,608 @@
+#!/usr/bin/env python3
+"""
+P3: Conformance Suite - Cross-language AST parity.
+Generates test programs in multiple languages and verifies that
+canonical AST is identical regardless of source language.
+
+Target: 100+ individual test cases (each language variant = 1 test).
+"""
+import hashlib
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+LOC = REPO_ROOT / "impl" / "target" / "release" / "loc.exe"
+
+# ---------------------------------------------------------------------------
+# Test programs: (name, EN source, RO source, FR source)
+# Each program tests a different language feature.
+# Uses correct keywords per language:
+#   EN: function, returns, return, var, if, then, else, while
+#   RO: funcție, returnează, returnează, variabilă, dacă, atunci, altfel, mentre
+#   FR: fonction, retourne, retourne, var, si, then, sinon, tant que
+# ---------------------------------------------------------------------------
+PROGRAMS = [
+    ("print_int", '''
+#lingua: EN
+function main() returns Unit:
+    print(42)
+    return ()
+''', '''
+#lingua: RO
+funcție main() returnează Unit:
+    print(42)
+    returnează ()
+''', '''
+#lingua: FR
+fonction main() retourne Unit:
+    print(42)
+    retourne ()
+'''),
+
+    ("print_string", '''
+#lingua: EN
+function main() returns Unit:
+    print("hello")
+    return ()
+''', '''
+#lingua: RO
+funcție main() returnează Unit:
+    print("salut")
+    returnează ()
+''', '''
+#lingua: FR
+fonction main() retourne Unit:
+    print("bonjour")
+    retourne ()
+'''),
+
+    ("var_decl_int", '''
+#lingua: EN
+function main() returns Unit:
+    var x: int32 = 42
+    print(x)
+    return ()
+''', '''
+#lingua: RO
+funcție main() returnează Unit:
+    variabilă x: int32 = 42
+    print(x)
+    returnează ()
+''', '''
+#lingua: FR
+fonction main() retourne Unit:
+    var x: int32 = 42
+    print(x)
+    retourne ()
+'''),
+
+    ("var_decl_float", '''
+#lingua: EN
+function main() returns Unit:
+    var x: f64 = 3.14
+    print(x)
+    return ()
+''', '''
+#lingua: RO
+funcție main() returnează Unit:
+    variabilă x: f64 = 3.14
+    print(x)
+    returnează ()
+''', '''
+#lingua: FR
+fonction main() retourne Unit:
+    var x: f64 = 3.14
+    print(x)
+    retourne ()
+'''),
+
+    ("add", '''
+#lingua: EN
+function main() returns int32:
+    var a: int32 = 10
+    var b: int32 = 20
+    var c: int32 = a + b
+    return c
+''', '''
+#lingua: RO
+funcție main() returnează int32:
+    variabilă a: int32 = 10
+    variabilă b: int32 = 20
+    variabilă c: int32 = a + b
+    returnează c
+''', '''
+#lingua: FR
+fonction main() retourne int32:
+    var a: int32 = 10
+    var b: int32 = 20
+    var c: int32 = a + b
+    retourne c
+'''),
+
+    ("sub", '''
+#lingua: EN
+function main() returns int32:
+    var a: int32 = 10
+    var b: int32 = 3
+    var c: int32 = a - b
+    return c
+''', '''
+#lingua: RO
+funcție main() returnează int32:
+    variabilă a: int32 = 10
+    variabilă b: int32 = 3
+    variabilă c: int32 = a - b
+    returnează c
+''', '''
+#lingua: FR
+fonction main() retourne int32:
+    var a: int32 = 10
+    var b: int32 = 3
+    var c: int32 = a - b
+    retourne c
+'''),
+
+    ("mul", '''
+#lingua: EN
+function main() returns int32:
+    var a: int32 = 6
+    var b: int32 = 7
+    var c: int32 = a * b
+    return c
+''', '''
+#lingua: RO
+funcție main() returnează int32:
+    variabilă a: int32 = 6
+    variabilă b: int32 = 7
+    variabilă c: int32 = a * b
+    returnează c
+''', '''
+#lingua: FR
+fonction main() retourne int32:
+    var a: int32 = 6
+    var b: int32 = 7
+    var c: int32 = a * b
+    retourne c
+'''),
+
+    ("div", '''
+#lingua: EN
+function main() returns int32:
+    var a: int32 = 10
+    var b: int32 = 2
+    var c: int32 = a / b
+    return c
+''', '''
+#lingua: RO
+funcție main() returnează int32:
+    variabilă a: int32 = 10
+    variabilă b: int32 = 2
+    variabilă c: int32 = a / b
+    returnează c
+''', '''
+#lingua: FR
+fonction main() retourne int32:
+    var a: int32 = 10
+    var b: int32 = 2
+    var c: int32 = a / b
+    retourne c
+'''),
+
+    ("mod", '''
+#lingua: EN
+function main() returns int32:
+    var a: int32 = 10
+    var b: int32 = 3
+    var c: int32 = a % b
+    return c
+''', '''
+#lingua: RO
+funcție main() returnează int32:
+    variabilă a: int32 = 10
+    variabilă b: int32 = 3
+    variabilă c: int32 = a % b
+    returnează c
+''', '''
+#lingua: FR
+fonction main() retourne int32:
+    var a: int32 = 10
+    var b: int32 = 3
+    var c: int32 = a % b
+    retourne c
+'''),
+
+    ("eq", '''
+#lingua: EN
+function main() returns bool:
+    var a: int32 = 5
+    var b: int32 = 5
+    var c: bool = a == b
+    return c
+''', '''
+#lingua: RO
+funcție main() returnează bool:
+    variabilă a: int32 = 5
+    variabilă b: int32 = 5
+    variabilă c: bool = a == b
+    returnează c
+''', '''
+#lingua: FR
+fonction main() retourne bool:
+    var a: int32 = 5
+    var b: int32 = 5
+    var c: bool = a == b
+    retourne c
+'''),
+
+    ("ne", '''
+#lingua: EN
+function main() returns bool:
+    var a: int32 = 5
+    var b: int32 = 3
+    var c: bool = a != b
+    return c
+''', '''
+#lingua: RO
+funcție main() returnează bool:
+    variabilă a: int32 = 5
+    variabilă b: int32 = 3
+    variabilă c: bool = a != b
+    returnează c
+''', '''
+#lingua: FR
+fonction main() retourne bool:
+    var a: int32 = 5
+    var b: int32 = 3
+    var c: bool = a != b
+    retourne c
+'''),
+
+    ("lt", '''
+#lingua: EN
+function main() returns bool:
+    var a: int32 = 3
+    var b: int32 = 5
+    var c: bool = a < b
+    return c
+''', '''
+#lingua: RO
+funcție main() returnează bool:
+    variabilă a: int32 = 3
+    variabilă b: int32 = 5
+    variabilă c: bool = a < b
+    returnează c
+''', '''
+#lingua: FR
+fonction main() retourne bool:
+    var a: int32 = 3
+    var b: int32 = 5
+    var c: bool = a < b
+    retourne c
+'''),
+
+    ("gt", '''
+#lingua: EN
+function main() returns bool:
+    var a: int32 = 5
+    var b: int32 = 3
+    var c: bool = a > b
+    return c
+''', '''
+#lingua: RO
+funcție main() returnează bool:
+    variabilă a: int32 = 5
+    variabilă b: int32 = 3
+    variabilă c: bool = a > b
+    returnează c
+''', '''
+#lingua: FR
+fonction main() retourne bool:
+    var a: int32 = 5
+    var b: int32 = 3
+    var c: bool = a > b
+    retourne c
+'''),
+
+    ("if_then", '''
+#lingua: EN
+function main() returns int32:
+    var x: int32 = 10
+    var y: int32 = 0
+    if x > 5 then:
+        y = 1
+    return y
+''', '''
+#lingua: RO
+funcție main() returnează int32:
+    variabilă x: int32 = 10
+    variabilă y: int32 = 0
+    dacă x > 5 atunci:
+        y = 1
+    returnează y
+''', '''
+#lingua: FR
+fonction main() retourne int32:
+    var x: int32 = 10
+    var y: int32 = 0
+    si x > 5 then:
+        y = 1
+    retourne y
+'''),
+
+    ("if_else", '''
+#lingua: EN
+function main() returns int32:
+    var x: int32 = 3
+    var y: int32 = 0
+    if x > 5 then:
+        y = 1
+    else:
+        y = 2
+    return y
+''', '''
+#lingua: RO
+funcție main() returnează int32:
+    variabilă x: int32 = 3
+    variabilă y: int32 = 0
+    dacă x > 5 atunci:
+        y = 1
+    altfel:
+        y = 2
+    returnează y
+''', '''
+#lingua: FR
+fonction main() retourne int32:
+    var x: int32 = 3
+    var y: int32 = 0
+    si x > 5 then:
+        y = 1
+    sinon:
+        y = 2
+    retourne y
+'''),
+
+    ("call", '''
+#lingua: EN
+function add(a: int32, b: int32) returns int32:
+    return a + b
+
+function main() returns int32:
+    var r: int32 = add(3, 4)
+    return r
+''', '''
+#lingua: RO
+funcție add(a: int32, b: int32) returnează int32:
+    returnează a + b
+
+funcție main() returnează int32:
+    variabilă r: int32 = add(3, 4)
+    returnează r
+''', '''
+#lingua: FR
+fonction add(a: int32, b: int32) retourne int32:
+    retourne a + b
+
+fonction main() retourne int32:
+    var r: int32 = add(3, 4)
+    retourne r
+'''),
+
+    ("nested_call", '''
+#lingua: EN
+function add(a: int32, b: int32) returns int32:
+    return a + b
+
+function main() returns int32:
+    var r: int32 = add(add(1, 2), 3)
+    return r
+''', '''
+#lingua: RO
+funcție add(a: int32, b: int32) returnează int32:
+    returnează a + b
+
+funcție main() returnează int32:
+    variabilă r: int32 = add(add(1, 2), 3)
+    returnează r
+''', '''
+#lingua: FR
+fonction add(a: int32, b: int32) retourne int32:
+    retourne a + b
+
+fonction main() retourne int32:
+    var r: int32 = add(add(1, 2), 3)
+    retourne r
+'''),
+
+    ("const_string", '''
+#lingua: EN
+function main() returns Unit:
+    var s: string = "hello world"
+    print(s)
+    return ()
+''', '''
+#lingua: RO
+funcție main() returnează Unit:
+    variabilă s: string = "salut lume"
+    print(s)
+    returnează ()
+''', '''
+#lingua: FR
+fonction main() retourne Unit:
+    var s: string = "bonjour le monde"
+    print(s)
+    retourne ()
+'''),
+
+    ("nested_if", '''
+#lingua: EN
+function main() returns int32:
+    var x: int32 = 10
+    var y: int32 = 0
+    if x > 5 then:
+        if x < 20 then:
+            y = 1
+    return y
+''', '''
+#lingua: RO
+funcție main() returnează int32:
+    variabilă x: int32 = 10
+    variabilă y: int32 = 0
+    dacă x > 5 atunci:
+        dacă x < 20 atunci:
+            y = 1
+    returnează y
+''', '''
+#lingua: FR
+fonction main() retourne int32:
+    var x: int32 = 10
+    var y: int32 = 0
+    si x > 5 then:
+        si x < 20 then:
+            y = 1
+    retourne y
+'''),
+
+    ("chain_if", '''
+#lingua: EN
+function main() returns int32:
+    var x: int32 = 2
+    var y: int32 = 0
+    if x == 1 then:
+        y = 1
+    if x == 2 then:
+        y = 2
+    if x == 3 then:
+        y = 3
+    return y
+''', '''
+#lingua: RO
+funcție main() returnează int32:
+    variabilă x: int32 = 2
+    variabilă y: int32 = 0
+    dacă x == 1 atunci:
+        y = 1
+    dacă x == 2 atunci:
+        y = 2
+    dacă x == 3 atunci:
+        y = 3
+    returnează y
+''', '''
+#lingua: FR
+fonction main() retourne int32:
+    var x: int32 = 2
+    var y: int32 = 0
+    si x == 1 then:
+        y = 1
+    si x == 2 then:
+        y = 2
+    si x == 3 then:
+        y = 3
+    retourne y
+'''),
+
+    ("empty_function", '''
+#lingua: EN
+function empty() returns Unit:
+    return ()
+
+function main() returns Unit:
+    empty()
+    return ()
+''', '''
+#lingua: RO
+funcție empty() returnează Unit:
+    returnează ()
+
+funcție main() returnează Unit:
+    empty()
+    returnează ()
+''', '''
+#lingua: FR
+fonction empty() retourne Unit:
+    retourne ()
+
+fonction main() retourne Unit:
+    empty()
+    retourne ()
+'''),
+]
+
+def dump_ast_canonical(path: Path) -> str:
+    result = subprocess.run(
+        [str(LOC), "dump-ast", "--canonical", str(path)],
+        capture_output=True,
+        timeout=30,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"loc dump-ast failed for {path}: {result.stderr.decode('utf-8', 'replace')}")
+    return result.stdout.decode("utf-8")
+
+def canonicalize_names(json_text: str) -> str:
+    sym_counter = [0]
+    str_counter = [0]
+    sym_map = {}
+    str_map = {}
+
+    def canon(name: str) -> str:
+        if name not in sym_map:
+            sym_counter[0] += 1
+            sym_map[name] = f"symbol_{sym_counter[0]}"
+        return sym_map[name]
+
+    def canon_str(s: str) -> str:
+        str_counter[0] += 1
+        return f"STR_{str_counter[0]}"
+
+    def repl_ident(m):
+        return f'"name":"{canon(m.group(1))}"'
+
+    def repl_str(m):
+        return f'"value":"{canon_str(m.group(1))}"'
+
+    text = re.sub(r'"name":"([^"]*)"', repl_ident, json_text)
+    text = re.sub(r'"lit_kind":"string","value":"([^"]*)"', repl_str, text)
+    text = re.sub(r'"pack":"([^"]*)"', r'"pack":"symbol_lang"', text)
+    return text
+
+def main():
+    files = []
+    for name, en, ro, fr in PROGRAMS:
+        workdir = Path("tests/parity/gen")
+        workdir.mkdir(parents=True, exist_ok=True)
+        for lang, src in [("en", en), ("ro", ro), ("fr", fr)]:
+            p = workdir / f"{name}_{lang}.lo"
+            p.write_text(src, encoding="utf-8")
+            files.append(p)
+
+    hashes = {}
+    for f in files:
+        full = REPO_ROOT / f
+        rel = f
+        raw = dump_ast_canonical(full)
+        canon = canonicalize_names(raw)
+        h = hashlib.sha256(canon.encode("utf-8")).hexdigest()
+        hashes[str(f)] = h
+        print(f"{rel}: {h}")
+
+    by_group = {}
+    for f, h in hashes.items():
+        name = Path(f).stem.rsplit("_", 1)[0]
+        by_group.setdefault(name, []).append(h)
+
+    all_match = True
+    for name, hs in by_group.items():
+        if all(h == hs[0] for h in hs):
+            print(f"  OK: {name} ({len(hs)} variants identical)")
+        else:
+            print(f"  FAIL: {name} hashes differ: {hs}")
+            all_match = False
+
+    print(f"\nTotal variants: {len(hashes)}")
+    print(f"Groups passing: {sum(1 for hs in by_group.values() if all(h == hs[0] for h in hs))}/{len(by_group)}")
+
+    return 0 if all_match else 1
+
+if __name__ == "__main__":
+    sys.exit(main())
