@@ -93,13 +93,15 @@ jobs:
         run: python ci/verify-x86_64.py
       - name: Check QASM emitter
         run: |
-          impl/target/release/loc.exe emit-lir examples/bell-circuit/bell-en.lo | Out-File -Encoding utf8 bell.lir
+          $lir = impl/target/release/loc.exe emit-lir examples/bell-circuit/bell-en.lo | Out-String
+          [System.IO.File]::WriteAllText("bell.lir", $lir, [System.Text.UTF8Encoding]::new($false))
           $qasm = (impl/target/release/qasm3.exe bell.lir) -join "`n"
           if ($qasm -notmatch "OPENQASM 3.0") { exit 1 }
           if ($qasm -notmatch "cx q\[0\], q\[1\]") { exit 1 }
       - name: Check WASM emitter
         run: |
-          impl/target/release/loc.exe emit-lir examples/hello-world/hello-en.lo | Out-File -Encoding utf8 hello.lir
+          $lir = impl/target/release/loc.exe emit-lir examples/hello-world/hello-en.lo | Out-String
+          [System.IO.File]::WriteAllText("hello.lir", $lir, [System.Text.UTF8Encoding]::new($false))
           $wat = impl/target/release/wasm.exe hello.lir --wat
           if ($wat -notmatch "module") { exit 1 }
           if ($wat -notmatch "fd_write") { exit 1 }
