@@ -93,6 +93,8 @@ pub struct LirEmitter {
 impl LirEmitter {
     pub fn new() -> Self {
         let builtin_names: std::collections::HashSet<String> = [
+            // Program entry point — must keep its name for the C runtime
+            "main",
             // std.core
             "print", "stdout", "c_puts",
             // std.io

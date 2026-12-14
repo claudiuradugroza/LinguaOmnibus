@@ -2266,6 +2266,7 @@ impl Backend for LlvmBackend {
                 "-flto",
                 "-fuse-ld=lld",
                 "-fomit-frame-pointer",
+                "-Wl,--subsystem:console",
             ];
             let result = Command::new(compiler).args(&args).status();
             match result {
