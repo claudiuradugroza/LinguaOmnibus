@@ -200,7 +200,6 @@ impl LirEmitter {
 
     fn emit_function(&mut self, f: &FunctionDecl) {
         if f.is_extern {
-            let fn_sym = self.canonical(&f.name);
             let params_str = f.params.iter()
                 .map(|p| format!("{} {}", p.ty.lir_name(), self.canonical(&p.name)))
                 .collect::<Vec<_>>()
@@ -208,10 +207,9 @@ impl LirEmitter {
             let ret_str = f.return_type.as_ref()
                 .map(|t| t.lir_name())
                 .unwrap_or_else(|| "unit".into());
-            self.output.push_str(&format!("  extern fn {} : ({}) -> {}\n", fn_sym, params_str, ret_str));
+            self.output.push_str(&format!("  extern fn {} : ({}) -> {}\n", f.name, params_str, ret_str));
             return;
         }
-        let fn_sym = self.canonical(&f.name);
         let params_str = f.params.iter()
             .map(|p| format!("{} {}", p.ty.lir_name(), self.canonical(&p.name)))
             .collect::<Vec<_>>()
@@ -220,7 +218,7 @@ impl LirEmitter {
             .map(|t| t.lir_name())
             .unwrap_or_else(|| "unit".into());
 
-        self.output.push_str(&format!("  fn {} : ({}) -> {}\n", fn_sym, params_str, ret_str));
+        self.output.push_str(&format!("  fn {} : ({}) -> {}\n", f.name, params_str, ret_str));
         self.output.push_str("  entry:\n");
         // Reset register counter for each function to ensure canonical LIR
         self.reg_counter = 0;
@@ -233,7 +231,7 @@ impl LirEmitter {
     }
 
     fn emit_function_prefixed(&mut self, f: &FunctionDecl, prefix: &str) {
-        let fn_sym = format!("{}_{}", self.canonical(prefix), self.canonical(&f.name));
+        let fn_sym = format!("{}_{}", prefix, f.name);
         if f.is_extern {
             let params_str = f.params.iter()
                 .map(|p| format!("{} {}", p.ty.lir_name(), self.canonical(&p.name)))
@@ -253,7 +251,7 @@ impl LirEmitter {
             .map(|t| t.lir_name())
             .unwrap_or_else(|| "unit".into());
 
-        self.output.push_str(&format!("  fn {} : ({}) -> {}\n", fn_sym, params_str, ret_str));
+        self.output.push_str(&format!("  fn {} : ({}) -> {}\n", f.name, params_str, ret_str));
         self.output.push_str("  entry:\n");
         let has_return = self.block_has_return(&f.body);
         self.emit_block(&f.body);
@@ -922,8 +920,10 @@ impl LirEmitter {
                     self.output.push_str(&format!("    {} = load {}\n", reg, slot));
                     reg
                 } else {
-                    // Unknown identifier — create a new register reference
-                    format!("%{}", name)
+                    // Unknown identifier — create a new register reference.
+                    // Use canonical symbol so parameter names match those in
+                    // the function signature (e.g. %symbol_2 not %n).
+                    format!("%{}", self.canonical(name))
                 }
             }
             Expr::Assign { target, value, .. } => {
@@ -1058,10 +1058,10 @@ impl LirEmitter {
                 let arg_strs: Vec<String> = args.iter().map(|a| self.emit_expr(a)).collect();
                 let is_void = self.fn_returns.get(&callee_name).map(|r| r == "unit").unwrap_or(false)
                     || matches!(callee_name.as_str(), "train_model" | "train_from_file" | "write_file" | "c_write_file" | "stdout" | "c_puts" | "reset_model");
-                // Canonical symbol for direct function calls, so translated programs
-                // produce byte-identical LIR regardless of source language.
+                // Direct function calls use the function name as-is (function names
+                // are not canonicalized — they are part of the program interface).
                 let callee_str = if !callee_name.is_empty() {
-                    self.canonical(&callee_name)
+                    callee_name
                 } else {
                     self.emit_expr(callee)
                 };
