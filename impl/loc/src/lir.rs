@@ -69,6 +69,9 @@ struct ClosureInfo {
 /// Uses canonical register names (%r1, %r2, ...) and canonical symbols
 /// (symbol_1, symbol_2, ...) for byte-identical output across languages,
 /// independent of the source language's identifiers.
+///
+/// Builtin functions (print, read_file, etc.) are NOT renamed to canonical
+/// symbols, since backends reference them by their original names.
 pub struct LirEmitter {
     output: String,
     reg_counter: usize,
@@ -79,6 +82,8 @@ pub struct LirEmitter {
     /// Map from source identifier name to canonical symbol (symbol_1, ...).
     symbol_map: std::collections::HashMap<String, String>,
     symbol_counter: usize,
+    /// Set of builtin function names that must keep their original names.
+    builtin_names: std::collections::HashSet<String>,
     fn_returns: std::collections::HashMap<String, String>,
     closure_fns: Vec<String>,
     closure_vars: std::collections::HashMap<String, ClosureInfo>,
@@ -87,6 +92,30 @@ pub struct LirEmitter {
 
 impl LirEmitter {
     pub fn new() -> Self {
+        let builtin_names: std::collections::HashSet<String> = [
+            // std.core
+            "print", "stdout", "c_puts",
+            // std.io
+            "read_file", "c_read_file", "write_file", "c_write_file",
+            "file_size", "file_exists",
+            // std.string
+            "len", "concat", "contains", "to_upper", "to_lower",
+            // std.math
+            "sqrt", "exp", "log", "sin", "cos", "pow", "abs", "floor", "ceil",
+            "min", "max", "clamp",
+            // std.db
+            "db_create_table", "db_insert", "db_select", "db_update", "db_delete",
+            // std.quantum
+            "alloc_qubit", "measure", "H", "CNOT",
+            // std.simd
+            "dot", "dot4", "scale4", "make_f32x4",
+            // std.thread
+            "new_mutex", "create_mutex", "cpu_count",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+
         LirEmitter {
             output: String::new(),
             reg_counter: 0,
@@ -95,6 +124,7 @@ impl LirEmitter {
             var_types: std::collections::HashMap::new(),
             symbol_map: std::collections::HashMap::new(),
             symbol_counter: 0,
+            builtin_names,
             fn_returns: std::collections::HashMap::new(),
             closure_fns: Vec::new(),
             closure_vars: std::collections::HashMap::new(),
@@ -105,7 +135,12 @@ impl LirEmitter {
     /// Return the canonical symbol for a source identifier, assigning a fresh
     /// `symbol_N` on first use. The same source name always maps to the same
     /// symbol, so translated programs produce byte-identical LIR.
+    /// Builtin names are returned unchanged since backends reference them
+    /// by their original names.
     fn canonical(&mut self, name: &str) -> String {
+        if self.builtin_names.contains(name) {
+            return name.to_string();
+        }
         if let Some(sym) = self.symbol_map.get(name) {
             return sym.clone();
         }
