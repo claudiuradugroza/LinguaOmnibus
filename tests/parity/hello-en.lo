@@ -1,0 +1,9 @@
+#lingua: EN
+function greet(name: string) returns Unit:
+    print("Hello, " + name)
+    return ()
+
+function main() returns Unit:
+    var who: string = "World"
+    greet(who)
+    return ()

@@ -1,0 +1,9 @@
+#lingua: RO
+funcție salutare(nume: string) returnează Unit:
+    print("Salut, " + nume)
+    returnează ()
+
+funcție main() returnează Unit:
+    variabilă cine: string = "Lume"
+    salutare(cine)
+    returnează ()

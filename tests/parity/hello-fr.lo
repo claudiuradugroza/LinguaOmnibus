@@ -1,0 +1,9 @@
+#lingua: FR
+fonction salut(nom: string) returns Unit:
+    print("Bonjour, " + nom)
+    retourne ()
+
+fonction main() returns Unit:
+    var qui: string = "Monde"
+    salut(qui)
+    returns ()
