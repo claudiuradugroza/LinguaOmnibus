@@ -1,0 +1,4 @@
+Salut lume!
+Acesta este un test.
+Lingua Omnibus este un limbaj multilingual.
+Programarea calculatorului este o activitate informatică de elaborare a produselor-program, a programelor (software) necesare activităților realizate cu ajutorul calculatorului. Programarea informatică conține următoarele subactivități: specificarea, proiectarea, implementarea, documentarea și întreținerea produsului program.

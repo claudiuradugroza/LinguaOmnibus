@@ -288,7 +288,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 
 ## Examples
 
-21 example programs, 51 `.lo` files, across English, Romanian, French, Arabic, and Chinese. All 51 pass `loc check`.
+22 example programs, 52 `.lo` files, across English, Romanian, French, Arabic, and Chinese. All 52 pass `loc check`.
 
 | Example | Languages | Description |
 |---|---|---|
@@ -313,6 +313,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | json-parser | EN, RO, FR | Parser demo; outside the supported core |
 | closure | EN, RO, FR | Non-escaping closures lowered to `__closure_N` direct calls; C/LLVM/x86_64 agree |
 | ffi-demo | EN | FFI declaration demo; requires external symbols to link |
+| raport-exemplu | RO | Aplicație de analiză text în limba română: citește `input.txt`, numără linii/cuvinte/propoziții, cel mai lung cuvânt, histogramă lungimi; efect `[FILESYSTEM]` |
 
 The supported-core subset used by the backend-equivalence check is listed in
 [`docs/proof.md`](docs/proof.md).
@@ -425,7 +426,7 @@ LinguaOmnibus/
 ├── tests/
 │   ├── conformance/         107 conformance tests
 │   └── negative/            17 negative tests
-├── examples/                21 programs, 51 .lo files (EN/RO/FR/AR/ZH)
+├── examples/                22 programs, 52 .lo files (EN/RO/FR/AR/ZH)
 ├── docs/                    Quick start, proof, book, tutorials
 ├── governance/              CHARTER, CONTRIBUTING, MAINTAINERS
 └── ci/                      Parity, backend, UTF-8, and keyword checks

@@ -154,7 +154,8 @@ native x86_64 run.
 `examples/hello-world/hello-ar.lo`, `hello-zh.lo`,
 `examples/fibonacci/fibonacci-ar.lo`, `fibonacci-zh.lo`,
 `examples/fibonacci/fibonacci-ro.lo`,
-`examples/fibonacci/exemplu_raport_ru.lo`
+`tests/parity/exemplu_raport_ru.lo`,
+`examples/raport-exemplu/raport.lo`
 
 ## Claim 3: Backend equivalence for the supported core
 

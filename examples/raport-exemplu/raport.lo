@@ -1,0 +1,189 @@
+#lingua: RO
+importă std.io
+
+// Numără liniile (caracterele newline)
+funcție numără_linii(text: string) returnează int32:
+    variabilă n: int32 = 0
+    variabilă i: int32 = 0
+    variabilă lungime: int32 = len(text)
+    cât timp i < lungime:
+        dacă text[i] == '\n' atunci:
+            n = n + 1
+        i = i + 1
+    returnează n
+
+// Numără cuvintele (secvențe de caractere non-spațiu)
+funcție numără_cuvinte(text: string) returnează int32:
+    variabilă n: int32 = 0
+    variabilă i: int32 = 0
+    variabilă lungime: int32 = len(text)
+    variabilă în_cuvânt: bool = fals
+    cât timp i < lungime:
+        dacă text[i] == ' ' sau text[i] == '\n' sau text[i] == '\t' atunci:
+            în_cuvânt = fals
+        altfel:
+            dacă nu în_cuvânt atunci:
+                n = n + 1
+                în_cuvânt = adevăr
+        i = i + 1
+    returnează n
+
+// Numără propozițiile (punct, exclamare, întrebare)
+funcție numără_propoziții(text: string) returnează int32:
+    variabilă n: int32 = 0
+    variabilă i: int32 = 0
+    variabilă lungime: int32 = len(text)
+    cât timp i < lungime:
+        dacă text[i] == '.' sau text[i] == '!' sau text[i] == '?' atunci:
+            n = n + 1
+        i = i + 1
+    returnează n
+
+// Găsește cel mai lung cuvânt
+funcție cel_mai_lung_cuvânt(text: string) returnează string:
+    variabilă lungime_max: int32 = 0
+    variabilă cuvânt_max: string = ""
+    variabilă curent: string = ""
+    variabilă i: int32 = 0
+    variabilă lungime: int32 = len(text)
+    cât timp i < lungime:
+        dacă text[i] == ' ' sau text[i] == '\n' sau text[i] == '\t' atunci:
+            dacă len(curent) > lungime_max atunci:
+                lungime_max = len(curent)
+                cuvânt_max = curent
+            curent = ""
+        altfel:
+            curent = curent + text[i]   // concatenare de string-uri
+        i = i + 1
+    // verifică ultimul cuvânt
+    dacă len(curent) > lungime_max atunci:
+        lungime_max = len(curent)
+        cuvânt_max = curent
+    returnează cuvânt_max
+
+// Calculează totalul caracterelor din cuvinte și histograma lungimilor (1-10)
+funcție statistici_lungime(text: string, hist: [int32]) returnează int32:
+    variabilă total_caractere: int32 = 0
+    variabilă curent: string = ""
+    variabilă i: int32 = 0
+    variabilă lungime: int32 = len(text)
+    cât timp i < lungime:
+        dacă text[i] == ' ' sau text[i] == '\n' sau text[i] == '\t' atunci:
+            variabilă lung_cuvânt: int32 = len(curent)
+            dacă lung_cuvânt > 0 atunci:
+                total_caractere = total_caractere + lung_cuvânt
+                dacă lung_cuvânt <= 10 atunci:
+                    hist[lung_cuvânt] = hist[lung_cuvânt] + 1
+            curent = ""
+        altfel:
+            curent = curent + text[i]
+        i = i + 1
+    // ultimul cuvânt
+    variabilă lung_cuvânt: int32 = len(curent)
+    dacă lung_cuvânt > 0 atunci:
+        total_caractere = total_caractere + lung_cuvânt
+        dacă lung_cuvânt <= 10 atunci:
+            hist[lung_cuvânt] = hist[lung_cuvânt] + 1
+    returnează total_caractere
+
+funcție main() returnează int32 cu [FILESYSTEM]:
+    // String-uri sunt move-only în Lingua Omnibus: `conținut` este citit o
+    // singură dată și toate statisticile sunt calculate inline (fără a muta
+    // `conținut` în funcții helper care îl consume).
+    variabilă conținut: string = read_file("input.txt")
+
+    // Statistici de bază (builtins `len` și indexare nu mută stringul)
+    variabilă caractere: int32 = len(conținut)
+    variabilă linii: int32 = 0
+    variabilă cuvinte: int32 = 0
+    variabilă în_cuvânt: bool = fals
+    variabilă propoziții: int32 = 0
+    variabilă lungime_max: int32 = 0
+    variabilă cuvânt_max: string = ""
+    variabilă curent: string = ""
+    variabilă i: int32 = 0
+    variabilă lungime: int32 = len(conținut)
+
+    cât timp i < lungime:
+        // numără liniile
+        dacă conținut[i] == '\n' atunci:
+            linii = linii + 1
+
+        // numără propozițiile (indiferent de context)
+        dacă conținut[i] == '.' sau conținut[i] == '!' sau conținut[i] == '?' atunci:
+            propoziții = propoziții + 1
+
+        // numără cuvintele și construim cel mai lung cuvânt
+        dacă conținut[i] == ' ' sau conținut[i] == '\n' sau conținut[i] == '\t' atunci:
+            în_cuvânt = fals
+            // verifică cel mai lung cuvânt la sfârtsul fiecărui cuvânt
+            dacă len(curent) > lungime_max atunci:
+                lungime_max = len(curent)
+                cuvânt_max = curent
+            curent = ""
+        altfel:
+            dacă nu în_cuvânt atunci:
+                cuvinte = cuvinte + 1
+                în_cuvânt = adevăr
+
+            curent = curent + conținut[i]
+
+        i = i + 1
+
+    // verifică cel mai lung cuvânt după ultimul delimitator
+    dacă len(curent) > lungime_max atunci:
+        lungime_max = len(curent)
+        cuvânt_max = curent
+
+    // Histograma lungimii cuvintelor (1-10)
+    variabilă hist: [int32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    variabilă total_caractere_cuvinte: int32 = 0
+    curent = ""
+    i = 0
+    cât timp i < lungime:
+        dacă conținut[i] == ' ' sau conținut[i] == '\n' sau conținut[i] == '\t' atunci:
+            variabilă lung_cuvânt: int32 = len(curent)
+            dacă lung_cuvânt > 0 atunci:
+                total_caractere_cuvinte = total_caractere_cuvinte + lung_cuvânt
+                dacă lung_cuvânt <= 10 atunci:
+                    hist[lung_cuvânt] = hist[lung_cuvânt] + 1
+            curent = ""
+        altfel:
+            curent = curent + conținut[i]
+        i = i + 1
+    // ultimul cuvânt
+    variabilă lung_cuvânt: int32 = len(curent)
+    dacă lung_cuvânt > 0 atunci:
+        total_caractere_cuvinte = total_caractere_cuvinte + lung_cuvânt
+        dacă lung_cuvânt <= 10 atunci:
+            hist[lung_cuvânt] = hist[lung_cuvânt] + 1
+
+    // Media lungimii cuvintelor
+    variabilă medie: int32 = 0
+    dacă cuvinte > 0 atunci:
+        medie = total_caractere_cuvinte / cuvinte
+
+    // Afișarea raportului
+    print("=== Raport detaliat ===")
+    print("Caractere:")
+    print(caractere)
+    print("Linii:")
+    print(linii)
+    print("Cuvinte:")
+    print(cuvinte)
+    print("Propoziții:")
+    print(propoziții)
+    print("Cel mai lung cuvânt:")
+    print(cuvânt_max)
+    print("Media lungimii cuvintelor:")
+    print(medie)
+    print("Histograma lungimii cuvintelor (1-10):")
+    variabilă j: int32 = 1
+    cât timp j <= 10:
+        print("Lungime ")
+        print(j)
+        print(": ")
+        print(hist[j])
+        j = j + 1
+
+    returnează 0
