@@ -189,7 +189,50 @@ module concurrent {
   }
 }
 
-5. Conformance tests
+## 4.4 Text processing in Romanian (RO)
+
+#lingua: RO
+funcție main() returnează int32 cu [FILESYSTEM]:
+    variabilă conținut: string = read_file("input.txt")
+    variabilă caractere: int32 = len(conținut)
+    variabilă linii: int32 = numără_linii(conținut)
+    variabilă cuvinte: int32 = numără_cuvinte(conținut)
+    variabilă propoziții: int32 = numără_propoziții(conținut)
+    variabilă lung: string = cel_mai_lung_cuvânt(conținut)
+
+    variabilă hist: [int32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    variabilă total_caractere_cuvinte: int32 = statistici_lungime(conținut, hist)
+
+    variabilă medie: int32 = 0
+    dacă cuvinte > 0 atunci:
+        medie = total_caractere_cuvinte / cuvinte
+
+    print("=== Raport detaliat ===")
+    print("Caractere:")
+    print(caractere)
+    print("Linii:")
+    print(linii)
+    print("Cuvinte:")
+    print(cuvinte)
+    print("Propoziții:")
+    print(propoziții)
+    print("Cel mai lung cuvânt:")
+    print(lung)
+    print("Media lungimii cuvintelor:")
+    print(medie)
+    print("Histograma lungimii cuvintelor (1-10):")
+    variabilă i: int32 = 1
+    cât timp i <= 10:
+        print("Lungime ")
+        print(i)
+        print(": ")
+        print(hist[i])
+        i = i + 1
+
+    returnează 0
+}
+
+## 5. Conformance tests
 
 Minimum required at spec-0.1. Every file carries a # covers: LIR-NNN header per CONV-013.
 

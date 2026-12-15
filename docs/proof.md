@@ -152,7 +152,9 @@ native x86_64 run.
 
 **Files:** `langpacks/ar/tests/hello.lo`, `langpacks/zh/tests/hello.lo`,
 `examples/hello-world/hello-ar.lo`, `hello-zh.lo`,
-`examples/fibonacci/fibonacci-ar.lo`, `fibonacci-zh.lo`.
+`examples/fibonacci/fibonacci-ar.lo`, `fibonacci-zh.lo`,
+`examples/fibonacci/fibonacci-ro.lo`,
+`examples/fibonacci/exemplu_raport_ru.lo`
 
 ## Claim 3: Backend equivalence for the supported core
 
