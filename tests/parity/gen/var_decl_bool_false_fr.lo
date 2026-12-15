@@ -1,0 +1,6 @@
+
+#lingua: FR
+fonction main() retourne Unit:
+    var x: bool = faux
+    print(x)
+    retourne ()

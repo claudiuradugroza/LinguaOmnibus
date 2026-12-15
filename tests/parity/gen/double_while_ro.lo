@@ -1,0 +1,12 @@
+
+#lingua: RO
+funcție main() returnează int32:
+    variabilă i: int32 = 0
+    variabilă sum: int32 = 0
+    mentre i < 2 atunci:
+        variabilă j: int32 = 0
+        mentre j < 2 atunci:
+            sum = sum + 1
+            j = j + 1
+        i = i + 1
+    returnează sum

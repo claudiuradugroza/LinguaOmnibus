@@ -1,0 +1,6 @@
+
+#lingua: EN
+function main() returns Unit:
+    var x: bool = true
+    print(x)
+    return ()

@@ -1,0 +1,8 @@
+
+#lingua: EN
+function main() returns Unit:
+    var x: int32 = 10
+    var y: int32 = 0
+    if x > 5 then:
+        y = 1
+    return y

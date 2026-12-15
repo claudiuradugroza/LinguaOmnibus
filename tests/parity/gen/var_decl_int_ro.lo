@@ -1,0 +1,6 @@
+
+#lingua: RO
+funcție main() returnează Unit:
+    variabilă x: int32 = 42
+    print(x)
+    returnează ()

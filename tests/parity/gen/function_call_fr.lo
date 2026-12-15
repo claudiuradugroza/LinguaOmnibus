@@ -1,0 +1,8 @@
+
+#lingua: FR
+fonction add(a: int32, b: int32) retourne int32:
+    retourne a + b
+
+fonction main() retourne int32:
+    var r: int32 = add(3, 4)
+    retourne r

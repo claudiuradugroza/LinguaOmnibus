@@ -1,0 +1,6 @@
+
+#lingua: RO
+funcție main() returnează Unit:
+    variabilă x: f64 = 3.14
+    print(x)
+    returnează ()

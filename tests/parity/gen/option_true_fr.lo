@@ -1,0 +1,6 @@
+
+#lingua: FR
+fonction main() retourne Option:
+    var s: string = null
+    print(s)
+    retourne ()

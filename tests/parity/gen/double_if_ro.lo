@@ -1,0 +1,10 @@
+
+#lingua: RO
+funcție main() returnează int32:
+    variabilă x: int32 = 2
+    variabilă y: int32 = 0
+    dacă x == 1 atunci:
+        y = 1
+    dacă x == 2 atunci:
+        y = 2
+    returnează y

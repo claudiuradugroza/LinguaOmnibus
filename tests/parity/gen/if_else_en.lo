@@ -1,0 +1,10 @@
+
+#lingua: EN
+function main() returns int32:
+    var x: int32 = 3
+    var y: int32 = 0
+    if x > 5 then:
+        y = 1
+    else:
+        y = 2
+    return y

@@ -1,0 +1,5 @@
+
+#lingua: RO
+funcție main() returnează Option:
+    variabilă x: Option = null
+    returnează x

@@ -1,0 +1,7 @@
+
+#lingua: EN
+function main() returns int32:
+    var a: int32 = 6
+    var b: int32 = 7
+    var c: int32 = a * b
+    return c

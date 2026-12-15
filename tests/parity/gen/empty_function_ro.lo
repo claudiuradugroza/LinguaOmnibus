@@ -1,0 +1,8 @@
+
+#lingua: RO
+funcție empty() returnează Unit:
+    returnează ()
+
+funcție main() returnează Unit:
+    empty()
+    returnează ()

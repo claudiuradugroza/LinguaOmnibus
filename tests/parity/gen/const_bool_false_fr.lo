@@ -1,0 +1,5 @@
+
+#lingua: FR
+fonction main() retourne bool:
+    var x: bool = faux
+    retourne x

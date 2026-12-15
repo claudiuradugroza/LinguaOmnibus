@@ -1,0 +1,12 @@
+
+#lingua: FR
+fonction main() retourne int32:
+    var x: int32 = 2
+    var y: int32 = 0
+    si x == 1 then:
+        y = 1
+    si x == 2 then:
+        y = 2
+    si x == 3 then:
+        y = 3
+    retourne y

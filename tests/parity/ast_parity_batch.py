@@ -15,14 +15,6 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 LOC = REPO_ROOT / "impl" / "target" / "release" / "loc.exe"
 
-# ---------------------------------------------------------------------------
-# Test programs: (name, EN source, RO source, FR source)
-# Each program tests a different language feature.
-# Uses correct keywords per language:
-#   EN: function, returns, return, var, if, then, else, while
-#   RO: funcție, returnează, returnează, variabilă, dacă, atunci, altfel, mentre
-#   FR: fonction, retourne, retourne, var, si, then, sinon, tant que
-# ---------------------------------------------------------------------------
 PROGRAMS = [
     ("print_int", '''
 #lingua: EN
@@ -307,7 +299,7 @@ fonction main() retourne bool:
 
     ("if_then", '''
 #lingua: EN
-function main() returns int32:
+function main() returns Unit:
     var x: int32 = 10
     var y: int32 = 0
     if x > 5 then:
@@ -360,6 +352,73 @@ fonction main() retourne int32:
         y = 1
     sinon:
         y = 2
+    retourne y
+'''),
+
+    ("nested_if", '''
+#lingua: EN
+function main() returns int32:
+    var x: int32 = 10
+    var y: int32 = 0
+    if x > 5 then:
+        if x < 20 then:
+            y = 1
+    return y
+''', '''
+#lingua: RO
+funcție main() returnează int32:
+    variabilă x: int32 = 10
+    variabilă y: int32 = 0
+    dacă x > 5 atunci:
+        dacă x < 20 atunci:
+            y = 1
+    returnează y
+''', '''
+#lingua: FR
+fonction main() retourne int32:
+    var x: int32 = 10
+    var y: int32 = 0
+    si x > 5 then:
+        si x < 20 then:
+            y = 1
+    retourne y
+'''),
+
+    ("chain_if", '''
+#lingua: EN
+function main() returns int32:
+    var x: int32 = 2
+    var y: int32 = 0
+    if x == 1 then:
+        y = 1
+    if x == 2 then:
+        y = 2
+    if x == 3 then:
+        y = 3
+    return y
+''', '''
+#lingua: RO
+funcție main() returnează int32:
+    variabilă x: int32 = 2
+    variabilă y: int32 = 0
+    dacă x == 1 atunci:
+        y = 1
+    dacă x == 2 atunci:
+        y = 2
+    dacă x == 3 atunci:
+        y = 3
+    returnează y
+''', '''
+#lingua: FR
+fonction main() retourne int32:
+    var x: int32 = 2
+    var y: int32 = 0
+    si x == 1 then:
+        y = 1
+    si x == 2 then:
+        y = 2
+    si x == 3 then:
+        y = 3
     retourne y
 '''),
 
@@ -435,97 +494,144 @@ fonction main() retourne Unit:
     retourne ()
 '''),
 
-    ("nested_if", '''
+    ("variable_int", '''
+#lingua: EN
+function main() returns Unit:
+    var x: int32 = 42
+    print(x)
+    return ()
+''', '''
+#lingua: RO
+funcție main() returnează Unit:
+    variabilă x: int32 = 42
+    print(x)
+    returnează ()
+''', '''
+#lingua: FR
+fonction main() retourne Unit:
+    var x: int32 = 42
+    print(x)
+    retourne ()
+'''),
+
+    ("variable_float", '''
+#lingua: EN
+function main() returns Unit:
+    var x: f64 = 3.14
+    print(x)
+    return ()
+''', '''
+#lingua: RO
+funcție main() returnează Unit:
+    variabilă x: f64 = 3.14
+    print(x)
+    returnează ()
+''', '''
+#lingua: FR
+fonction main() retourne Unit:
+    var x: f64 = 3.14
+    print(x)
+    retourne ()
+'''),
+
+    ("assign_add", '''
+#lingua: EN
+function main() returns int32:
+    var x: int32 = 5
+    x = x + 1
+    return x
+''', '''
+#lingua: RO
+funcție main() returnează int32:
+    variabilă x: int32 = 5
+    x = x + 1
+    returnează x
+''', '''
+#lingua: FR
+fonction main() retourne int32:
+    var x: int32 = 5
+    x = x + 1
+    retourne x
+'''),
+
+    ("assign_sub", '''
 #lingua: EN
 function main() returns int32:
     var x: int32 = 10
-    var y: int32 = 0
-    if x > 5 then:
-        if x < 20 then:
-            y = 1
-    return y
+    x = x - 3
+    return x
 ''', '''
 #lingua: RO
 funcție main() returnează int32:
     variabilă x: int32 = 10
-    variabilă y: int32 = 0
-    dacă x > 5 atunci:
-        dacă x < 20 atunci:
-            y = 1
-    returnează y
+    x = x - 3
+    returnează x
 ''', '''
 #lingua: FR
 fonction main() retourne int32:
     var x: int32 = 10
-    var y: int32 = 0
-    si x > 5 then:
-        si x < 20 then:
-            y = 1
-    retourne y
+    x = x - 3
+    retourne x
 '''),
 
-    ("chain_if", '''
+    ("assign_mul", '''
 #lingua: EN
 function main() returns int32:
-    var x: int32 = 2
-    var y: int32 = 0
-    if x == 1 then:
-        y = 1
-    if x == 2 then:
-        y = 2
-    if x == 3 then:
-        y = 3
-    return y
+    var x: int32 = 5
+    x = x * 3
+    return x
 ''', '''
 #lingua: RO
 funcție main() returnează int32:
-    variabilă x: int32 = 2
-    variabilă y: int32 = 0
-    dacă x == 1 atunci:
-        y = 1
-    dacă x == 2 atunci:
-        y = 2
-    dacă x == 3 atunci:
-        y = 3
-    returnează y
+    variabilă x: int32 = 5
+    x = x * 3
+    returnează x
 ''', '''
 #lingua: FR
 fonction main() retourne int32:
-    var x: int32 = 2
-    var y: int32 = 0
-    si x == 1 then:
-        y = 1
-    si x == 2 then:
-        y = 2
-    si x == 3 then:
-        y = 3
-    retourne y
+    var x: int32 = 5
+    x = x * 3
+    retourne x
 '''),
 
-    ("empty_function", '''
+    ("assign_div", '''
 #lingua: EN
-function empty() returns Unit:
-    return ()
-
-function main() returns Unit:
-    empty()
-    return ()
+function main() returns int32:
+    var x: int32 = 10
+    x = x / 2
+    return x
 ''', '''
 #lingua: RO
-funcție empty() returnează Unit:
-    returnează ()
-
-funcție main() returnează Unit:
-    empty()
-    returnează ()
+funcție main() returnează int32:
+    variabilă x: int32 = 10
+    x = x / 2
+    returnează x
 ''', '''
 #lingua: FR
-fonction empty() retourne Unit:
-    retourne ()
+fonction main() retourne int32:
+    var x: int32 = 10
+    x = x / 2
+    retourne x
+'''),
 
-fonction main() retourne Unit:
-    empty()
-    retourne ()
+    ("assign_mod", '''
+#lingua: EN
+function main() returns int32:
+    var x: int32 = 10
+    x = x % 3
+    return x
+''', '''
+#lingua: RO
+funcție main() returnează int32:
+    variabilă x: int32 = 10
+    x = x % 3
+    returnează x
+''', '''
+#lingua: FR
+fonction main() retourne int32:
+    var x: int32 = 10
+    x = x % 3
+    retourne x
 '''),
 ]
 

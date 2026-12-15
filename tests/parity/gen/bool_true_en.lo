@@ -1,0 +1,5 @@
+
+#lingua: EN
+function main() returns bool:
+    var x: bool = true
+    return x

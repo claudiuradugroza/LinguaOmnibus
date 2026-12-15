@@ -1,0 +1,6 @@
+
+#lingua: EN
+function main() returns bool:
+    var a: bool = true
+    var b: bool = !a
+    return b

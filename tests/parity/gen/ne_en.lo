@@ -1,0 +1,7 @@
+
+#lingua: EN
+function main() returns bool:
+    var a: int32 = 5
+    var b: int32 = 3
+    var c: bool = a != b
+    return c

@@ -1,0 +1,6 @@
+
+#lingua: RO
+funcție main() returnează Unit:
+    variabilă s: string = "salut lume"
+    print(s)
+    returnează ()

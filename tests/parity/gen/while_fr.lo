@@ -1,0 +1,9 @@
+
+#lingua: FR
+fonction main() retourne int32:
+    var i: int32 = 0
+    var sum: int32 = 0
+    tant que i < 5 then:
+        sum = sum + i
+        i = i + 1
+    return sum

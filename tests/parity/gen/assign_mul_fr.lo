@@ -1,0 +1,6 @@
+
+#lingua: FR
+fonction main() retourne int32:
+    var x: int32 = 5
+    x = x * 3
+    retourne x

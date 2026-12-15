@@ -1,0 +1,6 @@
+
+#lingua: EN
+function main() returns int32:
+    var x: int32 = 10
+    x = x / 2
+    return x

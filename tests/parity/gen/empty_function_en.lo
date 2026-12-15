@@ -1,0 +1,8 @@
+
+#lingua: EN
+function empty() returns Unit:
+    return ()
+
+function main() returns Unit:
+    empty()
+    return ()

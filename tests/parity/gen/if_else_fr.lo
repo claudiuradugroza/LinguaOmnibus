@@ -1,0 +1,10 @@
+
+#lingua: FR
+fonction main() retourne int32:
+    var x: int32 = 3
+    var y: int32 = 0
+    si x > 5 then:
+        y = 1
+    sinon:
+        y = 2
+    retourne y

@@ -1,0 +1,7 @@
+
+#lingua: FR
+fonction main() retourne int32:
+    var x: int32 = 10
+    si x > 5 then:
+        return x
+    return x + 1

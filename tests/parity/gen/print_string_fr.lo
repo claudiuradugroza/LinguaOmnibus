@@ -1,0 +1,5 @@
+
+#lingua: FR
+fonction main() retourne Unit:
+    print("bonjour")
+    retourne ()

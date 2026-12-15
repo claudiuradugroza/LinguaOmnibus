@@ -1,0 +1,5 @@
+
+#lingua: RO
+funcție main() returnează Unit:
+    print(42)
+    returnează ()

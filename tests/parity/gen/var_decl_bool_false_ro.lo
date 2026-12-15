@@ -1,0 +1,6 @@
+
+#lingua: RO
+funcție main() returnează Unit:
+    variabilă x: bool = fals
+    print(x)
+    returnează ()

@@ -1,0 +1,8 @@
+
+#lingua: RO
+funcție add(a: int32, b: int32) returnează int32:
+    returnează a + b
+
+funcție main() returnează int32:
+    variabilă r: int32 = add(add(1, 2), 3)
+    returnează r

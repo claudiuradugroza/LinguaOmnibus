@@ -1,0 +1,7 @@
+
+#lingua: RO
+funcție main() returnează int32:
+    variabilă a: int32 = 10
+    variabilă b: int32 = 2
+    variabilă c: int32 = a / b
+    returnează c

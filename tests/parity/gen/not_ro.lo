@@ -1,0 +1,6 @@
+
+#lingua: RO
+funcție main() returnează bool:
+    variabilă a: bool = adevărat
+    variabilă b: bool = !a
+    returnează b

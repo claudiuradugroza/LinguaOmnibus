@@ -1,0 +1,8 @@
+
+#lingua: FR
+fonction empty() retourne Unit:
+    retourne ()
+
+fonction main() retourne Unit:
+    empty()
+    retourne ()

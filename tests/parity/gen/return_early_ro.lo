@@ -1,0 +1,7 @@
+
+#lingua: RO
+funcție main() returnează int32:
+    variabilă x: int32 = 10
+    dacă x > 5 atunci:
+        returnează x
+    returnează x + 1
