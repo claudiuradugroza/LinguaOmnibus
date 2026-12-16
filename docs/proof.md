@@ -352,8 +352,10 @@ The following are explicitly **not** guaranteed today:
    comparison; current output is slower than hand-written C/Rust.
 10. **QASM integration into `loc build`.** The emitter is a separate tool.
 11. **WASM, ARM64, RISC-V, PowerPC production readiness.** WASM
-    (experimental) + **ARM64 / RISC-V scalar emission** + PowerPC64 scalar
-    emission verified in-repo. **WASM** checks WAT emission; **ARM64** checks
+    + **ARM64 / RISC-V scalar emission** + PowerPC64 scalar
+    emission verified in-repo. **WASM** builds valid wasm32-wasi modules directly
+    (validated with `WebAssembly.validate`, run under WASI for the supported
+    core; targets wasm32-wasi, not wasm32-unknown-unknown); **ARM64** checks
     AArch64 instruction patterns; **RISC-V** checks RV64 instruction patterns;
     PowerPC64 checks emitted instruction patterns; honest rejection. Where
     clang has `aarch64` / `riscv64` targets, `clang -c` syntax checks run;

@@ -200,7 +200,7 @@ Three layers. Natural language stops at layer 1. Everything below sees only the 
 │  LAYER 3 — Multi-target backends                                │
 │                                                                 │
 │  C → x86_64 · LLVM (verified core) · x86_64 (verified scalar core)      │
-│  OpenQASM 3.0 · WASM (experimental) · ARM64/RISC-V/PowerPC scalar emission│
+│  OpenQASM 3.0 · WASM · ARM64/RISC-V/PowerPC scalar emission      │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -220,7 +220,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | LLVM | ✅ Functional (core) | Same 41-example subset as C |
 | x86_64 native | ✅ Functional (scalar core) | 41-example equivalence; scalars, strings, functions (≤4 params), recursion, loops, branches |
 | OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build` |
-| WASM | ✅ Functional (WAT) | WAT emission; scalar + print basics; not runnable binary |
+| WASM | ✅ Functional (core, wasm32-wasi) | Direct wasm32 binary encoding (no external assembler); validated with `WebAssembly.validate` and run under WASI for scalars, loops, branches, calls, print; arrays/closures/quantum rejected explicitly |
 | ARM64 | ✅ Scalar emission (not runnable) | AArch64 AAPCS64; `clang -c` where target available; no QEMU/cross-linker |
 | RISC-V | ✅ Scalar emission (not runnable) | RV64 LP64; `clang -c` where target available; no QEMU/cross-linker |
 | PowerPC | ✅ Scalar emission (not runnable) | PowerPC64 ELFv2; instruction patterns verified; no toolchain/QEMU |

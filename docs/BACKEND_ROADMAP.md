@@ -85,7 +85,7 @@ llc -verify-machineinstrs < ir.ll
 | C (Phase 1) | ✅ Functional | x86_64 (via C) | 41-example C/LLVM equivalence subset |
 | x86_64 (Phase 2) | ✅ Functional | x86_64 (native) | 35-example C equivalence subset |
 | OpenQASM 3.0 | ✅ Functional | Quantum | Bell circuit, Hadamard |
-| WASM | ⚠️ Experimental | wasm32 | WAT emission verified |
+| WASM | ✅ Functional (core) | wasm32-wasi | Binary validated + run under WASI (verify-wasm.py) |
 | LLVM | ✅ Functional (core) | All targets | Same 41-example subset as C |
 | ARM64 | ✅ Scalar emission | AArch64 | Instruction patterns + clang -c; not runnable |
 | RISC-V | ✅ Scalar emission | RISC-V | Instruction patterns + clang -c; not runnable |

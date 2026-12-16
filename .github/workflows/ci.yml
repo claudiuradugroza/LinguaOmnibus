@@ -35,6 +35,8 @@ jobs:
         run: cargo build --release --manifest-path impl/qasm3/Cargo.toml
       - name: Build wasm
         run: cargo build --release --manifest-path impl/wasm/Cargo.toml
+      - name: Validate WASM backend
+        run: python ci/verify-wasm.py
       - name: Run conformance tests
         run: impl/target/release/lotest.exe
       - name: Check examples

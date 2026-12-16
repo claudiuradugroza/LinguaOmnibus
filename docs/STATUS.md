@@ -69,7 +69,7 @@ check requires `clang` as the assembler/linker driver.
 | LLVM backend | ✅ Functional (core) | Same supported core as C |
 | x86_64 native backend | ✅ Functional (scalar core) | 35-example equivalence; scalars, strings, functions (≤4 params), recursion, loops, branches; rejects arrays/aggregates/quantum explicitly |
 | OpenQASM 3.0 emitter | ✅ Functional (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build` |
-| WASM backend | ⚠️ Experimental | WAT emission; scalar + print basics; not runnable binary |
+| WASM | ✅ Functional (core, wasm32-wasi) | Direct wasm32 binary encoding (no external assembler); `WebAssembly.validate` + WASI run verified by `verify-wasm.py`; arrays/closures/quantum rejected explicitly |
 | ARM64 scalar emission | ✅ Implemented (not runnable) | AArch64 AAPCS64; `clang -c` syntax checks where target available; no QEMU/cross-linker |
 | RISC-V scalar emission | ✅ Implemented (not runnable) | RV64 LP64; `clang -c` syntax checks where target available; no QEMU/cross-linker |
 | PowerPC64 scalar emission | ✅ Implemented (not runnable) | ELFv2; instruction patterns verified; no PowerPC toolchain/QEMU |

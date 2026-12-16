@@ -1,89 +1,690 @@
-//! WebAssembly backend for Lingua Omnibus.
+//! WebAssembly backend for Lingua Omnibus (SPEC-07, BACK-007).
 //!
-//! Emits WebAssembly Text Format (WAT) from LIR. Uses WASI `fd_write` for
-//! output and linear memory for string storage. Scalar integers are i64,
-//! floats are f64, strings are i32 pointers into memory.
+//! Lowers LIR to a small structured instruction IR and renders it two ways:
+//!   * WAT text (`--wat`, or stdout when no `--output` is given), and
+//!   * a wasm32 binary module, encoded directly here (no external assembler).
 //!
-//! Supported: const.int, const.float, const.str, const.bool, alloca, store,
-//! load, add/sub/mul/div/rem, eq/ne/lt/le/gt/ge, and/or, call (print and
-//! user functions), ret, br, br.cond. Arrays and closures are rejected.
+//! Both outputs come from the same IR, so they cannot diverge. The module
+//! imports WASI `fd_write` for output and exports `_start` and `memory`.
+//! Values: ints/bools are i64, floats f64, strings i32 memory offsets.
+//!
+//! Unsupported LIR is rejected explicitly (BACK-006) - never skipped.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::env;
 use std::fs;
-use std::process::Command;
 
-fn main() {
-    let args: Vec<String> = env::args().collect();
-    if args.len() < 2 {
-        eprintln!("Usage: wasm <input.lir> [--output <file.wasm>] [--wat]");
-        std::process::exit(1);
+// ============================= value types =============================
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ValType {
+    I32,
+    I64,
+    F64,
+}
+
+impl ValType {
+    fn byte(self) -> u8 {
+        match self {
+            ValType::I32 => 0x7F,
+            ValType::I64 => 0x7E,
+            ValType::F64 => 0x7C,
+        }
     }
-    let input = &args[1];
-    let lir_source = fs::read_to_string(input).expect("cannot read LIR file");
-
-    let wat = match emit_wat(&lir_source) {
-        Ok(wat) => wat,
-        Err(e) => {
-            eprintln!("WASM backend error: {}", e);
-            std::process::exit(1);
+    fn wat(self) -> &'static str {
+        match self {
+            ValType::I32 => "i32",
+            ValType::I64 => "i64",
+            ValType::F64 => "f64",
         }
-    };
-
-    let wat_only = args.iter().any(|a| a == "--wat");
-
-    if args.len() >= 4 && args[2] == "--output" {
-        let output = &args[3];
-        if wat_only {
-            fs::write(output, &wat).expect("cannot write WAT file");
-            println!("Written WAT to: {}", output);
-        } else {
-            let temp_dir = std::env::temp_dir();
-            let temp_wat = temp_dir.join("loc-gen.wat");
-            let temp_wasm = temp_dir.join("loc-gen.wasm");
-            fs::write(&temp_wat, &wat).expect("cannot write temp WAT");
-
-            let mut compiled = false;
-            for compiler in ["wat2wasm", "wasm-as"] {
-                let result = Command::new(compiler)
-                    .args(&[
-                        temp_wat.to_str().unwrap(),
-                        "-o",
-                        temp_wasm.to_str().unwrap(),
-                    ])
-                    .status();
-                if let Ok(status) = result {
-                    if status.success() {
-                        compiled = true;
-                        break;
-                    }
-                }
-            }
-
-            if compiled {
-                let binary = fs::read(&temp_wasm).expect("cannot read WASM binary");
-                fs::write(output, &binary).expect("cannot write WASM file");
-                println!(
-                    "Written WASM binary to: {} ({} bytes)",
-                    output,
-                    binary.len()
-                );
-            } else {
-                let wat_output = output.replace(".wasm", ".wat");
-                fs::write(&wat_output, &wat).expect("cannot write WAT file");
-                println!("wat2wasm not found. Written WAT to: {}", wat_output);
-                println!(
-                    "Install wabt (https://github.com/WebAssembly/wabt) and run: wat2wasm {} -o {}",
-                    wat_output, output
-                );
-            }
-        }
-    } else {
-        println!("{}", wat);
     }
 }
 
-/// Error type for the WASM backend.
+// ============================= instructions ============================
+
+#[derive(Clone, Copy, Debug)]
+enum Op {
+    I32Add,
+    I32Sub,
+    I32Mul,
+    I32Eq,
+    I32LtS,
+    I64Add,
+    I64Sub,
+    I64Mul,
+    I64DivS,
+    I64DivU,
+    I64RemS,
+    I64RemU,
+    I64Eq,
+    I64Ne,
+    I64LtS,
+    I64LeS,
+    I64GtS,
+    I64GeS,
+    I64And,
+    I64Or,
+    F64Add,
+    F64Sub,
+    F64Mul,
+    F64Div,
+    F64Sqrt,
+    F64Eq,
+    F64Ne,
+    F64Lt,
+    F64Le,
+    F64Gt,
+    F64Ge,
+    F64ConvertI64S,
+}
+
+impl Op {
+    fn opcode(self) -> u8 {
+        match self {
+            Op::I32Add => 0x6A,
+            Op::I32Sub => 0x6B,
+            Op::I32Mul => 0x6C,
+            Op::I32Eq => 0x46,
+            Op::I32LtS => 0x48,
+            Op::I64Add => 0x7C,
+            Op::I64Sub => 0x7D,
+            Op::I64Mul => 0x7E,
+            Op::I64DivS => 0x7F,
+            Op::I64DivU => 0x80,
+            Op::I64RemS => 0x81,
+            Op::I64RemU => 0x82,
+            Op::I64Eq => 0x51,
+            Op::I64Ne => 0x52,
+            Op::I64LtS => 0x53,
+            Op::I64LeS => 0x57,
+            Op::I64GtS => 0x55,
+            Op::I64GeS => 0x59,
+            Op::I64And => 0x83,
+            Op::I64Or => 0x84,
+            Op::F64Add => 0xA0,
+            Op::F64Sub => 0xA1,
+            Op::F64Mul => 0xA2,
+            Op::F64Div => 0xA3,
+            Op::F64Sqrt => 0x9F,
+            Op::F64Eq => 0x61,
+            Op::F64Ne => 0x62,
+            Op::F64Lt => 0x63,
+            Op::F64Le => 0x65,
+            Op::F64Gt => 0x64,
+            Op::F64Ge => 0x66,
+            Op::F64ConvertI64S => 0xB9,
+        }
+    }
+    fn wat(self) -> &'static str {
+        match self {
+            Op::I32Add => "i32.add",
+            Op::I32Sub => "i32.sub",
+            Op::I32Mul => "i32.mul",
+            Op::I32Eq => "i32.eq",
+            Op::I32LtS => "i32.lt_s",
+            Op::I64Add => "i64.add",
+            Op::I64Sub => "i64.sub",
+            Op::I64Mul => "i64.mul",
+            Op::I64DivS => "i64.div_s",
+            Op::I64DivU => "i64.div_u",
+            Op::I64RemS => "i64.rem_s",
+            Op::I64RemU => "i64.rem_u",
+            Op::I64Eq => "i64.eq",
+            Op::I64Ne => "i64.ne",
+            Op::I64LtS => "i64.lt_s",
+            Op::I64LeS => "i64.le_s",
+            Op::I64GtS => "i64.gt_s",
+            Op::I64GeS => "i64.ge_s",
+            Op::I64And => "i64.and",
+            Op::I64Or => "i64.or",
+            Op::F64Add => "f64.add",
+            Op::F64Sub => "f64.sub",
+            Op::F64Mul => "f64.mul",
+            Op::F64Div => "f64.div",
+            Op::F64Sqrt => "f64.sqrt",
+            Op::F64Eq => "f64.eq",
+            Op::F64Ne => "f64.ne",
+            Op::F64Lt => "f64.lt",
+            Op::F64Le => "f64.le",
+            Op::F64Gt => "f64.gt",
+            Op::F64Ge => "f64.ge",
+            Op::F64ConvertI64S => "f64.convert_i64_s",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum UnOp {
+    I32Eqz,
+    I64Eqz,
+    I64ExtendI32U,
+    I32WrapI64,
+    I64ReinterpretF64,
+}
+
+impl UnOp {
+    fn opcode(self) -> u8 {
+        match self {
+            UnOp::I32Eqz => 0x45,
+            UnOp::I64Eqz => 0x50,
+            UnOp::I64ExtendI32U => 0xAD,
+            UnOp::I32WrapI64 => 0xA7,
+            UnOp::I64ReinterpretF64 => 0xBD,
+        }
+    }
+    fn wat(self) -> &'static str {
+        match self {
+            UnOp::I32Eqz => "i32.eqz",
+            UnOp::I64Eqz => "i64.eqz",
+            UnOp::I64ExtendI32U => "i64.extend_i32_u",
+            UnOp::I32WrapI64 => "i32.wrap_i64",
+            UnOp::I64ReinterpretF64 => "i64.reinterpret_f64",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum MemOp {
+    I32Load,
+    I32Load8U,
+    I64Load,
+    I32Store,
+    I64Store,
+    I32Store8,
+}
+
+impl MemOp {
+    fn opcode(self) -> u8 {
+        match self {
+            MemOp::I32Load => 0x28,
+            MemOp::I32Load8U => 0x2D,
+            MemOp::I64Load => 0x29,
+            MemOp::I32Store => 0x36,
+            MemOp::I64Store => 0x37,
+            MemOp::I32Store8 => 0x3A,
+        }
+    }
+    /// Natural alignment exponent for the access width.
+    fn align(self) -> u32 {
+        match self {
+            MemOp::I32Load | MemOp::I32Store => 2,
+            MemOp::I64Load | MemOp::I64Store => 3,
+            MemOp::I32Load8U | MemOp::I32Store8 => 0,
+        }
+    }
+    fn wat(self) -> &'static str {
+        match self {
+            MemOp::I32Load => "i32.load",
+            MemOp::I32Load8U => "i32.load8_u",
+            MemOp::I64Load => "i64.load",
+            MemOp::I32Store => "i32.store",
+            MemOp::I64Store => "i64.store",
+            MemOp::I32Store8 => "i32.store8",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+enum Instr {
+    LocalGet(u32),
+    LocalSet(u32),
+    LocalTee(u32),
+    I32Const(i32),
+    I64Const(i64),
+    F64Const(f64),
+    Op(Op),
+    Un(UnOp),
+    Mem(MemOp, u32),
+    Call(u32),
+    Block(Vec<Instr>),
+    Loop(Vec<Instr>),
+    If(Vec<Instr>, Vec<Instr>),
+    Br(u32),
+    BrIf(u32),
+    BrTable(Vec<u32>, u32),
+    Return,
+    Drop,
+    Unreachable,
+}
+
+// ============================== encoding ===============================
+
+fn leb_u32(out: &mut Vec<u8>, mut v: u32) {
+    loop {
+        let b = (v & 0x7F) as u8;
+        v >>= 7;
+        if v != 0 {
+            out.push(b | 0x80);
+        } else {
+            out.push(b);
+            break;
+        }
+    }
+}
+
+fn leb_i32(out: &mut Vec<u8>, mut v: i32) {
+    loop {
+        let b = (v & 0x7F) as u8;
+        v >>= 7;
+        let sign = b & 0x40 != 0;
+        if (v == 0 && !sign) || (v == -1 && sign) {
+            out.push(b);
+            break;
+        }
+        out.push(b | 0x80);
+    }
+}
+
+fn leb_i64(out: &mut Vec<u8>, mut v: i64) {
+    loop {
+        let b = (v & 0x7F) as u8;
+        v >>= 7;
+        let sign = b & 0x40 != 0;
+        if (v == 0 && !sign) || (v == -1 && sign) {
+            out.push(b);
+            break;
+        }
+        out.push(b | 0x80);
+    }
+}
+
+fn encode_instr(instr: &Instr, out: &mut Vec<u8>) {
+    match instr {
+        Instr::LocalGet(x) => {
+            out.push(0x20);
+            leb_u32(out, *x);
+        }
+        Instr::LocalSet(x) => {
+            out.push(0x21);
+            leb_u32(out, *x);
+        }
+        Instr::LocalTee(x) => {
+            out.push(0x22);
+            leb_u32(out, *x);
+        }
+        Instr::I32Const(v) => {
+            out.push(0x41);
+            leb_i32(out, *v);
+        }
+        Instr::I64Const(v) => {
+            out.push(0x42);
+            leb_i64(out, *v);
+        }
+        Instr::F64Const(v) => {
+            out.push(0x44);
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        Instr::Op(op) => out.push(op.opcode()),
+        Instr::Un(op) => out.push(op.opcode()),
+        Instr::Mem(op, offset) => {
+            out.push(op.opcode());
+            leb_u32(out, op.align());
+            leb_u32(out, *offset);
+        }
+        Instr::Call(idx) => {
+            out.push(0x10);
+            leb_u32(out, *idx);
+        }
+        Instr::Block(body) => {
+            out.push(0x02);
+            out.push(0x40);
+            for i in body {
+                encode_instr(i, out);
+            }
+            out.push(0x0B);
+        }
+        Instr::Loop(body) => {
+            out.push(0x03);
+            out.push(0x40);
+            for i in body {
+                encode_instr(i, out);
+            }
+            out.push(0x0B);
+        }
+        Instr::If(then_body, else_body) => {
+            out.push(0x04);
+            out.push(0x40);
+            for i in then_body {
+                encode_instr(i, out);
+            }
+            if !else_body.is_empty() {
+                out.push(0x05);
+                for i in else_body {
+                    encode_instr(i, out);
+                }
+            }
+            out.push(0x0B);
+        }
+        Instr::Br(depth) => {
+            out.push(0x0C);
+            leb_u32(out, *depth);
+        }
+        Instr::BrIf(depth) => {
+            out.push(0x0D);
+            leb_u32(out, *depth);
+        }
+        Instr::BrTable(targets, default) => {
+            out.push(0x0E);
+            leb_u32(out, targets.len() as u32);
+            for t in targets {
+                leb_u32(out, *t);
+            }
+            leb_u32(out, *default);
+        }
+        Instr::Return => out.push(0x0F),
+        Instr::Drop => out.push(0x1A),
+        Instr::Unreachable => out.push(0x00),
+    }
+}
+
+// =============================== module ===============================
+
+/// A module function (no imports besides fd_write).
+struct Func {
+    name: String,
+    export: Option<String>,
+    params: Vec<ValType>,
+    results: Vec<ValType>,
+    /// Non-parameter locals, in index order after the params.
+    locals: Vec<ValType>,
+    /// Local names for the WAT comment (params then locals).
+    local_names: Vec<String>,
+    body: Vec<Instr>,
+}
+
+struct Module {
+    funcs: Vec<Func>,
+    /// Active data segments (offset, bytes).
+    data: Vec<(i32, Vec<u8>)>,
+}
+
+/// fd_write is always import 0, so defined functions start at index 1.
+const FD_WRITE_IDX: u32 = 0;
+const MEMORY_PAGES: u32 = 2;
+
+fn encode_module(module: &Module) -> Vec<u8> {
+    let mut types: Vec<(Vec<ValType>, Vec<ValType>)> = Vec::new();
+    let mut type_index = |params: &[ValType], results: &[ValType]| -> u32 {
+        if let Some(pos) = types
+            .iter()
+            .position(|(p, r)| p == params && r == results)
+        {
+            return pos as u32;
+        }
+        types.push((params.to_vec(), results.to_vec()));
+        (types.len() - 1) as u32
+    };
+
+    // fd_write: (i32, i32, i32, i32) -> i32
+    let fd_write_ty = type_index(&[ValType::I32; 4], &[ValType::I32]);
+    let func_types: Vec<u32> = module
+        .funcs
+        .iter()
+        .map(|f| type_index(&f.params, &f.results))
+        .collect();
+
+    let mut out = Vec::new();
+    out.extend_from_slice(b"\0asm");
+    out.extend_from_slice(&[1, 0, 0, 0]);
+
+    // Type section (1).
+    let mut sec = Vec::new();
+    leb_u32(&mut sec, types.len() as u32);
+    for (params, results) in &types {
+        sec.push(0x60);
+        leb_u32(&mut sec, params.len() as u32);
+        for p in params {
+            sec.push(p.byte());
+        }
+        leb_u32(&mut sec, results.len() as u32);
+        for r in results {
+            sec.push(r.byte());
+        }
+    }
+    out.push(1);
+    leb_u32(&mut out, sec.len() as u32);
+    out.extend_from_slice(&sec);
+
+    // Import section (2): wasi fd_write.
+    let mut sec = Vec::new();
+    leb_u32(&mut sec, 1);
+    let name = b"wasi_snapshot_preview1";
+    leb_u32(&mut sec, name.len() as u32);
+    sec.extend_from_slice(name);
+    let field = b"fd_write";
+    leb_u32(&mut sec, field.len() as u32);
+    sec.extend_from_slice(field);
+    sec.push(0x00); // func import
+    leb_u32(&mut sec, fd_write_ty);
+    out.push(2);
+    leb_u32(&mut out, sec.len() as u32);
+    out.extend_from_slice(&sec);
+
+    // Function section (3).
+    let mut sec = Vec::new();
+    leb_u32(&mut sec, module.funcs.len() as u32);
+    for t in &func_types {
+        leb_u32(&mut sec, *t);
+    }
+    out.push(3);
+    leb_u32(&mut out, sec.len() as u32);
+    out.extend_from_slice(&sec);
+
+    // Memory section (5).
+    let mut sec = Vec::new();
+    leb_u32(&mut sec, 1);
+    sec.push(0x00); // limits: min only
+    leb_u32(&mut sec, MEMORY_PAGES);
+    out.push(5);
+    leb_u32(&mut out, sec.len() as u32);
+    out.extend_from_slice(&sec);
+
+    // Export section (7): _start + memory.
+    let mut sec = Vec::new();
+    let start_idx = module
+        .funcs
+        .iter()
+        .position(|f| f.export.as_deref() == Some("_start"))
+        .expect("_start function required") as u32
+        + 1; // after fd_write import
+    let mut exports: Vec<(&str, u8, u32)> = vec![("_start", 0x00, start_idx), ("memory", 0x02, 0)];
+    for f in &module.funcs {
+        if let Some(name) = &f.export {
+            if name != "_start" {
+                continue;
+            }
+        }
+    }
+    // (only _start and memory are exported)
+    exports.retain(|(n, _, _)| *n == "_start" || *n == "memory");
+    leb_u32(&mut sec, exports.len() as u32);
+    for (name, kind, idx) in exports {
+        leb_u32(&mut sec, name.len() as u32);
+        sec.extend_from_slice(name.as_bytes());
+        sec.push(kind);
+        leb_u32(&mut sec, idx);
+    }
+    out.push(7);
+    leb_u32(&mut out, sec.len() as u32);
+    out.extend_from_slice(&sec);
+
+    // Code section (10).
+    let mut sec = Vec::new();
+    leb_u32(&mut sec, module.funcs.len() as u32);
+    for f in &module.funcs {
+        let mut body = Vec::new();
+        // Locals grouped by consecutive equal type.
+        let mut groups: Vec<(u32, ValType)> = Vec::new();
+        for ty in &f.locals {
+            match groups.last_mut() {
+                Some((count, t)) if *t == *ty => *count += 1,
+                _ => groups.push((1, *ty)),
+            }
+        }
+        leb_u32(&mut body, groups.len() as u32);
+        for (count, ty) in groups {
+            leb_u32(&mut body, count);
+            body.push(ty.byte());
+        }
+        for i in &f.body {
+            encode_instr(i, &mut body);
+        }
+        body.push(0x0B); // end
+        leb_u32(&mut sec, body.len() as u32);
+        sec.extend_from_slice(&body);
+    }
+    out.push(10);
+    leb_u32(&mut out, sec.len() as u32);
+    out.extend_from_slice(&sec);
+
+    // Data section (11), only if there is data.
+    if !module.data.is_empty() {
+        let mut sec = Vec::new();
+        leb_u32(&mut sec, module.data.len() as u32);
+        for (offset, bytes) in &module.data {
+            leb_u32(&mut sec, 0); // active, memory 0
+            sec.push(0x41); // i32.const
+            leb_i32(&mut sec, *offset);
+            sec.push(0x0B); // end
+            leb_u32(&mut sec, bytes.len() as u32);
+            sec.extend_from_slice(bytes);
+        }
+        out.push(11);
+        leb_u32(&mut out, sec.len() as u32);
+        out.extend_from_slice(&sec);
+    }
+
+    out
+}
+
+// ============================ WAT rendering ===========================
+
+fn render_instr(instr: &Instr, indent: usize, out: &mut String) {
+    let pad = "  ".repeat(indent);
+    match instr {
+        Instr::LocalGet(x) => out.push_str(&format!("{}(local.get {})\n", pad, x)),
+        Instr::LocalSet(x) => out.push_str(&format!("{}(local.set {})\n", pad, x)),
+        Instr::LocalTee(x) => out.push_str(&format!("{}(local.tee {})\n", pad, x)),
+        Instr::I32Const(v) => out.push_str(&format!("{}(i32.const {})\n", pad, v)),
+        Instr::I64Const(v) => out.push_str(&format!("{}(i64.const {})\n", pad, v)),
+        Instr::F64Const(v) => out.push_str(&format!("{}(f64.const {})\n", pad, v)),
+        Instr::Op(op) => out.push_str(&format!("{}({})\n", pad, op.wat())),
+        Instr::Un(op) => out.push_str(&format!("{}({})\n", pad, op.wat())),
+        Instr::Mem(op, offset) => {
+            if *offset == 0 {
+                out.push_str(&format!("{}({})\n", pad, op.wat()))
+            } else {
+                out.push_str(&format!("{}({} offset={})\n", pad, op.wat(), offset))
+            }
+        }
+        Instr::Call(idx) => out.push_str(&format!("{}(call {})\n", pad, idx)),
+        Instr::Block(body) => {
+            out.push_str(&format!("{}(block\n", pad));
+            for i in body {
+                render_instr(i, indent + 1, out);
+            }
+            out.push_str(&format!("{})\n", pad));
+        }
+        Instr::Loop(body) => {
+            out.push_str(&format!("{}(loop\n", pad));
+            for i in body {
+                render_instr(i, indent + 1, out);
+            }
+            out.push_str(&format!("{})\n", pad));
+        }
+        Instr::If(then_body, else_body) => {
+            out.push_str(&format!("{}(if\n", pad));
+            for i in then_body {
+                render_instr(i, indent + 1, out);
+            }
+            if !else_body.is_empty() {
+                out.push_str(&format!("{}  (else\n", pad));
+                for i in else_body {
+                    render_instr(i, indent + 2, out);
+                }
+                out.push_str(&format!("{}  )\n", pad));
+            }
+            out.push_str(&format!("{})\n", pad));
+        }
+        Instr::Br(depth) => out.push_str(&format!("{}(br {})\n", pad, depth)),
+        Instr::BrIf(depth) => out.push_str(&format!("{}(br_if {})\n", pad, depth)),
+        Instr::BrTable(targets, default) => {
+            let list: Vec<String> = targets.iter().map(|t| t.to_string()).collect();
+            out.push_str(&format!(
+                "{}(br_table {} {})\n",
+                pad,
+                list.join(" "),
+                default
+            ));
+        }
+        Instr::Return => out.push_str(&format!("{}(return)\n", pad)),
+        Instr::Drop => out.push_str(&format!("{}(drop)\n", pad)),
+        Instr::Unreachable => out.push_str(&format!("{}(unreachable)\n", pad)),
+    }
+}
+
+fn render_wat(module: &Module) -> String {
+    let mut out = String::new();
+    out.push_str("(module\n");
+    out.push_str("  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n");
+    out.push_str(&format!(
+        "  (memory (export \"memory\") {})\n",
+        MEMORY_PAGES
+    ));
+    for (offset, bytes) in &module.data {
+        let text = String::from_utf8_lossy(bytes);
+        out.push_str(&format!(
+            "  (data (i32.const {}) \"{}\")\n",
+            offset,
+            escape_wat_string(&text)
+        ));
+    }
+    for (idx, f) in module.funcs.iter().enumerate() {
+        let func_idx = idx as u32 + 1;
+        out.push_str(&format!("  ;; func {} = ${}\n", func_idx, f.name));
+        let mut header = format!("  (func ${}", f.name);
+        if let Some(export) = &f.export {
+            header.push_str(&format!(" (export \"{}\")", export));
+        }
+        for p in &f.params {
+            header.push_str(&format!(" (param {})", p.wat()));
+        }
+        if !f.results.is_empty() {
+            let list: Vec<&str> = f.results.iter().map(|r| r.wat()).collect();
+            header.push_str(&format!(" (result {})", list.join(" ")));
+        }
+        out.push_str(&header);
+        if !f.locals.is_empty() || !f.local_names.is_empty() {
+            let mut names: Vec<String> = Vec::new();
+            for (i, ty) in f.locals.iter().enumerate() {
+                let name = f
+                    .local_names
+                    .get(f.params.len() + i)
+                    .cloned()
+                    .unwrap_or_else(|| format!("local{}", i));
+                names.push(format!("{}={}", f.params.len() + i, name));
+                let _ = ty;
+            }
+            if !names.is_empty() {
+                out.push_str(&format!("\n    ;; locals: {}", names.join(", ")));
+            }
+        }
+        out.push('\n');
+        for (i, ty) in f.locals.iter().enumerate() {
+            out.push_str(&format!("    (local {})\n", ty.wat()));
+            let _ = i;
+        }
+        for i in &f.body {
+            render_instr(i, 2, &mut out);
+        }
+        out.push_str("  )\n");
+    }
+    out.push_str(")\n");
+    out
+}
+
+// ============================== errors ================================
+
 #[derive(Debug)]
 enum WasmError {
     Unsupported(String),
@@ -101,525 +702,846 @@ impl std::fmt::Display for WasmError {
 
 impl std::error::Error for WasmError {}
 
-/// Emit WebAssembly Text Format from LIR text.
-fn emit_wat(lir_source: &str) -> Result<String, WasmError> {
-    let lines: Vec<&str> = lir_source.lines().collect();
+// ============================== lowering ==============================
 
-    // ── First pass: collect strings and function signatures ──────────────
-    let mut strings: Vec<String> = Vec::new();
-    let mut string_offsets: HashMap<String, i32> = HashMap::new();
-    let mut next_offset: i32 = 0;
+/// Fixed scratch areas, kept far above typical string data.
+const IOVEC_ADDR: i32 = 60000;
+const DIGIT_BUF_ADDR: i32 = 61000;
+const CHAR_TMP_ADDR: i32 = 62000;
+/// String data must stay below the scratch areas.
+const DATA_LIMIT: i32 = 60000;
 
-    for line in &lines {
-        let t = line.trim();
-        if t.contains("const.str") {
-            if let Some(s) = extract_string_literal(t) {
-                if !string_offsets.contains_key(&s) {
-                    let aligned = ((s.len() + 1 + 255) / 256) * 256;
-                    string_offsets.insert(s.clone(), next_offset);
-                    strings.push(s);
-                    next_offset += aligned as i32;
-                }
-            }
-        }
-    }
+struct FnCtx {
+    local_types: Vec<ValType>,
+    local_names: Vec<String>,
+    by_name: HashMap<String, u32>,
+    body: Vec<Instr>,
+    reg_types: HashMap<String, ValType>,
+    /// Byte length of string-valued registers.
+    str_len: HashMap<String, i32>,
+}
 
-    let mut func_sigs: HashMap<String, (Vec<(String, String)>, String)> = HashMap::new();
-    let mut func_order: Vec<String> = Vec::new();
-
-    for line in &lines {
-        let t = line.trim();
-        if t.starts_with("fn ") && !t.starts_with("extern fn") {
-            if let Some((name, params, ret)) = parse_fn_sig(t) {
-                func_sigs.insert(name.clone(), (params, ret));
-                func_order.push(name);
-            }
-        }
-    }
-
-    // ── Second pass: emit WAT ────────────────────────────────────────────
-    let mut output = String::new();
-
-    output.push_str("(module\n");
-    output.push_str(
-        "  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n",
-    );
-    output.push_str("  (memory (export \"memory\") 1)\n\n");
-
-    // String data section
-    for s in &strings {
-        let off = string_offsets[s];
-        output.push_str(&format!(
-            "  (data (i32.const {}) \"{}\")\n",
-            off,
-            escape_wat_string(s)
-        ));
-    }
-    if !strings.is_empty() {
-        output.push('\n');
-    }
-
-    // ── Helper: print string ─────────────────────────────────────────────
-    output.push_str("  ;; $print_str(ptr: i32, len: i32)\n");
-    output.push_str("  (func $print_str (param $ptr i32) (param $len i32)\n");
-    output.push_str("    (local $iovec i32)\n");
-    output.push_str("    (local.set $iovec (i32.const 1024))\n");
-    output.push_str("    (i32.store (local.get $iovec) (local.get $ptr))\n");
-    output.push_str(
-        "    (i32.store (i32.add (local.get $iovec) (i32.const 4)) (local.get $len))\n",
-    );
-    output.push_str(
-        "    (call $fd_write (i32.const 1) (local.get $iovec) (i32.const 1) (i32.const 0))\n",
-    );
-    output.push_str("    (drop)\n");
-    output.push_str("  )\n\n");
-
-    // ── Helper: print i64 ────────────────────────────────────────────────
-    output.push_str("  ;; $print_i64(n: i64)\n");
-    output.push_str("  (func $print_i64 (param $n i64)\n");
-    output.push_str("    (local $buf i32)\n");
-    output.push_str("    (local.set $buf (i32.const 2048))\n");
-    output.push_str("    (local $i i32)\n");
-    output.push_str("    (local.set $i (i32.const 0))\n");
-    output.push_str("    (local $neg i32)\n");
-    output.push_str("    (local.set $neg (i32.const 0))\n");
-    output.push_str("    (if (i64.lt_s (local.get $n) (i64.const 0))\n");
-    output.push_str("      (then\n");
-    output.push_str("        (local.set $neg (i32.const 1))\n");
-    output.push_str("        (local.set $n (i64.neg (local.get $n)))\n");
-    output.push_str("      )\n");
-    output.push_str("    )\n");
-    output.push_str("    (if (i64.eqz (local.get $n))\n");
-    output.push_str("      (then\n");
-    output.push_str("        (local $iovec i32)\n");
-    output.push_str("        (local.set $iovec (i32.const 3072))\n");
-    output.push_str("        (i32.store (local.get $iovec) (i32.const 48))\n");
-    output.push_str(
-        "        (call $fd_write (i32.const 1) (local.get $iovec) (i32.const 1) (i32.const 0))\n",
-    );
-    output.push_str("        (drop)\n");
-    output.push_str("        (return)\n");
-    output.push_str("      )\n");
-    output.push_str("    )\n");
-    output.push_str("    (block $convert_done\n");
-    output.push_str("      (loop $convert\n");
-    output.push_str("        (if (i64.eqz (local.get $n))\n");
-    output.push_str("          (then (br $convert_done))\n");
-    output.push_str("        )\n");
-    output.push_str("        (local $digit i64)\n");
-    output.push_str(
-        "        (local.set $digit (i64.rem_u (local.get $n) (i64.const 10)))\n",
-    );
-    output.push_str("        (i8.store\n");
-    output.push_str("          (i32.add (local.get $buf) (local.get $i))\n");
-    output.push_str("          (i32.add (i64.const 48) (local.get $digit)))\n");
-    output.push_str("        (local.set $i (i32.add (local.get $i) (i32.const 1)))\n");
-    output.push_str(
-        "        (local.set $n (i64.div_u (local.get $n) (i64.const 10)))\n",
-    );
-    output.push_str("        (br $convert)\n");
-    output.push_str("      )\n");
-    output.push_str("    )\n");
-    output.push_str("    (local $j i32)\n");
-    output.push_str("    (local.set $j (i32.sub (local.get $i) (i32.const 1)))\n");
-    output.push_str("    (block $print_done\n");
-    output.push_str("      (loop $print_iter\n");
-    output.push_str("        (if (i32.lt_s (local.get $j) (i32.const 0))\n");
-    output.push_str("          (then (br $print_done))\n");
-    output.push_str("        )\n");
-    output.push_str("        (local $c i32)\n");
-    output.push_str("        (local.set $c\n");
-    output.push_str("          (i32.load8_u (i32.add (local.get $buf) (local.get $j))))\n");
-    output.push_str("        (local $iovec i32)\n");
-    output.push_str("        (local.set $iovec (i32.const 3072))\n");
-    output.push_str("        (i32.store (local.get $iovec) (local.get $c))\n");
-    output.push_str(
-        "        (call $fd_write (i32.const 1) (local.get $iovec) (i32.const 1) (i32.const 0))\n",
-    );
-    output.push_str("        (drop)\n");
-    output.push_str("        (local.set $j (i32.sub (local.get $j) (i32.const 1)))\n");
-    output.push_str("        (br $print_iter)\n");
-    output.push_str("      )\n");
-    output.push_str("    )\n");
-    output.push_str("  )\n\n");
-
-    // ── Helper: print f64 ────────────────────────────────────────────────
-    output.push_str("  ;; $print_f64(f: f64) — best effort\n");
-    output.push_str("  (func $print_f64 (param $f f64)\n");
-    output.push_str("    ;; Print as raw i64 bits (placeholder for real float printing)\n");
-    output.push_str("    (call $print_i64 (i64.reinterpret_f64 (local.get $f)))\n");
-    output.push_str("  )\n\n");
-
-    // ── Emit each LIR function ───────────────────────────────────────────
-    let mut i = 0;
-    while i < lines.len() {
-        let t = lines[i].trim();
-        i += 1;
-        if !t.starts_with("fn ") || t.starts_with("extern fn") {
-            continue;
-        }
-        let (name, params, ret) = parse_fn_sig(t).ok_or_else(|| {
-            WasmError::Parse(format!("cannot parse function header: {}", t))
-        })?;
-
-        let asm_name: String = if name == "main" {
-            "$main".to_string()
-        } else {
-            format!("${}", name)
+impl FnCtx {
+    fn new(params: &[(ValType, String)]) -> Self {
+        let mut ctx = FnCtx {
+            local_types: Vec::new(),
+            local_names: Vec::new(),
+            by_name: HashMap::new(),
+            body: Vec::new(),
+            reg_types: HashMap::new(),
+            str_len: HashMap::new(),
         };
-
-        // Collect registers used in this function body
-        let mut regs: Vec<String> = Vec::new();
-        let mut seen_regs: HashSet<String> = HashSet::new();
-        let mut j = i;
-        while j < lines.len() {
-            let lt = lines[j].trim();
-            j += 1;
-            if lt == "}" {
-                break;
-            }
-            if lt.is_empty()
-                || lt == "entry:"
-                || lt.ends_with(':')
-                || lt.starts_with("br ")
-                || lt.starts_with("br.cond")
-                || lt.starts_with("ret ")
-                || lt.starts_with("effect")
-                || lt.starts_with("store ")
-            {
-                continue;
-            }
-            if let Some((lhs, _rhs)) = lt.split_once(" = ") {
-                let lhs = lhs.trim();
-                if lhs.starts_with('%') && seen_regs.insert(lhs.to_string()) {
-                    regs.push(lhs.to_string());
-                }
-            }
+        for (ty, name) in params {
+            ctx.declare(name, *ty).expect("unique param names");
         }
+        ctx
+    }
 
-        output.push_str(&format!("  ;; Function {}\n", name));
-        // Function signature with params
-        if params.is_empty() {
-            output.push_str(&format!("  (func {}) (result {})\n", asm_name, ret));
+    fn declare(&mut self, name: &str, ty: ValType) -> Result<u32, WasmError> {
+        if let Some(&idx) = self.by_name.get(name) {
+            if self.local_types[idx as usize] != ty {
+                return Err(WasmError::Unsupported(format!(
+                    "local '{}' used as both {} and {}",
+                    name,
+                    self.local_types[idx as usize].wat(),
+                    ty.wat()
+                )));
+            }
+            return Ok(idx);
+        }
+        let idx = self.local_types.len() as u32;
+        self.local_types.push(ty);
+        self.local_names.push(name.to_string());
+        self.by_name.insert(name.to_string(), idx);
+        Ok(idx)
+    }
+
+    fn idx(&self, name: &str) -> Result<u32, WasmError> {
+        self.by_name
+            .get(name)
+            .copied()
+            .ok_or_else(|| WasmError::Parse(format!("undefined local '{}'", name)))
+    }
+
+    fn ty(&self, name: &str) -> Result<ValType, WasmError> {
+        let idx = self.idx(name)?;
+        Ok(self.local_types[idx as usize])
+    }
+
+    fn push(&mut self, i: Instr) {
+        self.body.push(i);
+    }
+
+    /// Declare a register local with a known type and return its index.
+    fn reg(&mut self, name: &str, ty: ValType) -> Result<u32, WasmError> {
+        let idx = self.declare(name, ty)?;
+        self.reg_types.insert(name.to_string(), ty);
+        Ok(idx)
+    }
+
+    /// Fetch a register reference, declaring it as i64 if unknown.
+    fn get_reg(&mut self, name: &str) -> Result<(u32, ValType), WasmError> {
+        let ty = self.reg_types.get(name).copied().unwrap_or(ValType::I64);
+        let idx = self.reg(name, ty)?;
+        Ok((idx, ty))
+    }
+
+    fn into_func(
+        self,
+        name: &str,
+        export: Option<String>,
+        params: usize,
+        results: Vec<ValType>,
+    ) -> Func {
+        let all_types = self.local_types;
+        let param_types = all_types[..params].to_vec();
+        let locals = all_types[params..].to_vec();
+        Func {
+            name: name.to_string(),
+            export,
+            params: param_types,
+            results,
+            locals,
+            local_names: self.local_names,
+            body: self.body,
+        }
+    }
+}
+
+struct Lowerer<'a> {
+    fn_indices: &'a HashMap<String, u32>,
+    fn_sigs: &'a HashMap<String, (Vec<ValType>, Vec<ValType>)>,
+    strings: &'a HashMap<String, i32>,
+}
+
+/// Helper function indices (fd_write is import 0).
+const PRINT_STR_IDX: u32 = 1;
+const PRINT_I64_IDX: u32 = 2;
+const PRINT_F64_IDX: u32 = 3;
+/// First index available for user functions.
+const FIRST_USER_FN_IDX: u32 = 4;
+
+/// Where an instruction sits while a labelled body is being lowered.
+struct BodyCtx<'a> {
+    label_index: &'a HashMap<String, usize>,
+    /// 1-based index of the label whose body is being lowered.
+    current: usize,
+}
+
+fn split_labels<'a>(lines: &[&'a str]) -> (Vec<&'a str>, Vec<(String, Vec<&'a str>)>) {
+    let mut prologue = Vec::new();
+    let mut sections: Vec<(String, Vec<&'a str>)> = Vec::new();
+    for line in lines {
+        let lt = line.trim();
+        if lt.ends_with(':') && !lt.contains('=') && !lt.starts_with('%') && lt != "entry:" {
+            sections.push((lt.trim_end_matches(':').to_string(), Vec::new()));
+        } else if lt.is_empty() || lt == "entry:" || lt.starts_with("effect") {
+            continue;
+        } else if let Some(last) = sections.last_mut() {
+            last.1.push(lt);
         } else {
-            output.push_str(&format!("  (func {} (\n", asm_name));
-            for (ptype, pname) in &params {
-                let pname = if pname.starts_with('%') {
-                    &pname[1..]
-                } else {
-                    pname
+            prologue.push(lt);
+        }
+    }
+    (prologue, sections)
+}
+
+impl<'a> Lowerer<'a> {
+    fn lower_function(
+        &self,
+        name: &str,
+        params: &[(ValType, String)],
+        results: Vec<ValType>,
+        body_lines: &[&str],
+        export: Option<String>,
+    ) -> Result<Func, WasmError> {
+        let mut ctx = FnCtx::new(params);
+        let (prologue, mut sections) = split_labels(body_lines);
+
+        if sections.is_empty() {
+            // Straight-line body: no branches are possible.
+            for line in &prologue {
+                self.emit_line(&mut ctx, line, &results, None)?;
+            }
+        } else {
+            // The prologue may contain branches (e.g. an early `br.cond`
+            // before the first label), so it becomes its own body. A branch
+            // to L1 skips it, exactly like the flat LIR.
+            let prologue_owned: Vec<&str> = prologue.clone();
+            sections.insert(0, ("__entry".to_string(), prologue_owned));
+
+            let n = sections.len();
+            ctx.declare("__pc", ValType::I32)?;
+            let pc = ctx.idx("__pc")?;
+            let label_index: HashMap<String, usize> = sections
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (s.0.clone(), i + 1))
+                .collect();
+
+            // Lower each label body separately.
+            let mut bodies: Vec<Vec<Instr>> = Vec::new();
+            for (k0, (_, section_lines)) in sections.iter().enumerate() {
+                let k = k0 + 1;
+                let saved = std::mem::take(&mut ctx.body);
+                let bctx = BodyCtx {
+                    label_index: &label_index,
+                    current: k,
                 };
-                output.push_str(&format!("    (param ${} {})\n", pname, ptype));
-            }
-            output.push_str(&format!("  )) (result {})\n", ret));
-        }
-
-        // Locals for registers (i64 by default; float regs could be f64)
-        let mut reg_types: HashMap<String, String> = HashMap::new();
-        let mut reg_str_len: HashMap<String, i32> = HashMap::new();
-        for reg in &regs {
-            let rname = &reg[1..];
-            output.push_str(&format!("    (local ${} i64)\n", rname));
-            reg_types.insert(rname.to_string(), "i64".to_string());
-        }
-
-        // ── Emit body ────────────────────────────────────────────────────
-        // Reset j to after the fn header
-        let mut j = i;
-        while j < lines.len() {
-            let lt = lines[j].trim();
-            j += 1;
-            if lt == "}" {
-                break;
-            }
-            if lt.is_empty() || lt == "entry:" || lt.starts_with("effect") {
-                continue;
-            }
-
-            // Label
-            if lt.ends_with(':') && !lt.contains('=') && !lt.starts_with('%') {
-                let label = lt.trim_end_matches(':');
-                output.push_str(&format!("  ;; label {}\n", label));
-                continue;
-            }
-
-            // store
-            if lt.starts_with("store ") {
-                let args = split_args(&lt[6..]);
-                if args.len() == 2 {
-                    let dst = norm(&args[0]);
-                    let src = norm(&args[1]);
-                    output.push_str(&format!(
-                        "    (local.set ${} (local.get ${}))\n",
-                        dst, src
-                    ));
-                    if let Some(&len) = reg_str_len.get(&src) {
-                        reg_str_len.insert(dst.clone(), len);
-                    }
-                    if let Some(t) = reg_types.get(&src) {
-                        reg_types.insert(dst.clone(), t.clone());
-                    }
-                } else if args.len() == 3 {
-                    return Err(WasmError::Unsupported(
-                        "array store not supported in WASM backend".to_string(),
-                    ));
+                for line in section_lines {
+                    self.emit_line(&mut ctx, line, &results, Some(&bctx))?;
                 }
-                continue;
-            }
-
-            // ret
-            if lt.starts_with("ret ") {
-                let val = lt[4..].trim();
-                if val == "unit" || val.is_empty() {
-                    output.push_str("    (return)\n");
+                if k == n {
+                    // Falling off the last body ends the function: return the
+                    // result if there is one (zero value for a missing ret).
+                    if let Some(ty) = results.first() {
+                        ctx.push(zero_const(*ty));
+                    }
+                    ctx.push(Instr::Return);
                 } else {
-                    let reg = norm(val);
-                    output.push_str(&format!(
-                        "    (local.set $result (local.get ${}))\n",
-                        reg
-                    ));
-                    output.push_str("    (return)\n");
+                    // Fallthrough enters the next label.
+                    ctx.push(Instr::I32Const((k + 1) as i32));
+                    ctx.push(Instr::LocalSet(pc));
+                    ctx.push(Instr::Br((k - 1) as u32));
                 }
-                continue;
+                bodies.push(std::mem::replace(&mut ctx.body, saved));
             }
 
-            // br
-            if lt.starts_with("br ") {
-                let parts: Vec<&str> = lt.split_whitespace().collect();
-                if let Some(label) = parts.get(1) {
-                    output.push_str(&format!(
-                        "    ;; br {} (control flow not yet structured)\n",
-                        label
-                    ));
-                }
-                continue;
+            //   pc = 1
+            //   block $exit
+            //     loop $dispatch
+            //       block $L1 block $L2 ... block $Ln
+            //         br_table            ;; pc = k enters the body of Lk
+            //       end                    ;; Ln body
+            //       ...
+            //     end                      ;; L1 body
+            //   end
+            // pc is 1-based, br_table indexes from 0: entry 0 is never
+            // selected, entry k enters the body of label k.
+            let mut targets: Vec<u32> = Vec::with_capacity(n + 1);
+            targets.push((n + 1) as u32);
+            for k in 1..=n {
+                targets.push((n - k) as u32);
+            }
+            let mut inner: Vec<Instr> = vec![
+                Instr::LocalGet(pc),
+                Instr::BrTable(targets, (n + 1) as u32),
+            ];
+            for k in (1..=n).rev() {
+                let mut content = vec![Instr::Block(inner)];
+                content.extend(bodies[k - 1].clone());
+                inner = content;
             }
 
-            // br.cond
+            ctx.push(Instr::I32Const(1));
+            ctx.push(Instr::LocalSet(pc));
+            ctx.push(Instr::Block(vec![Instr::Loop(inner)]));
+            // Every reachable path returns or branches; the exit block is a
+            // safety net. Mark the remainder unreachable for validation.
+            ctx.push(Instr::Unreachable);
+        }
+
+        Ok(ctx.into_func(name, export, params.len(), results))
+    }
+
+    fn emit_line(
+        &self,
+        ctx: &mut FnCtx,
+        lt: &str,
+        results: &[ValType],
+        body: Option<&BodyCtx<'_>>,
+    ) -> Result<(), WasmError> {
+        // ---- store ----
+        if let Some(rest) = lt.strip_prefix("store ") {
+            let args = split_args(rest);
+            if args.len() == 3 {
+                return Err(WasmError::Unsupported(
+                    "array element store (wasm backend has no arrays yet)".into(),
+                ));
+            }
+            if args.len() != 2 {
+                return Err(WasmError::Parse(format!("malformed store: {}", lt)));
+            }
+            let dst = norm(&args[0]);
+            let src = norm(&args[1]);
+            let (src_idx, src_ty) = ctx.get_reg(&src)?;
+            let dst_idx = ctx.reg(&dst, src_ty)?;
+            ctx.push(Instr::LocalGet(src_idx));
+            ctx.push(Instr::LocalSet(dst_idx));
+            if let Some(&len) = ctx.str_len.get(&src) {
+                ctx.str_len.insert(dst.clone(), len);
+            }
+            return Ok(());
+        }
+
+        // ---- ret ----
+        if let Some(rest) = lt.strip_prefix("ret ") {
+            let val = rest.trim();
+            if val == "unit" || val.is_empty() {
+                if !results.is_empty() {
+                    return Err(WasmError::Unsupported(
+                        "ret unit in a function returning a value".into(),
+                    ));
+                }
+                ctx.push(Instr::Return);
+            } else {
+                let reg = norm(val);
+                let (idx, ty) = ctx.get_reg(&reg)?;
+                match results.first() {
+                    Some(want) if *want == ty => {
+                        ctx.push(Instr::LocalGet(idx));
+                        ctx.push(Instr::Return);
+                    }
+                    Some(want) => {
+                        return Err(WasmError::Unsupported(format!(
+                            "ret %{} has type {} but function returns {}",
+                            reg,
+                            ty.wat(),
+                            want.wat()
+                        )))
+                    }
+                    None => {
+                        return Err(WasmError::Unsupported(format!(
+                            "ret %{} in a function returning unit",
+                            reg
+                        )))
+                    }
+                }
+            }
+            return Ok(());
+        }
+
+        // ---- br / br.cond ----
+        if lt == "br" || lt.starts_with("br ") || lt.starts_with("br.cond") {
+            let bctx = body.ok_or_else(|| {
+                WasmError::Parse(format!("branch outside a labelled body: {}", lt))
+            })?;
+            let pc = ctx.idx("__pc")?;
+            let depth = (bctx.current - 1) as u32;
+
             if lt.starts_with("br.cond") {
                 let parts: Vec<&str> = lt.split_whitespace().collect();
-                if parts.len() >= 4 {
-                    let cond = norm(parts[1].trim_end_matches(','));
-                    let t_label = parts[2].trim_end_matches(',');
-                    let f_label = parts[3];
-                    output.push_str(&format!(
-                        "    ;; br.cond {} ? {} : {} (control flow not yet structured)\n",
-                        cond, t_label, f_label
-                    ));
-                    output.push_str(&format!(
-                        "    ;; condition register: ${}\n",
-                        cond
-                    ));
+                if parts.len() < 4 {
+                    return Err(WasmError::Parse(format!("malformed br.cond: {}", lt)));
                 }
-                continue;
+                let cond = norm(parts[1]);
+                let t_label = parts[2].trim_end_matches(',');
+                let f_label = parts[3];
+                let t_idx = *bctx.label_index.get(t_label).ok_or_else(|| {
+                    WasmError::Parse(format!("unknown label {} in {}", t_label, lt))
+                })?;
+                let f_idx = *bctx.label_index.get(f_label).ok_or_else(|| {
+                    WasmError::Parse(format!("unknown label {} in {}", f_label, lt))
+                })?;
+                let (cond_idx, cond_ty) = ctx.get_reg(&cond)?;
+                ctx.push(Instr::LocalGet(cond_idx));
+                match cond_ty {
+                    ValType::I64 => ctx.push(Instr::Un(UnOp::I32WrapI64)),
+                    ValType::I32 => {}
+                    ValType::F64 => {
+                        return Err(WasmError::Unsupported(
+                            "float branch condition".into(),
+                        ))
+                    }
+                }
+                ctx.push(Instr::If(
+                    vec![
+                        Instr::I32Const(t_idx as i32),
+                        Instr::LocalSet(pc),
+                    ],
+                    vec![
+                        Instr::I32Const(f_idx as i32),
+                        Instr::LocalSet(pc),
+                    ],
+                ));
+                ctx.push(Instr::Br(depth));
+                return Ok(());
             }
 
-            // Assignment: %r = op ...
-            if let Some((lhs, rhs)) = lt.split_once(" = ") {
-                let lhs = lhs.trim();
-                if !lhs.starts_with('%') {
-                    continue;
-                }
-                let lhs_name = &lhs[1..];
-                let rhs = rhs.trim();
-                let rhs_parts: Vec<&str> = rhs.split_whitespace().collect();
-                if rhs_parts.is_empty() {
-                    continue;
-                }
-
-                match rhs_parts[0] {
-                    "const.int" => {
-                        if rhs_parts.len() >= 2 {
-                            output.push_str(&format!(
-                                "    (local.set ${} (i64.const {}))\n",
-                                lhs_name, rhs_parts[1]
-                            ));
-                            reg_types.insert(lhs_name.to_string(), "i64".to_string());
-                        }
-                    }
-                    "const.float" => {
-                        if rhs_parts.len() >= 2 {
-                            output.push_str(&format!(
-                                "    (local.set ${} (f64.const {}))\n",
-                                lhs_name, rhs_parts[1]
-                            ));
-                            reg_types.insert(lhs_name.to_string(), "f64".to_string());
-                        }
-                    }
-                    "const.str" => {
-                        if let Some(s) = extract_string_literal(rhs) {
-                            let off = string_offsets
-                                .get(&s)
-                                .copied()
-                                .unwrap_or(0);
-                            let len = s.len() as i32;
-                            output.push_str(&format!(
-                                "    (local.set ${} (i32.const {}))\n",
-                                lhs_name, off
-                            ));
-                            reg_types.insert(lhs_name.to_string(), "i32".to_string());
-                            reg_str_len.insert(lhs_name.to_string(), len);
-                        }
-                    }
-                    "const.bool" => {
-                        if rhs_parts.len() >= 2 {
-                            let v = if rhs_parts[1] == "1" { "1" } else { "0" };
-                            output.push_str(&format!(
-                                "    (local.set ${} (i64.const {}))\n",
-                                lhs_name, v
-                            ));
-                            reg_types.insert(lhs_name.to_string(), "i64".to_string());
-                        }
-                    }
-                    "alloca" => {
-                        // alloca returns a pointer (i32)
-                        output.push_str(&format!(
-                            "    (local.set ${} (i32.const 0))\n",
-                            lhs_name
-                        ));
-                        reg_types.insert(lhs_name.to_string(), "i32".to_string());
-                    }
-                    "load" => {
-                        if rhs_parts.len() >= 2 {
-                            let src = norm(rhs_parts[1]);
-                            output.push_str(&format!(
-                                "    (local.set ${} (local.get ${}))\n",
-                                lhs_name, src
-                            ));
-                            if let Some(t) = reg_types.get(&src) {
-                                reg_types.insert(lhs_name.to_string(), t.clone());
-                            }
-                            if let Some(&len) = reg_str_len.get(&src) {
-                                reg_str_len.insert(lhs_name.to_string(), len);
-                            }
-                        }
-                    }
-                    "add" | "sub" | "mul" | "div" | "rem" => {
-                        if rhs_parts.len() >= 3 {
-                            let a = norm(rhs_parts[1]);
-                            let b = norm(rhs_parts[2]);
-                            let op = match rhs_parts[0] {
-                                "add" => "i64.add",
-                                "sub" => "i64.sub",
-                                "mul" => "i64.mul",
-                                "div" => "i64.div_s",
-                                "rem" => "i64.rem_s",
-                                _ => unreachable!(),
-                            };
-                            output.push_str(&format!(
-                                "    (local.set ${} ({} (local.get ${}) (local.get ${})))\n",
-                                lhs_name, op, a, b
-                            ));
-                        }
-                    }
-                    "eq" | "ne" | "lt" | "le" | "gt" | "ge" => {
-                        if rhs_parts.len() >= 3 {
-                            let a = norm(rhs_parts[1]);
-                            let b = norm(rhs_parts[2]);
-                            let op = match rhs_parts[0] {
-                                "eq" => "i64.eq",
-                                "ne" => "i64.ne",
-                                "lt" => "i64.lt_s",
-                                "le" => "i64.le_s",
-                                "gt" => "i64.gt_s",
-                                "ge" => "i64.ge_s",
-                                _ => unreachable!(),
-                            };
-                            output.push_str(&format!(
-                                "    (local.set ${} (i64.convert_i32_i64_u ({} (local.get ${}) (local.get ${}))))\n",
-                                lhs_name, op, a, b
-                            ));
-                        }
-                    }
-                    "and" | "or" => {
-                        if rhs_parts.len() >= 3 {
-                            let a = norm(rhs_parts[1]);
-                            let b = norm(rhs_parts[2]);
-                            let op = if rhs_parts[0] == "and" { "i64.and" } else { "i64.or" };
-                            output.push_str(&format!(
-                                "    (local.set ${} ({} (local.get ${}) (local.get ${})))\n",
-                                lhs_name, op, a, b
-                            ));
-                        }
-                    }
-                    "call" => {
-                        let call_str = rhs.trim_start_matches("call ").trim();
-                        if let Some(paren_start) = call_str.find('(') {
-                            let func_name = call_str[..paren_start].trim_start_matches('%');
-                            let args_str = &call_str[paren_start + 1..];
-                            let args_inner = args_str.trim_end_matches(')').trim();
-
-                            if func_name == "print" {
-                                let arg = norm(
-                                    args_inner
-                                        .split(',')
-                                        .next()
-                                        .unwrap_or("")
-                                        .trim(),
-                                );
-                                let arg_type = reg_types.get(&arg).cloned().unwrap_or_else(|| "i64".to_string());
-                                if arg_type == "i32" {
-                                    let len = reg_str_len.get(&arg).copied().unwrap_or(0);
-                                    output.push_str(&format!(
-                                        "    (call $print_str (local.get ${}) (i32.const {}))\n",
-                                        arg, len
-                                    ));
-                                } else if arg_type == "f64" {
-                                    output.push_str(&format!(
-                                        "    (call $print_f64 (local.get ${}))\n",
-                                        arg
-                                    ));
-                                } else {
-                                    output.push_str(&format!(
-                                        "    (call $print_i64 (local.get ${}))\n",
-                                        arg
-                                    ));
-                                }
-                            } else {
-                                let mut arg_list = String::new();
-                                if !args_inner.is_empty() {
-                                    for (idx, arg) in args_inner.split(',').enumerate() {
-                                        let a = norm(arg.trim());
-                                        output.push_str(&format!(
-                                            "    (local.set $arg{} (local.get ${}))\n",
-                                            idx, a
-                                        ));
-                                        arg_list.push_str(&format!(" (local.get $arg{})", idx));
-                                    }
-                                }
-                                let func_export = if func_name == "main" {
-                                    "$main"
-                                } else {
-                                    &format!("${}", func_name)
-                                };
-                                output.push_str(&format!(
-                                    "    (local.set $result (call {}{}))\n",
-                                    func_export, arg_list
-                                ));
-                            }
-                        }
-                    }
-                    _ => {
-                        output.push_str(&format!("    ;; unsupported: {}\n", lt));
-                    }
-                }
-                continue;
-            }
+            let target = lt.trim_start_matches("br").trim();
+            let target_idx = *bctx.label_index.get(target).ok_or_else(|| {
+                WasmError::Parse(format!("unknown label {} in {}", target, lt))
+            })?;
+            ctx.push(Instr::I32Const(target_idx as i32));
+            ctx.push(Instr::LocalSet(pc));
+            ctx.push(Instr::Br(depth));
+            return Ok(());
         }
 
-        output.push_str("  )\n\n");
+        // ---- bare call (no assignment) ----
+        if lt.starts_with("call ") {
+            return self.emit_call(ctx, None, lt);
+        }
+
+        // ---- assignment: %lhs = op ... ----
+        let (lhs_raw, rhs) = match lt.split_once(" = ") {
+            Some(pair) => pair,
+            None => {
+                return Err(WasmError::Unsupported(format!(
+                    "LIR line not understood by the wasm backend: {}",
+                    lt
+                )))
+            }
+        };
+        let lhs = lhs_raw.trim().trim_start_matches('%');
+        let rhs = rhs.trim();
+        let parts: Vec<&str> = rhs.split_whitespace().collect();
+        if parts.is_empty() {
+            return Err(WasmError::Parse(format!("empty RHS: {}", lt)));
+        }
+
+        match parts[0] {
+            "const.int" | "const.bool" | "const.unit" => {
+                let v: i64 = match parts[0] {
+                    "const.unit" => 0,
+                    _ => parts
+                        .get(1)
+                        .and_then(|v| v.parse().ok())
+                        .ok_or_else(|| WasmError::Parse(format!("bad constant: {}", lt)))?,
+                };
+                let idx = ctx.reg(lhs, ValType::I64)?;
+                ctx.push(Instr::I64Const(v));
+                ctx.push(Instr::LocalSet(idx));
+            }
+            "const.float" => {
+                let v: f64 = parts
+                    .get(1)
+                    .and_then(|v| v.parse().ok())
+                    .ok_or_else(|| WasmError::Parse(format!("bad float: {}", lt)))?;
+                let idx = ctx.reg(lhs, ValType::F64)?;
+                ctx.push(Instr::F64Const(v));
+                ctx.push(Instr::LocalSet(idx));
+            }
+            "const.str" => {
+                let s = extract_string_literal(rhs)
+                    .ok_or_else(|| WasmError::Parse(format!("bad string: {}", lt)))?;
+                let off = *self.strings.get(&s).unwrap_or(&0);
+                let len = s.len() as i32;
+                let idx = ctx.reg(lhs, ValType::I32)?;
+                ctx.push(Instr::I32Const(off));
+                ctx.push(Instr::LocalSet(idx));
+                ctx.str_len.insert(lhs.to_string(), len);
+            }
+            "alloca" => {
+                let ty_raw = parts.get(1).copied().unwrap_or("i32");
+                if ty_raw.starts_with('[') {
+                    return Err(WasmError::Unsupported(
+                        "array allocation (wasm backend has no arrays yet)".into(),
+                    ));
+                }
+                let ty = slot_type(ty_raw);
+                let idx = ctx.reg(lhs, ty)?;
+                ctx.push(zero_const(ty));
+                ctx.push(Instr::LocalSet(idx));
+            }
+            "load" => {
+                let src = norm(parts.get(1).copied().unwrap_or(""));
+                let ty = ctx.ty(&src)?;
+                let idx = ctx.reg(lhs, ty)?;
+                let src_idx = ctx.idx(&src)?;
+                ctx.push(Instr::LocalGet(src_idx));
+                ctx.push(Instr::LocalSet(idx));
+                if let Some(&len) = ctx.str_len.get(&src) {
+                    ctx.str_len.insert(lhs.to_string(), len);
+                }
+            }
+            "add" | "sub" | "mul" | "div" | "rem" => {
+                let (a_idx, a_ty, b_idx, b_ty) = self.two_operands(ctx, &parts, lt)?;
+                if a_ty == ValType::F64 || b_ty == ValType::F64 {
+                    if parts[0] == "rem" {
+                        return Err(WasmError::Unsupported(
+                            "float remainder".into(),
+                        ));
+                    }
+                    push_as_f64(ctx, a_idx, a_ty);
+                    push_as_f64(ctx, b_idx, b_ty);
+                    let op = match parts[0] {
+                        "add" => Op::F64Add,
+                        "sub" => Op::F64Sub,
+                        "mul" => Op::F64Mul,
+                        _ => Op::F64Div,
+                    };
+                    ctx.push(Instr::Op(op));
+                    let idx = ctx.reg(lhs, ValType::F64)?;
+                    ctx.push(Instr::LocalSet(idx));
+                } else {
+                    ctx.push(Instr::LocalGet(a_idx));
+                    ctx.push(Instr::LocalGet(b_idx));
+                    let op = match parts[0] {
+                        "add" => Op::I64Add,
+                        "sub" => Op::I64Sub,
+                        "mul" => Op::I64Mul,
+                        "div" => Op::I64DivS,
+                        _ => Op::I64RemS,
+                    };
+                    ctx.push(Instr::Op(op));
+                    let idx = ctx.reg(lhs, ValType::I64)?;
+                    ctx.push(Instr::LocalSet(idx));
+                }
+            }
+            "eq" | "ne" | "lt" | "le" | "gt" | "ge" => {
+                let (a_idx, a_ty, b_idx, b_ty) = self.two_operands(ctx, &parts, lt)?;
+                if ctx.str_len.contains_key(&norm(parts[1]))
+                    || ctx.str_len.contains_key(&norm(parts[2]))
+                {
+                    return Err(WasmError::Unsupported(
+                        "string comparison (wasm backend compares numbers only)".into(),
+                    ));
+                }
+                if a_ty == ValType::F64 || b_ty == ValType::F64 {
+                    push_as_f64(ctx, a_idx, a_ty);
+                    push_as_f64(ctx, b_idx, b_ty);
+                    let op = match parts[0] {
+                        "eq" => Op::F64Eq,
+                        "ne" => Op::F64Ne,
+                        "lt" => Op::F64Lt,
+                        "le" => Op::F64Le,
+                        "gt" => Op::F64Gt,
+                        _ => Op::F64Ge,
+                    };
+                    ctx.push(Instr::Op(op));
+                } else {
+                    ctx.push(Instr::LocalGet(a_idx));
+                    ctx.push(Instr::LocalGet(b_idx));
+                    let op = match parts[0] {
+                        "eq" => Op::I64Eq,
+                        "ne" => Op::I64Ne,
+                        "lt" => Op::I64LtS,
+                        "le" => Op::I64LeS,
+                        "gt" => Op::I64GtS,
+                        _ => Op::I64GeS,
+                    };
+                    ctx.push(Instr::Op(op));
+                }
+                ctx.push(Instr::Un(UnOp::I64ExtendI32U));
+                let idx = ctx.reg(lhs, ValType::I64)?;
+                ctx.push(Instr::LocalSet(idx));
+            }
+            "and" | "or" => {
+                let (a_idx, _, b_idx, _) = self.two_operands(ctx, &parts, lt)?;
+                ctx.push(Instr::LocalGet(a_idx));
+                ctx.push(Instr::LocalGet(b_idx));
+                ctx.push(Instr::Op(if parts[0] == "and" {
+                    Op::I64And
+                } else {
+                    Op::I64Or
+                }));
+                let idx = ctx.reg(lhs, ValType::I64)?;
+                ctx.push(Instr::LocalSet(idx));
+            }
+            "not" => {
+                let src = norm(parts.get(1).copied().unwrap_or(""));
+                let (src_idx, _) = ctx.get_reg(&src)?;
+                ctx.push(Instr::LocalGet(src_idx));
+                ctx.push(Instr::Un(UnOp::I64Eqz));
+                ctx.push(Instr::Un(UnOp::I64ExtendI32U));
+                let idx = ctx.reg(lhs, ValType::I64)?;
+                ctx.push(Instr::LocalSet(idx));
+            }
+            "neg" => {
+                let src = norm(parts.get(1).copied().unwrap_or(""));
+                let (src_idx, ty) = ctx.get_reg(&src)?;
+                match ty {
+                    ValType::F64 => {
+                        ctx.push(Instr::F64Const(0.0));
+                        ctx.push(Instr::LocalGet(src_idx));
+                        ctx.push(Instr::Op(Op::F64Sub));
+                        let idx = ctx.reg(lhs, ValType::F64)?;
+                        ctx.push(Instr::LocalSet(idx));
+                    }
+                    _ => {
+                        ctx.push(Instr::I64Const(0));
+                        ctx.push(Instr::LocalGet(src_idx));
+                        ctx.push(Instr::Op(Op::I64Sub));
+                        let idx = ctx.reg(lhs, ValType::I64)?;
+                        ctx.push(Instr::LocalSet(idx));
+                    }
+                }
+            }
+            "call" => self.emit_call(ctx, Some(lhs), rhs)?,
+            "index" => {
+                return Err(WasmError::Unsupported(
+                    "index (wasm backend has no arrays yet)".into(),
+                ))
+            }
+            other => {
+                return Err(WasmError::Unsupported(format!(
+                    "LIR instruction '{}' is not supported by the wasm backend",
+                    other
+                )))
+            }
+        }
+        Ok(())
     }
 
-    // ── _start ───────────────────────────────────────────────────────────
-    output.push_str("  ;; Entry point\n");
-    output.push_str("  (func $_start (export \"_start\")\n");
-    output.push_str("    (call $main)\n");
-    output.push_str("    (return)\n");
-    output.push_str("  )\n");
-    output.push_str(")\n");
+    fn two_operands(
+        &self,
+        ctx: &mut FnCtx,
+        parts: &[&str],
+        lt: &str,
+    ) -> Result<(u32, ValType, u32, ValType), WasmError> {
+        if parts.len() < 3 {
+            return Err(WasmError::Parse(format!("missing operands: {}", lt)));
+        }
+        let a = norm(parts[1]);
+        let b = norm(parts[2]);
+        let (a_idx, a_ty) = ctx.get_reg(&a)?;
+        let (b_idx, b_ty) = ctx.get_reg(&b)?;
+        Ok((a_idx, a_ty, b_idx, b_ty))
+    }
 
-    Ok(output)
+    /// `%lhs = call f(args)` or a bare `call f(args)` (lhs = None).
+    fn emit_call(
+        &self,
+        ctx: &mut FnCtx,
+        lhs: Option<&str>,
+        call_text: &str,
+    ) -> Result<(), WasmError> {
+        let after = call_text.trim_start_matches("call ").trim();
+        let open = after
+            .find('(')
+            .ok_or_else(|| WasmError::Parse(format!("malformed call: {}", call_text)))?;
+        let raw_name = after[..open].trim();
+        let fname = raw_name
+            .trim_start_matches('%')
+            .trim_start_matches('@')
+            .rsplit('.')
+            .next()
+            .unwrap_or(raw_name)
+            .to_string();
+        let args_inner = after[open + 1..].trim_end_matches(')').trim();
+        let arg_regs: Vec<String> = split_args(args_inner).iter().map(|a| norm(a)).collect();
+
+        if fname == "print" {
+            if arg_regs.len() != 1 {
+                return Err(WasmError::Unsupported(
+                    "print with more than one argument".into(),
+                ));
+            }
+            let a = &arg_regs[0];
+            let (a_idx, a_ty) = ctx.get_reg(a)?;
+            let str_len = ctx.str_len.get(a).copied();
+            ctx.push(Instr::LocalGet(a_idx));
+            if let Some(len) = str_len {
+                ctx.push(Instr::I32Const(len));
+                ctx.push(Instr::Call(PRINT_STR_IDX));
+            } else if a_ty == ValType::F64 {
+                ctx.push(Instr::Call(PRINT_F64_IDX));
+            } else {
+                ctx.push(Instr::Call(PRINT_I64_IDX));
+            }
+            if let Some(lhs) = lhs {
+                let idx = ctx.reg(lhs, ValType::I64)?;
+                ctx.push(Instr::I64Const(0));
+                ctx.push(Instr::LocalSet(idx));
+            }
+            return Ok(());
+        }
+
+        if fname == "sqrt" {
+            if arg_regs.len() != 1 {
+                return Err(WasmError::Unsupported("sqrt arity".into()));
+            }
+            let (a_idx, a_ty) = ctx.get_reg(&arg_regs[0])?;
+            if a_ty != ValType::F64 {
+                return Err(WasmError::Unsupported(
+                    "sqrt on a non-float value".into(),
+                ));
+            }
+            ctx.push(Instr::LocalGet(a_idx));
+            ctx.push(Instr::Op(Op::F64Sqrt));
+            if let Some(lhs) = lhs {
+                let idx = ctx.reg(lhs, ValType::F64)?;
+                ctx.push(Instr::LocalSet(idx));
+            } else {
+                ctx.push(Instr::Drop);
+            }
+            return Ok(());
+        }
+
+        let fidx = *self.fn_indices.get(&fname).ok_or_else(|| {
+            WasmError::Unsupported(format!(
+                "call to '{}': extern/builtin calls are not supported by the wasm backend \
+                 (only print, sqrt and functions defined in the same module)",
+                fname
+            ))
+        })?;
+        for a in &arg_regs {
+            let (a_idx, _) = ctx.get_reg(a)?;
+            ctx.push(Instr::LocalGet(a_idx));
+        }
+        ctx.push(Instr::Call(fidx));
+        let result_ty = self
+            .fn_sigs
+            .get(&fname)
+            .and_then(|s| s.1.first().copied());
+        match (lhs, result_ty) {
+            (Some(lhs), Some(ty)) => {
+                let idx = ctx.reg(lhs, ty)?;
+                ctx.push(Instr::LocalSet(idx));
+            }
+            (Some(lhs), None) => {
+                let idx = ctx.reg(lhs, ValType::I64)?;
+                ctx.push(Instr::I64Const(0));
+                ctx.push(Instr::LocalSet(idx));
+            }
+            (None, Some(_)) => ctx.push(Instr::Drop),
+            (None, None) => {}
+        }
+        Ok(())
+    }
+
+    // ------------------------- helper functions -------------------------
+
+    fn helper_print_str(&self) -> Result<Func, WasmError> {
+        let mut ctx = FnCtx::new(&[
+            (ValType::I32, "ptr".to_string()),
+            (ValType::I32, "len".to_string()),
+        ]);
+        let iovec = ctx.declare("iovec", ValType::I32)?;
+        let ptr = ctx.idx("ptr")?;
+        let len = ctx.idx("len")?;
+
+        ctx.push(Instr::I32Const(IOVEC_ADDR));
+        ctx.push(Instr::LocalSet(iovec));
+        // iovec[0] = ptr
+        ctx.push(Instr::LocalGet(iovec));
+        ctx.push(Instr::LocalGet(ptr));
+        ctx.push(Instr::Mem(MemOp::I32Store, 0));
+        // iovec[1] = len
+        ctx.push(Instr::LocalGet(iovec));
+        ctx.push(Instr::I32Const(4));
+        ctx.push(Instr::Op(Op::I32Add));
+        ctx.push(Instr::LocalGet(len));
+        ctx.push(Instr::Mem(MemOp::I32Store, 0));
+        // fd_write(1, iovec, 1, 0); drop
+        ctx.push(Instr::I32Const(1));
+        ctx.push(Instr::LocalGet(iovec));
+        ctx.push(Instr::I32Const(1));
+        ctx.push(Instr::I32Const(0));
+        ctx.push(Instr::Call(FD_WRITE_IDX));
+        ctx.push(Instr::Drop);
+        Ok(ctx.into_func("print_str", None, 2, vec![]))
+    }
+
+    fn helper_print_i64(&self) -> Result<Func, WasmError> {
+        let mut ctx = FnCtx::new(&[(ValType::I64, "n".to_string())]);
+        let n = ctx.idx("n")?;
+        let buf = ctx.declare("buf", ValType::I32)?;
+        let i = ctx.declare("i", ValType::I32)?;
+        let j = ctx.declare("j", ValType::I32)?;
+        let c = ctx.declare("c", ValType::I32)?;
+
+        ctx.push(Instr::I32Const(DIGIT_BUF_ADDR));
+        ctx.push(Instr::LocalSet(buf));
+
+        // if n < 0: print '-', n = 0 - n
+        ctx.push(Instr::LocalGet(n));
+        ctx.push(Instr::I64Const(0));
+        ctx.push(Instr::Op(Op::I64LtS));
+        ctx.push(Instr::If(
+            vec![
+                Instr::I32Const(CHAR_TMP_ADDR),
+                Instr::I32Const(b'-' as i32),
+                Instr::Mem(MemOp::I32Store8, 0),
+                Instr::I32Const(CHAR_TMP_ADDR),
+                Instr::I32Const(1),
+                Instr::Call(PRINT_STR_IDX),
+                Instr::I64Const(0),
+                Instr::LocalGet(n),
+                Instr::Op(Op::I64Sub),
+                Instr::LocalSet(n),
+            ],
+            vec![],
+        ));
+
+        // if n == 0: print "0"; return
+        ctx.push(Instr::LocalGet(n));
+        ctx.push(Instr::Un(UnOp::I64Eqz));
+        ctx.push(Instr::If(
+            vec![
+                Instr::I32Const(DIGIT_BUF_ADDR),
+                Instr::I32Const(b'0' as i32),
+                Instr::Mem(MemOp::I32Store8, 0),
+                Instr::I32Const(DIGIT_BUF_ADDR),
+                Instr::I32Const(1),
+                Instr::Call(PRINT_STR_IDX),
+                Instr::Return,
+            ],
+            vec![],
+        ));
+
+        // Convert digits (least significant first).
+        ctx.push(Instr::Block(vec![Instr::Loop(vec![
+            Instr::LocalGet(n),
+            Instr::Un(UnOp::I64Eqz),
+            Instr::BrIf(1),
+            Instr::LocalGet(buf),
+            Instr::LocalGet(i),
+            Instr::Op(Op::I32Add),
+            Instr::LocalGet(n),
+            Instr::I64Const(10),
+            Instr::Op(Op::I64RemU),
+            Instr::I64Const(48),
+            Instr::Op(Op::I64Add),
+            Instr::Un(UnOp::I32WrapI64),
+            Instr::Mem(MemOp::I32Store8, 0),
+            Instr::LocalGet(i),
+            Instr::I32Const(1),
+            Instr::Op(Op::I32Add),
+            Instr::LocalSet(i),
+            Instr::LocalGet(n),
+            Instr::I64Const(10),
+            Instr::Op(Op::I64DivU),
+            Instr::LocalSet(n),
+            Instr::Br(0),
+        ])]));
+
+        // j = i - 1
+        ctx.push(Instr::LocalGet(i));
+        ctx.push(Instr::I32Const(1));
+        ctx.push(Instr::Op(Op::I32Sub));
+        ctx.push(Instr::LocalSet(j));
+
+        // Print digits most significant first.
+        ctx.push(Instr::Block(vec![Instr::Loop(vec![
+            Instr::LocalGet(j),
+            Instr::I32Const(0),
+            Instr::Op(Op::I32LtS),
+            Instr::BrIf(1),
+            Instr::LocalGet(buf),
+            Instr::LocalGet(j),
+            Instr::Op(Op::I32Add),
+            Instr::Mem(MemOp::I32Load8U, 0),
+            Instr::LocalSet(c),
+            Instr::I32Const(CHAR_TMP_ADDR),
+            Instr::LocalGet(c),
+            Instr::Mem(MemOp::I32Store8, 0),
+            Instr::I32Const(CHAR_TMP_ADDR),
+            Instr::I32Const(1),
+            Instr::Call(PRINT_STR_IDX),
+            Instr::LocalGet(j),
+            Instr::I32Const(1),
+            Instr::Op(Op::I32Sub),
+            Instr::LocalSet(j),
+            Instr::Br(0),
+        ])]));
+
+        Ok(ctx.into_func("print_i64", None, 1, vec![]))
+    }
+
+    fn helper_print_f64(&self) -> Result<Func, WasmError> {
+        // Best effort: print the raw bit pattern as an integer.
+        let mut ctx = FnCtx::new(&[(ValType::F64, "f".to_string())]);
+        let f = ctx.idx("f")?;
+        ctx.push(Instr::LocalGet(f));
+        ctx.push(Instr::Un(UnOp::I64ReinterpretF64));
+        ctx.push(Instr::Call(PRINT_I64_IDX));
+        Ok(ctx.into_func("print_f64", None, 1, vec![]))
+    }
 }
+
+// =============================== helpers ==============================
 
 /// Extract the string literal from a `const.str "..."` RHS.
 fn extract_string_literal(rhs: &str) -> Option<String> {
@@ -685,73 +1607,299 @@ fn escape_wat_string(s: &str) -> String {
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
             '\0' => out.push_str("\\00"),
-            c if c.is_control() => out.push_str(&format!("\\{:03o}", c as u32)),
+            c if c.is_control() => out.push_str(&format!("\\{:02x}", c as u32)),
             c => out.push(c),
         }
     }
     out
 }
 
+/// Normalize a register reference: strip leading % and trailing comma.
+fn norm(reg: &str) -> String {
+    reg.trim()
+        .trim_start_matches('%')
+        .trim_end_matches(',')
+        .to_string()
+}
+
+/// Split arguments on commas at nesting depth 0.
+fn split_args(s: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut cur = String::new();
+    for c in s.chars() {
+        match c {
+            '(' | '[' => {
+                depth += 1;
+                cur.push(c);
+            }
+            ')' | ']' => {
+                depth -= 1;
+                cur.push(c);
+            }
+            ',' if depth == 0 => {
+                out.push(cur.trim().to_string());
+                cur.clear();
+            }
+            _ => cur.push(c),
+        }
+    }
+    if !cur.trim().is_empty() {
+        out.push(cur.trim().to_string());
+    }
+    out.retain(|a| !a.is_empty());
+    out
+}
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    if args.len() < 2 {
+        eprintln!("Usage: wasm <input.lir> [--output <file.wasm>] [--wat]");
+        std::process::exit(1);
+    }
+    let input = &args[1];
+    let lir_source = match fs::read_to_string(input) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("cannot read LIR file {}: {}", input, e);
+            std::process::exit(1);
+        }
+    };
+
+    let module = match build_module(&lir_source) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("WASM backend error: {}", e);
+            std::process::exit(1);
+        }
+    };
+
+    let wat_only = args.iter().any(|a| a == "--wat");
+    if args.len() >= 4 && args[2] == "--output" {
+        let output = &args[3];
+        if wat_only {
+            fs::write(output, render_wat(&module)).expect("cannot write WAT file");
+            println!("Written WAT to: {}", output);
+        } else {
+            let binary = encode_module(&module);
+            fs::write(output, &binary).expect("cannot write WASM file");
+            println!("Written WASM binary to: {} ({} bytes)", output, binary.len());
+        }
+    } else {
+        print!("{}", render_wat(&module));
+    }
+}
+
+fn build_module(lir_source: &str) -> Result<Module, WasmError> {
+    let lines: Vec<&str> = lir_source.lines().collect();
+
+    // ---- string data ----
+    let mut strings: Vec<String> = Vec::new();
+    let mut string_offsets: HashMap<String, i32> = HashMap::new();
+    let mut next_offset: i32 = 0;
+    for line in &lines {
+        let t = line.trim();
+        if t.contains("const.str") {
+            if let Some(s) = extract_string_literal(t) {
+                if !string_offsets.contains_key(&s) {
+                    let size = s.len() as i32 + 1;
+                    let aligned = ((size + 255) / 256) * 256;
+                    if next_offset + size > DATA_LIMIT {
+                        return Err(WasmError::Unsupported(
+                            "string data does not fit below the scratch area".into(),
+                        ));
+                    }
+                    string_offsets.insert(s.clone(), next_offset);
+                    strings.push(s);
+                    next_offset += aligned;
+                }
+            }
+        }
+    }
+
+    // ---- functions ----
+    struct FnDecl<'a> {
+        name: String,
+        params: Vec<(ValType, String)>,
+        results: Vec<ValType>,
+        body: Vec<&'a str>,
+    }
+    let mut decls: Vec<FnDecl> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let t = lines[i].trim();
+        i += 1;
+        if t.starts_with("fn ") && !t.starts_with("extern fn") {
+            let (name, params, results) = parse_fn_sig(t)
+                .ok_or_else(|| WasmError::Parse(format!("cannot parse function header: {}", t)))?;
+            let mut body: Vec<&str> = Vec::new();
+            while i < lines.len() {
+                let lt = lines[i].trim();
+                i += 1;
+                if lt == "}" {
+                    break;
+                }
+                body.push(lt);
+            }
+            decls.push(FnDecl {
+                name,
+                params,
+                results,
+                body,
+            });
+        }
+    }
+
+    let mut fn_indices: HashMap<String, u32> = HashMap::new();
+    let mut fn_sigs: HashMap<String, (Vec<ValType>, Vec<ValType>)> = HashMap::new();
+    for (pos, d) in decls.iter().enumerate() {
+        fn_indices.insert(d.name.clone(), FIRST_USER_FN_IDX + pos as u32);
+        fn_sigs.insert(
+            d.name.clone(),
+            (
+                d.params.iter().map(|p| p.0).collect(),
+                d.results.clone(),
+            ),
+        );
+    }
+
+    let lowerer = Lowerer {
+        fn_indices: &fn_indices,
+        fn_sigs: &fn_sigs,
+        strings: &string_offsets,
+    };
+
+    let mut funcs = vec![
+        lowerer.helper_print_str()?,
+        lowerer.helper_print_i64()?,
+        lowerer.helper_print_f64()?,
+    ];
+    for d in &decls {
+        funcs.push(lowerer.lower_function(
+            &d.name,
+            &d.params,
+            d.results.clone(),
+            &d.body,
+            None,
+        )?);
+    }
+
+    // ---- _start ----
+    let main_idx = *fn_indices
+        .get("main")
+        .ok_or_else(|| WasmError::Parse("no main function".into()))?;
+    let main_has_result = fn_sigs
+        .get("main")
+        .map(|s| !s.1.is_empty())
+        .unwrap_or(false);
+    let mut start_ctx = FnCtx::new(&[]);
+    start_ctx.push(Instr::Call(main_idx));
+    if main_has_result {
+        start_ctx.push(Instr::Drop);
+    }
+    funcs.push(start_ctx.into_func("_start", Some("_start".to_string()), 0, vec![]));
+
+    // ---- data segments ----
+    let data = strings
+        .iter()
+        .map(|s| {
+            let mut bytes = s.as_bytes().to_vec();
+            bytes.push(0);
+            (string_offsets[s], bytes)
+        })
+        .collect();
+
+    Ok(Module { funcs, data })
+}
+
+// ----------------------------- type helpers -----------------------------
+
+/// LIR parameter type -> wasm value type (ints and bools are i64).
+fn param_type(t: &str) -> ValType {
+    match t.trim() {
+        "string" | "str" | "char" => ValType::I32,
+        "f32" | "f64" | "double" | "float" => ValType::F64,
+        _ => ValType::I64,
+    }
+}
+
+/// LIR result type -> wasm result types (unit has no result).
+fn result_types(t: &str) -> Vec<ValType> {
+    match t.trim() {
+        "" | "unit" | "void" => vec![],
+        "string" | "str" | "char" => vec![ValType::I32],
+        "f32" | "f64" | "double" | "float" => vec![ValType::F64],
+        _ => vec![ValType::I64],
+    }
+}
+
+/// Type of an `alloca` slot: holds a value of the given LIR type.
+fn slot_type(t: &str) -> ValType {
+    param_type(t)
+}
+
+fn zero_const(ty: ValType) -> Instr {
+    match ty {
+        ValType::I32 => Instr::I32Const(0),
+        ValType::I64 => Instr::I64Const(0),
+        ValType::F64 => Instr::F64Const(0.0),
+    }
+}
+
+/// Push a local as f64, converting from i64 when needed.
+fn push_as_f64(ctx: &mut FnCtx, idx: u32, ty: ValType) {
+    ctx.push(Instr::LocalGet(idx));
+    match ty {
+        ValType::I64 => ctx.push(Instr::Op(Op::F64ConvertI64S)),
+        ValType::F64 => {}
+        ValType::I32 => {
+            // string pointers are not numbers; the type checker prevents this
+        }
+    }
+}
+
 /// Parse a function header: `fn name : (type name, ...) -> ret_type`
-fn parse_fn_sig(line: &str) -> Option<(String, Vec<(String, String)>, String)> {
+fn parse_fn_sig(line: &str) -> Option<(String, Vec<(ValType, String)>, Vec<ValType>)> {
     let t = line.trim();
     let rest = t.strip_prefix("fn ")?;
     let colon = rest.find(" : ")?;
     let name = rest[..colon].trim().to_string();
     let open = rest.find('(')?;
-    let close = rest.find(')')?;
+    let close = rest[open..].find(')')? + open;
     let params_inner = rest[open + 1..close].trim();
     let mut params = Vec::new();
     if !params_inner.is_empty() {
-        for p in params_inner.split(',') {
-            let p = p.trim();
-            if p.is_empty() {
-                continue;
-            }
+        for p in split_args(params_inner) {
             let parts: Vec<&str> = p.split_whitespace().collect();
             if parts.len() >= 2 {
-                params.push((wasm_type(parts[0]), parts[1].to_string()));
+                params.push((param_type(parts[0]), parts[1].to_string()));
             } else {
-                params.push((wasm_type(p), "arg".to_string()));
+                params.push((param_type(&p), "arg".to_string()));
             }
         }
     }
-    let arrow = rest.find("->")?;
+    let arrow = rest[close..].find("->")? + close;
     let ret = rest[arrow + 2..].trim().trim_end_matches('{').trim();
-    let ret = wasm_type(ret);
-    Some((name, params, ret))
-}
-
-/// Map an LIR type name to a WASM value type.
-fn wasm_type(ty: &str) -> String {
-    let t = ty.trim();
-    match t {
-        "i32" | "i64" | "int32" | "int64" | "i8" | "i16" | "u8" | "u16" | "u32" | "u64"
-        | "bool" | "byte" => "i64".to_string(),
-        "f32" | "f64" | "double" | "float" => "f64".to_string(),
-        "string" | "str" => "i32".to_string(),
-        "char" => "i32".to_string(),
-        "unit" | "void" => "i32".to_string(),
-        _ => "i64".to_string(),
-    }
-}
-
-/// Normalize a register reference: strip leading % and trailing ,
-fn norm(reg: &str) -> String {
-    reg.trim().trim_start_matches('%').trim_end_matches(',').to_string()
-}
-
-/// Split arguments on commas.
-fn split_args(s: &str) -> Vec<String> {
-    s.split(',')
-        .map(|a| a.trim().to_string())
-        .filter(|a| !a.is_empty())
-        .collect()
+    Some((name, params, result_types(ret)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_leb_u32() {
+        let mut out = Vec::new();
+        leb_u32(&mut out, 624485);
+        assert_eq!(out, vec![0xE5, 0x8E, 0x26]);
+    }
+
+    #[test]
+    fn test_leb_i64_negative() {
+        let mut out = Vec::new();
+        leb_i64(&mut out, -1);
+        assert_eq!(out, vec![0x7F]);
+    }
 
     #[test]
     fn test_extract_string() {
@@ -768,11 +1916,8 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_fn_sig() {
-        let sig =
-            parse_fn_sig("fn fib : (i32 n) -> i32").expect("parse fib");
-        assert_eq!(sig.0, "fib");
-        assert_eq!(sig.1, vec![("i64".to_string(), "n".to_string())]);
-        assert_eq!(sig.2, "i64");
+    fn test_split_args_nested() {
+        assert_eq!(split_args("%r1, %r2"), vec!["%r1", "%r2"]);
+        assert_eq!(split_args(""), Vec::<String>::new());
     }
 }

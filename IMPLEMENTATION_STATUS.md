@@ -31,7 +31,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | LLVM backend | Yes | Partial | Partial (supported core) |
 | x86_64 native backend | Yes | Partial | Yes (35-example C equivalence subset; scalars, strings, functions ≤4 params, recursion, loops, branches) |
 | OpenQASM 3.0 emitter | Yes | Yes | Partial (Bell circuit) |
-| WASM backend | Yes | Partial | Yes (WAT emission; wasm2wasm optional; scalar + print basics verified) |
+| WASM backend | Yes | Yes (core) | Yes (direct wasm32 binary; validated + run under WASI; scalars, loops, branches, calls, print; arrays/closures/quantum rejected) |
 | ARM64 scalar emission | Partial | Scalar emission only | Yes (instruction patterns; clang `-c` where target available; no QEMU/cross-linker; rejects arrays/floats/quantum; not runnable) |
 | RISC-V scalar emission | Partial | Scalar emission only | Yes (instruction patterns; clang `-c` where target available; no QEMU/cross-linker; rejects arrays/floats/quantum; not runnable) |
 | PowerPC64 native emission | Partial | Scalar emission only | Yes (verify-powerpc.py; 38 checks; no PowerPC toolchain/QEMU; verified instruction patterns) |
@@ -108,7 +108,7 @@ Notes:
 | LLVM backend | ✅ Functional for supported core (via clang) |
 | x86_64 native backend | ✅ Functional for scalar subset (hello, fib, while, functions, variables, closure, borrow); rejects arrays/quantum with explicit error |
 | OpenQASM 3.0 emitter | ✅ Separate `qasm3` tool (Bell verified) |
-| WASM backend | ⚠️ Experimental (WAT + wat2wasm) |
+| WASM backend | ✅ Functional for the supported core (direct wasm32 binary; WASI-verified) |
 | ARM64 + RISC-V | ✅ Scalar emission (not runnable; no QEMU/cross-linker; verified instruction patterns + clang `-c`; `backend-arm64.yml` + `backend-riscv.yml`; `Validate ARM64 + RISC-V emission` in `ci.yml`) |
 | PowerPC64 native emission | ✅ Scalar emission (not runnable; no PowerPC toolchain; verified instruction patterns; `backend-powerpc.yml` manual) |
 | FFI (extern function) | ⚠️ Partial (declarations parsed/emitted; linking depends on symbols) |
