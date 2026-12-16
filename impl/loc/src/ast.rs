@@ -266,6 +266,8 @@ pub enum Expr {
     AwaitExpr { operand: Box<Expr>, span: Span },
     /// Spawn expression: spawn closure — returns JoinHandle<T> (SPEC-05 EFF-030).
     SpawnExpr { closure: Box<Expr>, span: Span },
+    /// Postfix ? operator (GRAM-024, TYPE-035): statement-tail only.
+    Try { operand: Box<Expr>, span: Span },
 }
 
 /// Capture mode for closures (SPEC-04).

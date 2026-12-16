@@ -169,6 +169,10 @@ fn expand_statement(
 
 fn expand_expr(expr: &Expr, macros: &HashMap<String, Macro>, depth: usize) -> LocResult<Expr> {
     match expr {
+        Expr::Try { operand, span } => Ok(Expr::Try {
+            operand: Box::new(expand_expr(operand, macros, depth)?),
+            span: span.clone(),
+        }),
         Expr::Literal(_, _) | Expr::Ident(_, _) => Ok(expr.clone()),
         Expr::BinaryOp { op, left, right, span } => Ok(Expr::BinaryOp {
             op: op.clone(),
@@ -404,6 +408,10 @@ fn collect_pattern(pattern: &Pattern, out: &mut HashSet<String>) {
 
 fn subst_expr(expr: &Expr, env: &HashMap<String, Expr>) -> Expr {
     match expr {
+        Expr::Try { operand, span } => Expr::Try {
+            operand: Box::new(subst_expr(operand, env)),
+            span: span.clone(),
+        },
         Expr::Ident(name, _) => env.get(name).cloned().unwrap_or_else(|| expr.clone()),
         Expr::Literal(_, _) => expr.clone(),
         Expr::BinaryOp { op, left, right, span } => Expr::BinaryOp {

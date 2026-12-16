@@ -57,7 +57,7 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 
 ### Verified capabilities
 
-- **138 tests** — 115 conformance + 23 negative, all passing (`lotest`)
+- **140 tests** — 115 conformance + 25 negative, all passing (`lotest`)
 - **Cross-language parity** — 20 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
 - **Backend equivalence** — C and LLVM agree on stdout and exit code for 41 supported-core examples; C and native x86_64 agree on 41 scalar-core examples
 - **30 language packs** — English, Romanian, French, Arabic, Chinese, Russian, German, Japanese, and Spanish are exercised by examples; 21 packs have translated keywords only
@@ -276,7 +276,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | Tool | Status | Notes |
 |---|---|---|
 | loc (compiler) | ✅ Functional | build, run, check, dump-ast, emit-lir |
-| lotest (test runner) | ✅ Functional | 138 tests (115 conformance + 23 negative), all passing |
+| lotest (test runner) | ✅ Functional | 140 tests (115 conformance + 25 negative), all passing |
 | lopm (package manager) | ✅ Implemented subset | `init`, `check`, `list`, `version`, `publish`, `install`. `check`: loc.toml `[package]`, name, semver, BOM-free UTF-8, `.lo` `#lingua`. `publish`: verified local package staging `.lopm-packages/name-version/` (no remote registry/signing). `install`: local directory → `vendor/`, `--vendor`/`--offline`, `list`. `lopm test`, remote registry, package signature verification not implemented. End-to-end tested. |
 | lolsp (language server) | ✅ Implemented subset | JSON-RPC (Content-Length); diagnostics; completion (keywords + builtins + std.string/std.db + async/match/spawn); hover (builtins + local fn/var + keyword); definition (fn/var/struct/enum); full-document formatting; shutdown. Real-time incremental sync is full-document sync; no rename/refactor/code-actions; end-to-end tested. |
 | lofmt (formatter) | ✅ Safe formatting + `--check` + `--ast` | Trailing whitespace, leading/trailing blank lines, final newline, CRLF→LF. Leading indentation untouched. `--ast` verifies source + output re-parse. |
@@ -429,7 +429,7 @@ LinguaOmnibus/
 │   └── llm/                 LLM demo package
 ├── tests/
 │   ├── conformance/         115 conformance tests
-│   └── negative/            23 negative tests
+│   └── negative/            25 negative tests
 ├── examples/                22 programs, 120 .lo files (EN/RO/FR/AR/ZH/DE/JA/ES/RU)
 ├── docs/                    Quick start, proof, book, tutorials
 ├── governance/              CHARTER, CONTRIBUTING, MAINTAINERS

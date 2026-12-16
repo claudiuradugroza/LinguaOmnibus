@@ -1,0 +1,7 @@
+# negative: ? operator not at statement tail — L0521_misplaced_try (SPEC-02 GRAM-024)
+#lingua: EN
+
+function main() returns Unit:
+    var x: int32 = 1
+    var y: int32 = x? + 1   # EROARE: ? nu este la coada enunțului
+    return ()

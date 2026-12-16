@@ -576,6 +576,9 @@ fn dump_expr(e: &Expr, canon: &mut Canonicalizer) -> String {
         Expr::Cast { expr, target_type, .. } => {
             format!("{{\"kind\":\"Cast\",\"expr\":{},\"target_type\":\"{}\"}}", dump_expr(expr, canon), target_type.lir_name())
         }
+        Expr::Try { operand, .. } => {
+            format!("{{\"kind\":\"Try\",\"operand\":{}}}", dump_expr(operand, canon))
+        }
         _ => "{\"kind\":\"Expr\"}".to_string(),
     }
 }

@@ -1,0 +1,7 @@
+# negative: ? on a non-Option value — T0204_return_type_mismatch (SPEC-03 TYPE-035)
+#lingua: EN
+
+function main() returns Unit:
+    var x: int32 = 1
+    var y: int32 = x?   # EROARE: ? se aplică doar pe Option<T> sau Result<T, E>
+    return ()

@@ -944,6 +944,7 @@ impl Parser {
                     break;
                 }
                 let stmt = self.parse_statement()?;
+                self.check_try_positions(&stmt)?;
                 statements.push(stmt);
                 while matches!(self.peek(), Token::Indent | Token::Dedent | Token::Newline) {
                     self.advance();
@@ -992,11 +993,43 @@ impl Parser {
                 }
 
                 let stmt = self.parse_statement()?;
+                self.check_try_positions(&stmt)?;
                 statements.push(stmt);
             }
         }
 
         Ok(Block { statements, span: Span::default() })
+    }
+
+    /// GRAM-024: `?` is statement-tail only. It may appear only as the last
+    /// sub-expression of a return statement, an expression statement (or the
+    /// value of an assignment / variable initializer); anywhere else it is
+    /// rejected with L0521_misplaced_try.
+    fn check_try_positions(&self, stmt: &Statement) -> LocResult<()> {
+        match stmt {
+            Statement::ExprStmt(e, _) => {
+                let tail = match e {
+                    Expr::Assign { value, .. } => value,
+                    other => other,
+                };
+                check_try_tail(tail)
+            }
+            Statement::VarDecl(v) => match &v.value {
+                Some(val) => check_try_tail(val),
+                None => Ok(()),
+            },
+            Statement::ConstDecl(c) => check_try_tail(&c.value),
+            Statement::ReturnStmt(r) => match &r.value {
+                Some(val) => check_try_tail(val),
+                None => Ok(()),
+            },
+            // `?` is never valid in a condition or loop header.
+            Statement::IfStmt(i) => reject_try(&i.cond),
+            Statement::WhileStmt(w) => reject_try(&w.cond),
+            Statement::ForStmt(f) => reject_try(&f.iterable),
+            Statement::MatchStmt(m) => reject_try(&m.expr),
+            _ => Ok(()),
+        }
     }
 
     // ---------- statement ----------
@@ -1640,7 +1673,10 @@ impl Parser {
                 }
                 Token::Question => {
                     self.advance();
-                    // GRAM-024: ? only at statement tail - we accept it syntactically here
+                    // GRAM-024/TYPE-035: build the propagation node; its
+                    // position (statement tail only) is enforced by
+                    // check_try_positions once the statement is complete.
+                    expr = Expr::Try { operand: Box::new(expr), span: Span::default() };
                 }
                 Token::Ident(s) if s == "as" => {
                     self.advance();
@@ -1771,5 +1807,64 @@ impl Parser {
             }
             t => Err(LocError::Internal(format!("unexpected token {:?} in expression", t))),
         }
+    }
+}
+
+/// GRAM-024: a `?` at the statement tail is allowed; a nested one is not.
+fn check_try_tail(tail: &Expr) -> LocResult<()> {
+    match tail {
+        Expr::Try { operand, .. } => {
+            if contains_try(operand) {
+                return Err(LocError::MisplacedTry);
+            }
+            Ok(())
+        }
+        other => {
+            if contains_try(other) {
+                return Err(LocError::MisplacedTry);
+            }
+            Ok(())
+        }
+    }
+}
+
+/// GRAM-024: `?` is never valid in a condition or loop header.
+fn reject_try(expr: &Expr) -> LocResult<()> {
+    if contains_try(expr) {
+        Err(LocError::MisplacedTry)
+    } else {
+        Ok(())
+    }
+}
+
+/// Does this expression contain a `?` (Try) anywhere? Nested blocks and
+/// closure bodies are validated separately, so they are not descended into.
+fn contains_try(expr: &Expr) -> bool {
+    match expr {
+        Expr::Try { .. } => true,
+        Expr::Ident(..) | Expr::Literal(..) => false,
+        Expr::BinaryOp { left, right, .. } => contains_try(left) || contains_try(right),
+        Expr::UnaryOp { operand, .. }
+        | Expr::Borrow { operand, .. }
+        | Expr::AwaitExpr { operand, .. } => contains_try(operand),
+        Expr::Assign { target, value, .. } => contains_try(target) || contains_try(value),
+        Expr::Call { callee, args, .. } => {
+            contains_try(callee) || args.iter().any(contains_try)
+        }
+        Expr::MethodCall { object, args, .. } => {
+            contains_try(object) || args.iter().any(contains_try)
+        }
+        Expr::FieldAccess { object, .. } => contains_try(object),
+        Expr::Index { object, index, .. } => contains_try(object) || contains_try(index),
+        Expr::StructLit { fields, .. } => fields.iter().any(|(_, e)| contains_try(e)),
+        Expr::ArrayLit { elements, .. }
+        | Expr::VecLit { elements, .. }
+        | Expr::TupleLit { elements, .. } => elements.iter().any(contains_try),
+        Expr::IfExpr { cond, then, else_, .. } => {
+            contains_try(cond) || contains_try(then) || contains_try(else_)
+        }
+        Expr::Cast { expr, .. } => contains_try(expr),
+        Expr::SpawnExpr { closure, .. } => contains_try(closure),
+        Expr::Block(_) | Expr::Closure { .. } => false,
     }
 }

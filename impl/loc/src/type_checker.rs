@@ -1354,6 +1354,31 @@ impl TypeChecker {
                 };
                 Type::JoinHandle(Box::new(closure_ty))
             }
+            Expr::Try { operand, .. } => {
+                // TYPE-035: ? on Option<T> extracts Some(v) or propagates
+                // None; on Result<T, E> extracts Ok(T) or propagates Err(E).
+                // The enclosing function must return a matching type.
+                let ot = self.infer_expr(operand);
+                match ot {
+                    Type::Option(inner) => {
+                        if !matches!(self.current_return_type, Some(Type::Option(_))) {
+                            self.errors.push(LocError::ReturnTypeMismatch);
+                        }
+                        *inner
+                    }
+                    Type::Result(ok, _err) => {
+                        if !matches!(self.current_return_type, Some(Type::Result(_, _))) {
+                            self.errors.push(LocError::ReturnTypeMismatch);
+                        }
+                        *ok
+                    }
+                    _ => {
+                        // ? applied to something that is not Option/Result.
+                        self.errors.push(LocError::ReturnTypeMismatch);
+                        Type::Int32
+                    }
+                }
+            }
             Expr::Closure { params: _, captured_vars, .. } => {
                 // Closure type inference:
                 // - Check that captured variables exist and are not moved

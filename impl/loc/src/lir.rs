@@ -812,6 +812,12 @@ impl LirEmitter {
             Expr::Cast { target_type, .. } => target_type.clone(),
             Expr::Assign { value, .. } => self.infer_expr_type(value),
             Expr::AwaitExpr { operand, .. } => self.infer_expr_type(operand),
+            Expr::Try { operand, .. } => match self.infer_expr_type(operand) {
+                // TYPE-035: ? extracts the payload.
+                Type::Option(inner) => *inner,
+                Type::Result(ok, _) => *ok,
+                other => other,
+            },
             Expr::SpawnExpr { .. } => Type::Int64,
             _ => Type::Int32,
         }
@@ -1137,6 +1143,16 @@ impl LirEmitter {
                 self.output.push_str(&format!("    {} = join_thread {}\n", reg, obj));
                 reg
             }
+            Expr::Try { operand, .. } => {
+                // TYPE-035 propagation. Option/Result have no runtime
+                // representation in spec-0.1, so the payload is the operand
+                // value itself; early propagation is `try` and is rejected
+                // explicitly by every backend (BACK-006).
+                let obj = self.emit_expr(operand);
+                let reg = self.new_reg();
+                self.output.push_str(&format!("    {} = try {}\n", reg, obj));
+                reg
+            }
             Expr::Block(b) => {
                 // Expression block: evaluate inner statements; value = trailing
                 // expression if present, else Unit. Used by macro expansion.
@@ -1375,6 +1391,7 @@ fn collect_expr_idents(expr: &Expr, out: &mut Vec<String>) {
     match expr {
         Expr::Ident(name, _) => out.push(name.clone()),
         Expr::Literal(_, _) => {}
+        Expr::Try { operand, .. } => collect_expr_idents(operand, out),
         Expr::BinaryOp { left, right, .. } => {
             collect_expr_idents(left, out);
             collect_expr_idents(right, out);

@@ -2,5 +2,24 @@
 # covers: TYPE-034, TYPE-035, TYPE-036
 #lingua: EN
 
-function test() returns Unit:
+// TYPE-034: Some wraps a value; None is a valid Option value.
+function make_opt() returns Option<int32>:
+    var v: int32 = 7
+    var o: Option<int32> = v as Option<int32>
+    return o
+
+// TYPE-035: the postfix ? operator extracts the payload at statement tail.
+function use_try() returns Option<int32>:
+    var x: int32 = make_opt()?
+    var o: Option<int32> = x as Option<int32>
+    return o
+
+// TYPE-036: null is an Option<T>, not a universal null.
+function use_null() returns Unit:
+    var n: Option<int32> = null
+    return ()
+
+function main() returns Unit:
+    var r = use_try()
+    var z = use_null()
     return ()
