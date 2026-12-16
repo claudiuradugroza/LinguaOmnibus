@@ -68,7 +68,7 @@ pub struct Import {
 #[derive(Debug, Clone)]
 pub struct FunctionDecl {
     pub name: String,
-    pub type_params: Vec<String>,
+    pub type_params: Vec<TypeParam>,
     pub params: Vec<Param>,
     pub return_type: Option<Type>,
     pub effects: Vec<Effect>,
@@ -101,9 +101,17 @@ pub enum Effect {
 #[derive(Debug, Clone)]
 pub struct StructDecl {
     pub name: String,
-    pub type_params: Vec<String>,
+    pub type_params: Vec<TypeParam>,
     pub fields: Vec<Field>,
     pub span: Span,
+}
+
+/// A generic type parameter with optional interface bounds
+/// (TYPE-018: `<IDENT : Bound?>`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypeParam {
+    pub name: String,
+    pub bounds: Vec<String>,
 }
 
 /// Struct field.

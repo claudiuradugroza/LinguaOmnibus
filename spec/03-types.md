@@ -75,17 +75,17 @@ TYPE-026. The unary minus operator on an unsigned integer type MUST be rejected 
 
 TYPE-027. A linear type MUST have exactly one owner at any point in its lifetime. Transfer of ownership (move) invalidates the previous binding.
 
-TYPE-028. Using a moved binding MUST be rejected with error T0301_use_after_move.
+TYPE-028. Using a moved binding MUST be rejected with error M0101_use_after_move (memory rules in SPEC-04 MEM-004; the T0301 code name is not used).
 
 TYPE-029. Copy types (all primitives except KW_QUBIT, KW_QREG, KW_QCIRCUIT, KW_QSTATE, and user types deriving Copy) MAY be implicitly copied. Non-Copy types MUST be moved, not copied.
 
-TYPE-030. Borrowing: a non-owning reference &T or &mut T MUST not outlive the value it borrows (lifetime rules per SPEC-04). A dangling reference MUST be rejected with error T0302_dangling_reference.
+TYPE-030. Borrowing: a non-owning reference &T or &mut T MUST not outlive the value it borrows (lifetime rules per SPEC-04). A dangling reference MUST be rejected with error M0203_dangling_reference (SPEC-04 MEM-014).
 
 TYPE-031. KW_QUBIT, KW_QREG<N>, KW_QCIRCUIT, KW_QSTATE MUST NOT implement Copy. They MUST NOT be passed by value to a function unless the parameter consumes them (move semantics).
 
 TYPE-032. No-cloning: an implicit or explicit clone of a linear quantum type MUST be rejected with error T0303_quantum_no_clone.
 
-TYPE-033. Drop: a linear value MUST be dropped exactly once when its owner goes out of scope. A double-drop MUST be rejected with error T0304_double_drop.
+TYPE-033. Drop: a linear value MUST be dropped exactly once when its owner goes out of scope. A double-drop MUST be rejected with error M0401_double_drop (SPEC-04 MEM-042).
 
 2.6 Option and Result semantics
 
@@ -99,7 +99,7 @@ TYPE-036. KW_NULL MUST be of type KW_OPTION<T> for some inferred T, not a univer
 
 TYPE-037. Effect declarations KW_IO, KW_DATABASE, KW_NETWORK, KW_FILESYSTEM, KW_QUANTUM MUST be part of a function's type signature (via KW_WITH in GRAM-030).
 
-TYPE-038. A function declaring an effect MUST be callable only from a context that handles that effect (per SPEC-05). Calling an effectful function from a pure context MUST be rejected with error T0501_unhandled_effect.
+TYPE-038. A function declaring an effect MUST be callable only from a context that handles that effect (per SPEC-05). Calling an effectful function from a pure context MUST be rejected with error E0501_undeclared_effect (SPEC-05 EFF-051).
 
 TYPE-039. Function subtyping: a function with fewer effects MUST be assignable to a function type expecting more effects (effect subsumption). The reverse MUST be rejected.
 
@@ -157,12 +157,12 @@ Both produce identical LIR type annotations.
 
 #lingua: EN
 var q: Qubit = alloc_qubit()
-var q2 = q        # rejected: T0301_use_after_move (q moved)
+var q2 = q        # rejected: M0101_use_after_move (q moved)
 measure(q)        # q consumed here
 
 #lingua: RO
 variabilă q: Qubit = aloca_qubit()
-variabilă q2 = q   # refuzat: T0301_use_after_move (q mutate)
+variabilă q2 = q   # refuzat: M0101_use_after_move (q mutate)
 măsoară(q)         # q consumat aici
 
 4.3 Option and Result with ?

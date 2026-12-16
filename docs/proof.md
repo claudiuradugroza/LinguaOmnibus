@@ -43,7 +43,7 @@ reproduced here for convenience; `docs/STATUS.md` is the source of truth.
 
 | Check | Command | Result (2026-12-16) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **140 / 140 pass** (115 conformance, 25 negative) |
+| Conformance + negative tests | `lotest` | **142 / 142 pass** (115 conformance, 27 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **20 / 20** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **20 / 20** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | run in CI; last recorded **45 agree**, 10 skipped (before DE/JA examples) |
@@ -277,7 +277,7 @@ Conformance tests by prefix (115 total):
 | `gov` | 1 | `ldb` | 2 |
 | `sec` | 2 | `std` | 2 |
 
-Negative tests (25 total), all rejected as required:
+Negative tests (27 total), all rejected as required:
 
 ```text
 001_type_mismatch        005_type_mismatch        009_return_borrowed_var
@@ -290,6 +290,7 @@ Negative tests (25 total), all rejected as required:
 020_reborrow_chain_freeze_source  022_use_reborrowed_as_arg
 023_negate_unsigned              024_invalid_cast
 025_misplaced_try               026_try_without_option
+027_bound_not_satisfied         028_cannot_infer_generic
 ```
 
 ## Claim 5: Encoding and keyword hygiene
@@ -365,15 +366,18 @@ The following are explicitly **not** guaranteed today:
     PowerPC checks emission only. **No QEMU, no cross-linker, no runnable
     binary, no machine-output checks.** No ARM64/RISC-V/PowerPC claim of
     runnable binary; only scalar-core *assembly emission*.
-12. **Full SPEC-03 type system.** Bounded generics (`<T: Bound>`) are not
-    parsed and generic inference/monomorphisation are not enforced. The `?`
-    operator has TYPE-035 typing and GRAM-024 statement-tail checking, but
-    early propagation is not lowered to runnable code: LIR emits `try`, which
-    every backend rejects explicitly. Error codes for ownership, lifetime and
-    effect errors use the M/E prefixes of SPEC-04/05 (e.g.
-    M0101_use_after_move) where SPEC-03 names T-prefixed codes
-    (T0301_use_after_move). Negating an unsigned integer (T0206) and invalid
-    `as` casts (T0601) are rejected since 2026-12-16.
+12. **Full SPEC-03 type system.** Generic parameters with bounds
+    (`<T: Bound>`) are parsed, inferred from argument types at call sites,
+    and checked against `impl` declarations (T0202); uninferable parameters
+    are rejected (T0201). Monomorphisation (TYPE-021) is not a separate pass:
+    type parameters are resolved by the type checker and have no runtime
+    representation (uniform i64/pointer values), so generated code carries no
+    runtime type information. The `?` operator has TYPE-035 typing and
+    GRAM-024 statement-tail checking, but early propagation is not lowered to
+    runnable code: LIR emits `try`, which every backend rejects explicitly.
+    Error codes for ownership, lifetime and effect errors use the M/E prefixes
+    of SPEC-04/05 (e.g. M0101_use_after_move); SPEC-03 was aligned to the same
+    codes on 2026-12-16.
 
 If a claim in the README is not backed by a row in this document, treat it as
 aspirational rather than verified.

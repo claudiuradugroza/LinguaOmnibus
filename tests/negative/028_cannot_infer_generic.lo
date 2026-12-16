@@ -1,0 +1,10 @@
+# negative: generic type parameter cannot be inferred from the call — T0201_cannot_infer_generic (SPEC-03 TYPE-019)
+#lingua: EN
+
+function make<T>() returns T:
+    var x: int32 = 0
+    return x
+
+function main() returns Unit:
+    var n: int32 = make()   # EROARE: T nu poate fi inferat din argumente
+    return ()

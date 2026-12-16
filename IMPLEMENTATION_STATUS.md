@@ -9,7 +9,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Check | Result (2026-12-16) |
 |---|---|
-| `lotest` | **140 / 140 pass** (115 conformance, 25 negative) |
+| `lotest` | **142 / 142 pass** (115 conformance, 27 negative) |
 | Cross-language LIR parity | **20 / 20** groups |
 | Cross-language AST/LIR parity | **20 / 20** groups |
 | C vs LLVM backend equivalence | run in CI; last recorded **45 agree**, 10 skipped (before DE/JA examples) |
@@ -81,7 +81,7 @@ Notes:
 | `sec` | 2 | `std` | 2 |
 
 - **115** conformance tests, all passing.
-- **25** negative tests, all correctly rejected:
+- **27** negative tests, all correctly rejected:
   `001_type_mismatch`, `002_undefined_var`, `003_missing_colon`,
   `004_bad_indent`, `005_type_mismatch`, `006_borrow_conflict`,
   `007_return_local_ref`, `008_return_mut_local_ref`,
@@ -92,15 +92,16 @@ Notes:
   `017_use_reborrowed`, `018_tuple_pattern`, `019_struct_pattern`,
   `020_reborrow_chain_freeze_source`, `022_use_reborrowed_as_arg`,
   `023_negate_unsigned`, `024_invalid_cast`, `025_misplaced_try`,
-  `026_try_without_option`.
-- **Total: 140 / 140.**
+  `026_try_without_option`, `027_bound_not_satisfied`,
+  `028_cannot_infer_generic`.
+- **Total: 142 / 142.**
 
 ## Toolchain
 
 | Component | Status |
 |---|---|
 | loc (compiler) | ✅ Functional (check, run, build, emit-lir, dump-ast) |
-| lotest (test runner) | ✅ Functional (140 tests) |
+| lotest (test runner) | ✅ Functional (142 tests) |
 | lofmt (formatter) | ⚠️ Safe formatting + `--check` + `--ast` (re-parse verify); leading indentation preserved |
 | lodoc (doc generator) | ✅ Implemented (LEX-084 + LEX-085; `///` + `/** */`; fn/struct/enum/interface/impl; Markdown; `--output`; `--preserve-bidi`; BOM-free UTF-8; e2e tested) |
 | lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install; local packaging + vendor; no remote registry or signing; end-to-end tested) |

@@ -1,0 +1,13 @@
+# negative: generic bound not satisfied by a primitive type — T0202_bound_not_satisfied (SPEC-03 TYPE-020)
+#lingua: EN
+
+interface Comparable:
+    function compare(a: int32, b: int32) returns int32:
+        return a - b
+
+function max_of<T: Comparable>(a: T, b: T) returns T:
+    return a
+
+function main() returns Unit:
+    var r: int32 = max_of(1, 2)   # EROARE: int32 nu implementează Comparable
+    return ()

@@ -1,5 +1,6 @@
 use crate::ast::*;
 use crate::error::{LocError, LocResult};
+use std::collections::HashMap;
 
 /// Type checker implementing SPEC-03 / SPEC-04 rules with NLL (Non-Lexical Lifetimes).
 pub struct TypeChecker {
@@ -32,6 +33,10 @@ pub struct TypeChecker {
     moved: std::collections::HashSet<String>,
     /// Current function parameter names (for return-local-ref check)
     current_params: Vec<String>,
+    /// Generic function name -> type parameters with their bounds (TYPE-018).
+    generic_params: std::collections::HashMap<String, Vec<crate::ast::TypeParam>>,
+    /// Type name -> interfaces it implements (TYPE-020).
+    implemented: std::collections::HashMap<String, Vec<String>>,
 }
 
 /// Kind of an active borrow on a variable.
@@ -81,6 +86,8 @@ impl TypeChecker {
             in_async: false,
             moved: std::collections::HashSet::new(),
             current_params: Vec::new(),
+            generic_params: std::collections::HashMap::new(),
+            implemented: std::collections::HashMap::new(),
         }
     }
 
@@ -110,6 +117,9 @@ impl TypeChecker {
                 let params: Vec<Type> = f.params.iter().map(|p| p.ty.clone()).collect();
                 let ret = f.return_type.clone().unwrap_or(Type::Unit);
                 self.functions.insert(f.name.clone(), (params, ret, f.effects.clone()));
+                if !f.type_params.is_empty() {
+                    self.generic_params.insert(f.name.clone(), f.type_params.clone());
+                }
             }
             Item::StructDecl(s) => {
                 let fields: Vec<(String, Type)> = s.fields.iter()
@@ -128,6 +138,13 @@ impl TypeChecker {
                 }
             }
             Item::ImplDecl(im) => {
+                // Record implemented interfaces for bound checking (TYPE-020).
+                if let Some(iface) = &im.interface {
+                    self.implemented
+                        .entry(im.target.clone())
+                        .or_default()
+                        .push(iface.clone());
+                }
                 for m in &im.methods {
                     let params: Vec<Type> = m.params.iter().map(|p| p.ty.clone()).collect();
                     let ret = m.return_type.clone().unwrap_or(Type::Unit);
@@ -220,6 +237,23 @@ impl TypeChecker {
     fn require_capability(&mut self, capability: &str) {
         if !self.capabilities.check(capability) {
             self.errors.push(LocError::MissingCapability);
+        }
+    }
+
+    /// Does `ty` satisfy interface `bound` (TYPE-020)? Primitive types have
+    /// no declared implementations; generic placeholders are deferred to
+    /// the outer instantiation.
+    fn satisfies_bound(&self, ty: &Type, bound: &str) -> bool {
+        match ty {
+            Type::Generic(_) => true,
+            Type::Path(name) => {
+                name == bound
+                    || self
+                        .implemented
+                        .get(name)
+                        .map_or(false, |ifaces| ifaces.iter().any(|i| i == bound))
+            }
+            _ => false,
         }
     }
 
@@ -637,7 +671,11 @@ impl TypeChecker {
                     }
                     let vt = self.infer_expr(v);
                     let expected = self.current_return_type.clone().unwrap_or(Type::Unit);
-                    let ok = vt == expected || expected == Type::Unit;
+                    // A generic return type is resolved at instantiation time.
+                    let ok = vt == expected
+                        || expected == Type::Unit
+                        || matches!(expected, Type::Generic(_))
+                        || matches!(vt, Type::Generic(_));
                     if !ok {
                         self.errors.push(LocError::ReturnTypeMismatch);
                     }
@@ -1135,14 +1173,33 @@ impl TypeChecker {
                             self.require_capability(cap);
                         }
                     }
+                    // TYPE-019: infer generic arguments from argument types.
+                    let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr(a)).collect();
+                    let mut subst: HashMap<String, Type> = HashMap::new();
+                    for (i, arg_ty) in arg_types.iter().enumerate() {
+                        if let Some(param) = params.get(i) {
+                            unify_type(param, arg_ty, &mut subst);
+                        }
+                    }
+                    // TYPE-019/020: every declared generic must be inferred
+                    // and satisfy its bounds.
+                    if let Some(tps) = self.generic_params.get(&name).cloned() {
+                        for tp in &tps {
+                            match subst.get(&tp.name) {
+                                Some(concrete) => {
+                                    for bound in &tp.bounds {
+                                        if !self.satisfies_bound(concrete, bound) {
+                                            self.errors.push(LocError::BoundNotSatisfied);
+                                        }
+                                    }
+                                }
+                                None => self.errors.push(LocError::CannotInferGeneric),
+                            }
+                        }
+                    }
                     // Check args and ownership
                     for (i, arg) in args.iter().enumerate() {
-                        let arg_ty = self.infer_expr(arg);
                         if i < params.len() {
-                            // Type compatibility check (permissive for now)
-                            if arg_ty != params[i] && arg_ty != Type::Int32 {
-                                // Allow coercion
-                            }
                             // Ownership: if arg is a variable passed by value to a non-Copy type, mark as moved
                             if let Expr::Ident(var_name, _) = arg {
                                 if !is_copy_type(&params[i]) {
@@ -1166,7 +1223,7 @@ impl TypeChecker {
                             }
                         }
                     }
-                    return ret;
+                    return substitute_type(&ret, &subst);
                 }
                 // Extern/builtin/stdlib known functions
                 for arg in args {
@@ -1483,4 +1540,61 @@ fn is_valid_cast(src: &Type, dst: &Type) -> bool {
         }
     }
     false
+}
+
+/// Unify a declared parameter type with an argument type to infer generic
+/// arguments (TYPE-019). The first binding wins for each type parameter.
+fn unify_type(param: &Type, arg: &Type, subst: &mut HashMap<String, Type>) {
+    match param {
+        Type::Generic(n) => {
+            subst.entry(n.clone()).or_insert_with(|| arg.clone());
+        }
+        Type::Option(inner) => {
+            if let Type::Option(arg_inner) = arg {
+                unify_type(inner, arg_inner, subst);
+            }
+        }
+        Type::Result(ok, err) => {
+            if let Type::Result(arg_ok, arg_err) = arg {
+                unify_type(ok, arg_ok, subst);
+                unify_type(err, arg_err, subst);
+            }
+        }
+        Type::Array(inner) => {
+            if let Type::Array(arg_inner) = arg {
+                unify_type(inner, arg_inner, subst);
+            }
+        }
+        Type::Map(k, v) => {
+            if let Type::Map(arg_k, arg_v) = arg {
+                unify_type(k, arg_k, subst);
+                unify_type(v, arg_v, subst);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Substitute inferred generic arguments in a type (TYPE-019).
+fn substitute_type(ty: &Type, subst: &HashMap<String, Type>) -> Type {
+    match ty {
+        Type::Generic(n) => subst.get(n).cloned().unwrap_or_else(|| ty.clone()),
+        Type::Option(inner) => Type::Option(Box::new(substitute_type(inner, subst))),
+        Type::Result(ok, err) => Type::Result(
+            Box::new(substitute_type(ok, subst)),
+            Box::new(substitute_type(err, subst)),
+        ),
+        Type::Array(inner) => Type::Array(Box::new(substitute_type(inner, subst))),
+        Type::Map(k, v) => Type::Map(
+            Box::new(substitute_type(k, subst)),
+            Box::new(substitute_type(v, subst)),
+        ),
+        Type::Ref(inner) => Type::Ref(Box::new(substitute_type(inner, subst))),
+        Type::MutRef(inner) => Type::MutRef(Box::new(substitute_type(inner, subst))),
+        Type::Function(params, ret) => Type::Function(
+            params.iter().map(|p| substitute_type(p, subst)).collect(),
+            Box::new(substitute_type(ret, subst)),
+        ),
+        other => other.clone(),
+    }
 }

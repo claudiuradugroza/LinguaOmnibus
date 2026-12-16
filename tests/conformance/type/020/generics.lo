@@ -2,8 +2,29 @@
 # covers: TYPE-018, TYPE-019, TYPE-020, TYPE-021
 #lingua: EN
 
-function identity(x: int32) returns int32:
+// TYPE-018: generic parameter declared with an interface bound.
+interface Comparable:
+    function compare(a: int32, b: int32) returns int32:
+        return a - b
+
+struct Point:
+    x: int32
+
+impl Point for Comparable:
+    function compare(a: int32, b: int32) returns int32:
+        return a - b
+
+// TYPE-019: T is inferred from the argument types.
+// TYPE-020: the Comparable bound is satisfied by Point (impl above).
+function max_of<T: Comparable>(a: T, b: T) returns T:
+    return a
+
+function identity<T>(x: T) returns T:
     return x
 
-var a = identity(42)
-var b = identity(100)
+function main() returns Unit:
+    var p1: Point = Point { x: 1 }
+    var p2: Point = Point { x: 2 }
+    var r: Point = max_of(p1, p2)
+    var n: int32 = identity(42)
+    return ()

@@ -438,7 +438,7 @@ impl Parser {
             Token::Ident(s) => s,
             t => return Err(LocError::Internal(format!("expected function name, got {:?}", t))),
         };
-        // Optional generic type params: function foo<T, U>(...)
+        // Optional generic type params: function foo<T, U: Bound>(...)
         let mut type_params = Vec::new();
         if matches!(self.peek(), Token::Lt) {
             self.advance(); // skip <
@@ -448,7 +448,25 @@ impl Parser {
                     Token::Keyword(s) => s,
                     t => return Err(LocError::Internal(format!("expected type param, got {:?}", t))),
                 };
-                type_params.push(tp);
+                // TYPE-018: optional bounds `<T: Bound + Other>`
+                let mut bounds = Vec::new();
+                if matches!(self.peek(), Token::Colon) {
+                    self.advance();
+                    loop {
+                        let bound = match self.advance() {
+                            Token::Ident(s) => s,
+                            Token::Keyword(s) => s,
+                            t => return Err(LocError::Internal(format!("expected bound name, got {:?}", t))),
+                        };
+                        bounds.push(bound);
+                        if matches!(self.peek(), Token::Plus) {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                type_params.push(TypeParam { name: tp, bounds });
                 if matches!(self.peek(), Token::Comma) {
                     self.advance();
                 } else {
@@ -583,7 +601,25 @@ impl Parser {
                     Token::Keyword(s) => s,
                     t => return Err(LocError::Internal(format!("expected type param, got {:?}", t))),
                 };
-                type_params.push(tp);
+                // TYPE-018: optional bounds `<T: Bound + Other>`
+                let mut bounds = Vec::new();
+                if matches!(self.peek(), Token::Colon) {
+                    self.advance();
+                    loop {
+                        let bound = match self.advance() {
+                            Token::Ident(s) => s,
+                            Token::Keyword(s) => s,
+                            t => return Err(LocError::Internal(format!("expected bound name, got {:?}", t))),
+                        };
+                        bounds.push(bound);
+                        if matches!(self.peek(), Token::Plus) {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                type_params.push(TypeParam { name: tp, bounds });
                 if matches!(self.peek(), Token::Comma) {
                     self.advance();
                 } else {
