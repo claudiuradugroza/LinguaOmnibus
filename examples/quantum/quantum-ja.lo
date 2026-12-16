@@ -1,0 +1,7 @@
+#lingua: JA
+関数 main() returns Unit と共に [QUANTUM]:
+    量子:
+        変数 q = alloc_qubit()
+        変数 r = 測定(q)
+        print(r)
+    返す ()

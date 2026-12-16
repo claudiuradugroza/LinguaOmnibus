@@ -1,0 +1,6 @@
+
+#lingua: DE
+funktion main() returns int32:
+    var x: int32 = 5
+    x = x + 1
+    gibt zurück x

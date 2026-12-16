@@ -1,0 +1,8 @@
+
+#lingua: JA
+関数 add(a: int32, b: int32) returns int32:
+    返す a + b
+
+関数 main() returns int32:
+    変数 r: int32 = add(3, 4)
+    返す r

@@ -7,22 +7,22 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 ## Verification snapshot
 
-| Check | Result (2026-12-13) |
+| Check | Result (2026-12-16) |
 |---|---|
-| `lotest` | **134 / 134 pass** (115 conformance, 19 negative) |
+| `lotest` | **136 / 136 pass** (115 conformance, 21 negative) |
 | Cross-language LIR parity | **20 / 20** groups |
 | Cross-language AST/LIR parity | **20 / 20** groups |
-| C vs LLVM backend equivalence | **45 examples agree**, 10 skipped |
-| C vs native x86_64 equivalence | **41 examples agree**, 14 skipped |
-| `loc check` over examples | **51 / 51** files |
-| UTF-8 validity | **379 files valid, no BOM/mojibake** |
+| C vs LLVM backend equivalence | run in CI; last recorded **45 agree**, 10 skipped (before DE/JA examples) |
+| C vs native x86_64 equivalence | run in CI; last recorded **41 agree**, 14 skipped |
+| `loc check` over examples | **88 / 88** files |
+| UTF-8 validity | **628 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
 
 | Functionality | Specified | Implemented | Tested |
 |---|---|---|---|
-| Lexer (30 packs) | Yes | Yes | Yes (en, ro, fr, ar, zh, ru, ja examples) |
+| Lexer (30 packs) | Yes | Yes | Yes (en, ro, fr, ar, zh, de, ja, ru examples) |
 | Parser | Yes | Yes | Yes |
 | Type checker | Yes | Partial | Partial |
 | Canonical AST (`dump-ast --canonical`) | Yes | Partial | Partial |
@@ -51,13 +51,17 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Status | Packs |
 |---|---|
-| ✅ End-to-end (examples, parity, backend equivalence) | **en, ro, fr, ar, zh, ru, ja** |
-| ⚠️ Translated keywords only, no end-to-end tests | de, es, ja, pt, it, nl, pl, ru, ko, hi, tr, sv, da, no, fi, cs, hu, el, he, th, vi, id, uk, bg, hr |
+| ✅ Reference (examples + parity + backend equivalence) | **en, ro, de, ja** |
+| ✅ Example parity / partial end-to-end | fr, ar, zh, ru |
+| ⚠️ Translated keywords only, no end-to-end tests | es, it, nl, pl, pt, ko, hi, tr, sv, da, no, fi, cs, hu, el, he, th, vi, id, uk, bg, hr |
 
 Notes:
 
-- **Arabic (ar)**, **Chinese (zh)**, **Russian (ru)**, and **Japanese (ja)** have hello-world and fibonacci variants.
-  Both pass `loc check`, `loc run`, AST/LIR parity, and C/LLVM equivalence.
+- **German (de)** and **Japanese (ja)** are Reference languages: 17 example
+  groups each, AST/LIR parity, and inclusion in the backend-equivalence set.
+- **Arabic (ar)**, **Chinese (zh)**, and **Russian (ru)** have hello-world and
+  fibonacci variants. They pass `loc check`, AST/LIR parity, and are in the
+  backend-equivalence set.
 - **French (fr)** is exercised by six example groups and passes AST/LIR parity;
   `hello-fr` is in the backend-equivalence set.
 - All 30 packs pass the keyword-collision check. The only warning is Spanish
@@ -76,7 +80,7 @@ Notes:
 | `sec` | 2 | `std` | 2 |
 
 - **115** conformance tests, all passing.
-- **19** negative tests, all correctly rejected:
+- **21** negative tests, all correctly rejected:
   `001_type_mismatch`, `002_undefined_var`, `003_missing_colon`,
   `004_bad_indent`, `005_type_mismatch`, `006_borrow_conflict`,
   `007_return_local_ref`, `008_return_mut_local_ref`,
@@ -84,15 +88,16 @@ Notes:
   `011_use_after_move`, `012_quantum_without_effect`,
   `013_reborrow_freeze`, `014_reborrow_mut_from_shared`,
   `015_reborrow_shared_from_mut`, `016_double_borrow_x`,
-  `017_use_reborrowed`, `018_tuple_pattern`, `019_struct_pattern`.
-- **Total: 134 / 134.**
+  `017_use_reborrowed`, `018_tuple_pattern`, `019_struct_pattern`,
+  `020_reborrow_chain_freeze_source`, `022_use_reborrowed_as_arg`.
+- **Total: 136 / 136.**
 
 ## Toolchain
 
 | Component | Status |
 |---|---|
 | loc (compiler) | ✅ Functional (check, run, build, emit-lir, dump-ast) |
-| lotest (test runner) | ✅ Functional (122 tests) |
+| lotest (test runner) | ✅ Functional (136 tests) |
 | lofmt (formatter) | ⚠️ Safe formatting + `--check` + `--ast` (re-parse verify); leading indentation preserved |
 | lodoc (doc generator) | ✅ Implemented (LEX-084 + LEX-085; `///` + `/** */`; fn/struct/enum/interface/impl; Markdown; `--output`; `--preserve-bidi`; BOM-free UTF-8; e2e tested) |
 | lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install; local packaging + vendor; no remote registry or signing; end-to-end tested) |

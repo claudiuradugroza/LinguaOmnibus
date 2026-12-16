@@ -1,0 +1,7 @@
+
+#lingua: DE
+funktion main() returns int32:
+    var a: int32 = 10
+    var b: int32 = 2
+    var c: int32 = a / b
+    gibt zurück c

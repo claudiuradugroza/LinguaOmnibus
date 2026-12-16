@@ -1,0 +1,6 @@
+
+#lingua: JA
+関数 main() returns Unit:
+    変数 x: int32 = 42
+    print(x)
+    返す ()

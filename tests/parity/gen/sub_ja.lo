@@ -1,0 +1,7 @@
+
+#lingua: JA
+関数 main() returns int32:
+    変数 a: int32 = 10
+    変数 b: int32 = 3
+    変数 c: int32 = a - b
+    返す c

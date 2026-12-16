@@ -1,0 +1,9 @@
+#lingua: JA
+関数 挨拶(名前: string) returns Unit:
+    print("こんにちは、" + 名前)
+    返す ()
+
+関数 main() returns Unit:
+    変数 相手: string = "世界"
+    挨拶(相手)
+    返す ()

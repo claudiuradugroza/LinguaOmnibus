@@ -1,0 +1,7 @@
+
+#lingua: JA
+関数 main() returns bool:
+    変数 a: int32 = 5
+    変数 b: int32 = 3
+    変数 c: bool = a > b
+    返す c

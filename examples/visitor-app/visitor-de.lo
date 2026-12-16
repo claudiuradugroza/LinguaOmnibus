@@ -1,0 +1,5 @@
+#lingua: DE
+funktion main() returns Unit:
+    var v = 0
+    print(v)
+    gibt zurück ()

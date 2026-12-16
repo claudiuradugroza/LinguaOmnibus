@@ -1,0 +1,10 @@
+#lingua: JA
+// クロージャの例: move によるキャプチャ
+// 示すもの: move キャプチャ、クロージャ呼び出し、NLL
+
+関数 main() returns Unit:
+    変数 base = 10
+    変数 add_base = move |n| { base + n }
+    変数 out_val = add_base(5)
+    print(out_val)
+    返す ()

@@ -1,0 +1,6 @@
+#lingua: JA
+関数 main() returns Unit:
+    変数 nums: [int32] = [1, 2, 3, 4, 5]
+    変数 first = nums[0]
+    print(first)
+    返す ()

@@ -1,0 +1,17 @@
+#lingua: JA
+// 借用チェッカーのデモ — Rust と同じ意味論、キーワードは日本語。
+// 仕様により string は Copy ではない（ムーブのみ）。
+
+インポート std.io
+
+関数 main() returns Unit:
+    変数 s1: string = "hello"
+    変数 s2: string = s1          # ムーブ — s1 はムーブされた
+    # print(s1)                  # M0101_use_after_move: s1 はムーブ済み
+
+    変数 r1 = &s2                 # 共有借用 — OK
+    変数 r2 = &s2                 # 複数の共有借用 — OK
+    # 変数 r3 = &mut s2           # M0201_borrow_conflict: 共有が生きている間の &mut
+
+    print("borrow checker: OK")
+    返す ()

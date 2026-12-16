@@ -1,0 +1,10 @@
+#lingua: JA
+関数 main() returns Unit と共に [QUANTUM]:
+    量子:
+        変数 q1 = alloc_qubit()
+        変数 q2 = alloc_qubit()
+        q1 = H(q1)
+        q1 = CNOT(q1, q2)
+        変数 m1 = 測定(q1)
+        変数 m2 = 測定(q2)
+    返す ()

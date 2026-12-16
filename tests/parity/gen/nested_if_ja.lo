@@ -1,0 +1,9 @@
+
+#lingua: JA
+関数 main() returns int32:
+    変数 x: int32 = 10
+    変数 y: int32 = 0
+    もし x > 5 なら:
+        もし x < 20 なら:
+            y = 1
+    返す y

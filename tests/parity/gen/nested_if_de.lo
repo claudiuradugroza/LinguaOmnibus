@@ -1,0 +1,9 @@
+
+#lingua: DE
+funktion main() returns int32:
+    var x: int32 = 10
+    var y: int32 = 0
+    wenn x > 5 then:
+        wenn x < 20 then:
+            y = 1
+    gibt zurück y

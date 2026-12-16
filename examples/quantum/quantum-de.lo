@@ -1,0 +1,7 @@
+#lingua: DE
+funktion main() returns Unit mit [QUANTUM]:
+    quantum:
+        var q = alloc_qubit()
+        var r = messt(q)
+        print(r)
+    gibt zurück ()

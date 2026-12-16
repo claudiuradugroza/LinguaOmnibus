@@ -1,0 +1,8 @@
+#lingua: DE
+funktion add(a: int32, b: int32) returns int32:
+    gibt zurück a + b
+
+funktion main() returns Unit:
+    var res = add(5, 3)
+    print(res)
+    gibt zurück ()

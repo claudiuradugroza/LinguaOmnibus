@@ -1,0 +1,6 @@
+
+#lingua: DE
+funktion main() returns Unit:
+    var s: string = "hallo Welt"
+    print(s)
+    gibt zurück ()

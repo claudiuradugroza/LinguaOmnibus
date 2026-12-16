@@ -1,0 +1,5 @@
+#lingua: JA
+関数 main() returns Unit と共に [DATABASE]:
+    変数 res = 1
+    print(res)
+    返す ()

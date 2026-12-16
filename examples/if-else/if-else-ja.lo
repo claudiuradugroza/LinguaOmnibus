@@ -1,0 +1,11 @@
+#lingua: JA
+関数 main() returns Unit:
+    変数 score: int32 = 85
+    もし score >= 90 なら:
+        print("A")
+    そうでなければ:
+        もし score >= 80 なら:
+            print("B")
+        そうでなければ:
+            print("C")
+    返す ()

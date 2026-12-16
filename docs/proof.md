@@ -41,15 +41,15 @@ The authoritative verification results table is in
 [`docs/STATUS.md`](STATUS.md#verification-results). The table below is
 reproduced here for convenience; `docs/STATUS.md` is the source of truth.
 
-| Check | Command | Result (2026-12-13) |
+| Check | Command | Result (2026-12-16) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **134 / 134 pass** (115 conformance, 19 negative) |
+| Conformance + negative tests | `lotest` | **136 / 136 pass** (115 conformance, 21 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **20 / 20** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **20 / 20** groups |
-| C vs LLVM behavior | `verify-backend-equivalence.py` | **45 examples agree**, 10 skipped |
-| C vs native x86_64 behavior | `verify-x86_64.py` | **41 examples agree**, 14 skipped |
-| `loc check` over examples | `loc check` loop | **51 / 51** files |
-| UTF-8 validity | `verify-utf8.py` | **379 files valid**, no BOM/mojibake |
+| C vs LLVM behavior | `verify-backend-equivalence.py` | run in CI; last recorded **45 agree**, 10 skipped (before DE/JA examples) |
+| C vs native x86_64 behavior | `verify-x86_64.py` | run in CI; last recorded **41 agree**, 14 skipped |
+| `loc check` over examples | `loc check` loop | **88 / 88** files |
+| UTF-8 validity | `verify-utf8.py` | **628 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | PowerPC64 scalar emission | `verify-powerpc.py` + `cargo test` + `backend-powerpc.yml` | scalar emission; not runnable |
 | ARM64 + RISC-V scalar emission | `verify-arm64-riscv.py` + `cargo test` + `backend-arm64.yml` + `backend-riscv.yml` | scalar emission; not runnable |
@@ -57,8 +57,8 @@ reproduced here for convenience; `docs/STATUS.md` is the source of truth.
 ## Claim 1: Keyword language does not change program structure
 
 **Claim:** the same program written with English, Romanian, French, Arabic,
-Chinese, Russian, or Japanese keywords produces the same canonical AST shape
-and the same LIR structure.
+Chinese, Russian, German, or Japanese keywords produces the same canonical AST
+shape and the same LIR structure.
 
 **Verification:** `ci/verify-lir-parity.py` and `ci/verify-semantic-parity.py`.
 
@@ -80,8 +80,8 @@ after string normalization.
 
 **Result:** all 20 multi-language example groups pass. This includes:
 
-- `hello-world`: **7 variants** — English, Romanian, French, Arabic, Chinese, Russian, Japanese.
-- `fibonacci`: **6 variants** — English, Romanian, Arabic, Chinese, Russian, Japanese.
+- `hello-world`: **8 variants** — English, Romanian, French, Arabic, Chinese, Russian, German, Japanese.
+- `fibonacci`: **7 variants** — English, Romanian, Arabic, Chinese, Russian, German, Japanese.
 - 17 further groups (arrays, bell, borrow, cli-tool, closure, database, enums,
   functions, http-server, if-else, json-parser, option, quantum, structs,
   variables, visitor, while-loop).
@@ -291,15 +291,16 @@ Negative tests (19 total), all rejected as required:
 
 ## Claim 5: Encoding and keyword hygiene
 
-- `ci/verify-utf8.py`: **379 files** are valid UTF-8 without a BOM or common
+- `ci/verify-utf8.py`: **628 files** are valid UTF-8 without a BOM or common
   mojibake signatures (all `.lo` files, `keywords.json` packs, and public
   Markdown/HTML documents).
 - `ci/keyword_collision_check.py`: **30 packs** validated. One warning:
   Spanish `y` (`KW_AND`) also appears in the common-identifier list. This is a
   warning, not an error, and is documented rather than hidden.
 - The Arabic and Chinese packs were rewritten to remove duplicate entries and
-  to keep all keywords single-token. Russian (`ru`) and Japanese (`ja`) were
-  added as fully translated packs.
+  to keep all keywords single-token. Russian (`ru`), German (`de`) and
+  Japanese (`ja`) were added as fully translated packs; German and Japanese
+  are exercised end-to-end by examples and parity checks.
 
 **Known encoding limitation:** the lexer rejects a leading byte-order mark in
 `.lo` files. The UTF-8 check now rejects BOMs in every checked file, so this

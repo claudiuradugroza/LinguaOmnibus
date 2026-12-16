@@ -1,0 +1,6 @@
+#lingua: DE
+funktion main() returns Unit:
+    var nums: [int32] = [1, 2, 3, 4, 5]
+    var first = nums[0]
+    print(first)
+    gibt zurück ()

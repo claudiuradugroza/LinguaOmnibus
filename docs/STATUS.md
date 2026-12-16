@@ -38,15 +38,15 @@ check requires `clang` as the assembler/linker driver.
 
 ## Verification results
 
-| Check | Command | Result (2026-12-13) |
+| Check | Command | Result (2026-12-16) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **134 / 134 pass** (115 conformance, 19 negative) |
+| Conformance + negative tests | `lotest` | **136 / 136 pass** (115 conformance, 21 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **20 / 20** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **20 / 20** groups |
-| C vs LLVM behavior | `verify-backend-equivalence.py` | **45 examples agree**, 10 skipped |
-| C vs native x86_64 behavior | `verify-x86_64.py` | **41 examples agree**, 14 skipped |
-| `loc check` over examples | `loc check` loop | **51 / 51** files |
-| UTF-8 validity | `verify-utf8.py` | **379 files valid**, no BOM/mojibake |
+| C vs LLVM behavior | `verify-backend-equivalence.py` | run in CI; last recorded **45 agree**, 10 skipped (before DE/JA examples) |
+| C vs native x86_64 behavior | `verify-x86_64.py` | run in CI; last recorded **41 agree**, 14 skipped |
+| `loc check` over examples | `loc check` loop | **88 / 88** files |
+| UTF-8 validity | `verify-utf8.py` | **628 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | Capability checking (SPEC-11) | `verify-capabilities.py` | sandbox + grants, lopm.toml, CLI, effect↔capability map, E0401 |
 | lofmt / lopm / lolsp | `verify-tools.py` | formatting + `--check` + `--ast`; package init/check/publish/install; LSP diagnostics/completion/hover/definition/formatting; 51 checks |
@@ -60,7 +60,7 @@ check requires `clang` as the assembler/linker driver.
 
 | Component | Status | Details |
 |---|---|---|
-| Lexer (30 packs) | ✅ Implemented | en, ro, fr, ar, zh, ru, ja exercised by examples; 23 translated only |
+| Lexer (30 packs) | ✅ Implemented | en, ro, fr, ar, zh, de, ja, ru exercised by examples; 22 translated only |
 | Parser | ✅ Implemented | |
 | Type checker | ⚠️ Partial | Ownership, borrow checking, effects enforced at type-check time |
 | Canonical AST (`dump-ast --canonical`) | ⚠️ Partial | |
@@ -89,8 +89,9 @@ check requires `clang` as the assembler/linker driver.
 
 | Status | Packs |
 |---|---|
-| ✅ End-to-end (examples, parity, backend equivalence) | en, ro, fr, ar, zh, ru, ja |
-| ⚠️ Translated keywords only, no end-to-end tests | de, es, it, nl, pl, ru, ko, hi, tr, sv, da, no, fi, cs, hu, el, he, th, vi, id, uk, bg, hr |
+| ✅ Reference (examples + parity + backend equivalence) | en, ro, de, ja |
+| ✅ Example parity / partial end-to-end | fr, ar, zh, ru |
+| ⚠️ Translated keywords only, no end-to-end tests | es, it, nl, pl, ko, hi, tr, sv, da, no, fi, cs, hu, el, he, th, vi, id, uk, bg, hr |
 
 ## What is NOT claimed
 
@@ -104,8 +105,8 @@ The following are explicitly **not** guaranteed:
    longer race on temp files. Byte-identical LIR still produces byte-identical
    compiler input, though the final binary may still differ due to clang
    version differences.
-3. **All 30 language packs are production-tested.** Seven packs (en, ro, fr,
-   ar, zh, ru, ja) are exercised by examples; the other 23 have translated
+3. **All 30 language packs are production-tested.** Eight packs (en, ro, fr,
+   ar, zh, ru, de, ja) are exercised by examples; the other 22 have translated
    keywords only.
 4. **Async/await/spawn use real OS threads.** `spawn(closure)` creates an OS
    thread running the closure concurrently (via `spawn_thread` from

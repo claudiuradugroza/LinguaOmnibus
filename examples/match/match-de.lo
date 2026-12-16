@@ -1,0 +1,11 @@
+#lingua: DE
+funktion main() returns Unit:
+    var x: int32 = 2
+    übereinstimmen x:
+        1:
+            print("eins")
+        2:
+            print("zwei")
+        _:
+            print("anderes")
+    gibt zurück Unit

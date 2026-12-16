@@ -635,6 +635,413 @@ fonction main() retourne int32:
 '''),
 ]
 
+# German (DE) and Japanese (JA) variants: (de_source, ja_source) per program.
+DE_JA = {
+    "print_int": ('''
+#lingua: DE
+funktion main() returns Unit:
+    print(42)
+    gibt zurück ()
+''', '''
+#lingua: JA
+関数 main() returns Unit:
+    print(42)
+    返す ()
+'''),
+    "print_string": ('''
+#lingua: DE
+funktion main() returns Unit:
+    print("hallo")
+    gibt zurück ()
+''', '''
+#lingua: JA
+関数 main() returns Unit:
+    print("こんにちは")
+    返す ()
+'''),
+    "var_decl_int": ('''
+#lingua: DE
+funktion main() returns Unit:
+    var x: int32 = 42
+    print(x)
+    gibt zurück ()
+''', '''
+#lingua: JA
+関数 main() returns Unit:
+    変数 x: int32 = 42
+    print(x)
+    返す ()
+'''),
+    "var_decl_float": ('''
+#lingua: DE
+funktion main() returns Unit:
+    var x: f64 = 3.14
+    print(x)
+    gibt zurück ()
+''', '''
+#lingua: JA
+関数 main() returns Unit:
+    変数 x: f64 = 3.14
+    print(x)
+    返す ()
+'''),
+    "add": ('''
+#lingua: DE
+funktion main() returns int32:
+    var a: int32 = 10
+    var b: int32 = 20
+    var c: int32 = a + b
+    gibt zurück c
+''', '''
+#lingua: JA
+関数 main() returns int32:
+    変数 a: int32 = 10
+    変数 b: int32 = 20
+    変数 c: int32 = a + b
+    返す c
+'''),
+    "sub": ('''
+#lingua: DE
+funktion main() returns int32:
+    var a: int32 = 10
+    var b: int32 = 3
+    var c: int32 = a - b
+    gibt zurück c
+''', '''
+#lingua: JA
+関数 main() returns int32:
+    変数 a: int32 = 10
+    変数 b: int32 = 3
+    変数 c: int32 = a - b
+    返す c
+'''),
+    "mul": ('''
+#lingua: DE
+funktion main() returns int32:
+    var a: int32 = 6
+    var b: int32 = 7
+    var c: int32 = a * b
+    gibt zurück c
+''', '''
+#lingua: JA
+関数 main() returns int32:
+    変数 a: int32 = 6
+    変数 b: int32 = 7
+    変数 c: int32 = a * b
+    返す c
+'''),
+    "div": ('''
+#lingua: DE
+funktion main() returns int32:
+    var a: int32 = 10
+    var b: int32 = 2
+    var c: int32 = a / b
+    gibt zurück c
+''', '''
+#lingua: JA
+関数 main() returns int32:
+    変数 a: int32 = 10
+    変数 b: int32 = 2
+    変数 c: int32 = a / b
+    返す c
+'''),
+    "mod": ('''
+#lingua: DE
+funktion main() returns int32:
+    var a: int32 = 10
+    var b: int32 = 3
+    var c: int32 = a % b
+    gibt zurück c
+''', '''
+#lingua: JA
+関数 main() returns int32:
+    変数 a: int32 = 10
+    変数 b: int32 = 3
+    変数 c: int32 = a % b
+    返す c
+'''),
+    "eq": ('''
+#lingua: DE
+funktion main() returns bool:
+    var a: int32 = 5
+    var b: int32 = 5
+    var c: bool = a == b
+    gibt zurück c
+''', '''
+#lingua: JA
+関数 main() returns bool:
+    変数 a: int32 = 5
+    変数 b: int32 = 5
+    変数 c: bool = a == b
+    返す c
+'''),
+    "ne": ('''
+#lingua: DE
+funktion main() returns bool:
+    var a: int32 = 5
+    var b: int32 = 3
+    var c: bool = a != b
+    gibt zurück c
+''', '''
+#lingua: JA
+関数 main() returns bool:
+    変数 a: int32 = 5
+    変数 b: int32 = 3
+    変数 c: bool = a != b
+    返す c
+'''),
+    "lt": ('''
+#lingua: DE
+funktion main() returns bool:
+    var a: int32 = 3
+    var b: int32 = 5
+    var c: bool = a < b
+    gibt zurück c
+''', '''
+#lingua: JA
+関数 main() returns bool:
+    変数 a: int32 = 3
+    変数 b: int32 = 5
+    変数 c: bool = a < b
+    返す c
+'''),
+    "gt": ('''
+#lingua: DE
+funktion main() returns bool:
+    var a: int32 = 5
+    var b: int32 = 3
+    var c: bool = a > b
+    gibt zurück c
+''', '''
+#lingua: JA
+関数 main() returns bool:
+    変数 a: int32 = 5
+    変数 b: int32 = 3
+    変数 c: bool = a > b
+    返す c
+'''),
+    "if_then": ('''
+#lingua: DE
+funktion main() returns Unit:
+    var x: int32 = 10
+    var y: int32 = 0
+    wenn x > 5 then:
+        y = 1
+    gibt zurück y
+''', '''
+#lingua: JA
+関数 main() returns Unit:
+    変数 x: int32 = 10
+    変数 y: int32 = 0
+    もし x > 5 なら:
+        y = 1
+    返す y
+'''),
+    "if_else": ('''
+#lingua: DE
+funktion main() returns int32:
+    var x: int32 = 3
+    var y: int32 = 0
+    wenn x > 5 then:
+        y = 1
+    sonst:
+        y = 2
+    gibt zurück y
+''', '''
+#lingua: JA
+関数 main() returns int32:
+    変数 x: int32 = 3
+    変数 y: int32 = 0
+    もし x > 5 なら:
+        y = 1
+    そうでなければ:
+        y = 2
+    返す y
+'''),
+    "nested_if": ('''
+#lingua: DE
+funktion main() returns int32:
+    var x: int32 = 10
+    var y: int32 = 0
+    wenn x > 5 then:
+        wenn x < 20 then:
+            y = 1
+    gibt zurück y
+''', '''
+#lingua: JA
+関数 main() returns int32:
+    変数 x: int32 = 10
+    変数 y: int32 = 0
+    もし x > 5 なら:
+        もし x < 20 なら:
+            y = 1
+    返す y
+'''),
+    "chain_if": ('''
+#lingua: DE
+funktion main() returns int32:
+    var x: int32 = 2
+    var y: int32 = 0
+    wenn x == 1 then:
+        y = 1
+    wenn x == 2 then:
+        y = 2
+    wenn x == 3 then:
+        y = 3
+    gibt zurück y
+''', '''
+#lingua: JA
+関数 main() returns int32:
+    変数 x: int32 = 2
+    変数 y: int32 = 0
+    もし x == 1 なら:
+        y = 1
+    もし x == 2 なら:
+        y = 2
+    もし x == 3 なら:
+        y = 3
+    返す y
+'''),
+    "call": ('''
+#lingua: DE
+funktion add(a: int32, b: int32) returns int32:
+    gibt zurück a + b
+
+funktion main() returns int32:
+    var r: int32 = add(3, 4)
+    gibt zurück r
+''', '''
+#lingua: JA
+関数 add(a: int32, b: int32) returns int32:
+    返す a + b
+
+関数 main() returns int32:
+    変数 r: int32 = add(3, 4)
+    返す r
+'''),
+    "nested_call": ('''
+#lingua: DE
+funktion add(a: int32, b: int32) returns int32:
+    gibt zurück a + b
+
+funktion main() returns int32:
+    var r: int32 = add(add(1, 2), 3)
+    gibt zurück r
+''', '''
+#lingua: JA
+関数 add(a: int32, b: int32) returns int32:
+    返す a + b
+
+関数 main() returns int32:
+    変数 r: int32 = add(add(1, 2), 3)
+    返す r
+'''),
+    "const_string": ('''
+#lingua: DE
+funktion main() returns Unit:
+    var s: string = "hallo Welt"
+    print(s)
+    gibt zurück ()
+''', '''
+#lingua: JA
+関数 main() returns Unit:
+    変数 s: string = "こんにちは世界"
+    print(s)
+    返す ()
+'''),
+    "variable_int": ('''
+#lingua: DE
+funktion main() returns Unit:
+    var x: int32 = 42
+    print(x)
+    gibt zurück ()
+''', '''
+#lingua: JA
+関数 main() returns Unit:
+    変数 x: int32 = 42
+    print(x)
+    返す ()
+'''),
+    "variable_float": ('''
+#lingua: DE
+funktion main() returns Unit:
+    var x: f64 = 3.14
+    print(x)
+    gibt zurück ()
+''', '''
+#lingua: JA
+関数 main() returns Unit:
+    変数 x: f64 = 3.14
+    print(x)
+    返す ()
+'''),
+    "assign_add": ('''
+#lingua: DE
+funktion main() returns int32:
+    var x: int32 = 5
+    x = x + 1
+    gibt zurück x
+''', '''
+#lingua: JA
+関数 main() returns int32:
+    変数 x: int32 = 5
+    x = x + 1
+    返す x
+'''),
+    "assign_sub": ('''
+#lingua: DE
+funktion main() returns int32:
+    var x: int32 = 10
+    x = x - 3
+    gibt zurück x
+''', '''
+#lingua: JA
+関数 main() returns int32:
+    変数 x: int32 = 10
+    x = x - 3
+    返す x
+'''),
+    "assign_mul": ('''
+#lingua: DE
+funktion main() returns int32:
+    var x: int32 = 5
+    x = x * 3
+    gibt zurück x
+''', '''
+#lingua: JA
+関数 main() returns int32:
+    変数 x: int32 = 5
+    x = x * 3
+    返す x
+'''),
+    "assign_div": ('''
+#lingua: DE
+funktion main() returns int32:
+    var x: int32 = 10
+    x = x / 2
+    gibt zurück x
+''', '''
+#lingua: JA
+関数 main() returns int32:
+    変数 x: int32 = 10
+    x = x / 2
+    返す x
+'''),
+    "assign_mod": ('''
+#lingua: DE
+funktion main() returns int32:
+    var x: int32 = 10
+    x = x % 3
+    gibt zurück x
+''', '''
+#lingua: JA
+関数 main() returns int32:
+    変数 x: int32 = 10
+    x = x % 3
+    返す x
+'''),
+}
+
 def dump_ast_canonical(path: Path) -> str:
     result = subprocess.run(
         [str(LOC), "dump-ast", "--canonical", str(path)],
@@ -677,7 +1084,11 @@ def main():
     for name, en, ro, fr in PROGRAMS:
         workdir = Path("tests/parity/gen")
         workdir.mkdir(parents=True, exist_ok=True)
-        for lang, src in [("en", en), ("ro", ro), ("fr", fr)]:
+        variants = [("en", en), ("ro", ro), ("fr", fr)]
+        if name in DE_JA:
+            de, ja = DE_JA[name]
+            variants += [("de", de), ("ja", ja)]
+        for lang, src in variants:
             p = workdir / f"{name}_{lang}.lo"
             p.write_text(src, encoding="utf-8")
             files.append(p)

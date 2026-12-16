@@ -1,0 +1,11 @@
+#lingua: JA
+関数 main() returns Unit:
+    変数 x: int32 = 2
+    一致 x:
+        1:
+            print("一")
+        2:
+            print("二")
+        _:
+            print("その他")
+    返す Unit

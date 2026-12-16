@@ -1,0 +1,9 @@
+#lingua: JA
+関数 main() returns Unit:
+    変数 i: int32 = 0
+    変数 sum: int32 = 0
+    間 i <= 10:
+        sum = sum + i
+        i = i + 1
+    print(sum)
+    返す ()

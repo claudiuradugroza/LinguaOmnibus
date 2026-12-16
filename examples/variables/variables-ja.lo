@@ -1,0 +1,11 @@
+#lingua: JA
+関数 main() returns Unit:
+    変数 x: int32 = 42
+    変数 y: f64 = 3.14
+    変数 s: string = "こんにちは"
+    変数 b: bool = 真
+    print(x)
+    print(y)
+    print(s)
+    print(b)
+    返す ()

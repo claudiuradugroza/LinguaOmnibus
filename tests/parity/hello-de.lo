@@ -1,0 +1,9 @@
+#lingua: DE
+funktion begrüßen(name: string) returns Unit:
+    print("Hallo, " + name)
+    gibt zurück ()
+
+funktion main() returns Unit:
+    var wer: string = "Welt"
+    begrüßen(wer)
+    gibt zurück ()

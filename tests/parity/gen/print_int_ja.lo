@@ -1,0 +1,5 @@
+
+#lingua: JA
+関数 main() returns Unit:
+    print(42)
+    返す ()

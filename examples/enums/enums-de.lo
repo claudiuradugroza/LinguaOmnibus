@@ -1,0 +1,7 @@
+#lingua: DE
+aufzählung Color { Red, Green, Blue }
+
+funktion main() returns Unit:
+    var c = 0
+    print(c)
+    gibt zurück ()

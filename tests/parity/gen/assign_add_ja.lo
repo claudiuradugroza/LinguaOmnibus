@@ -1,0 +1,6 @@
+
+#lingua: JA
+関数 main() returns int32:
+    変数 x: int32 = 5
+    x = x + 1
+    返す x

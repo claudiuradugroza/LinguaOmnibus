@@ -1,0 +1,5 @@
+
+#lingua: DE
+funktion main() returns Unit:
+    print("hallo")
+    gibt zurück ()
