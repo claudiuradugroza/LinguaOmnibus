@@ -73,6 +73,8 @@ pub enum LocError {
     QuantumNoClone,
     UnsupportedPattern { kind: String },
     MissingCapability,
+    /// `--target` value that this tool cannot produce output for.
+    UnsupportedTarget { target: String },
     // General
     IoError(String),
     Io(std::io::Error),
@@ -142,6 +144,9 @@ impl fmt::Display for LocError {
             LocError::QuantumNoClone => write!(f, "T0303_quantum_no_clone: quantum type cannot be cloned"),
             LocError::UnsupportedPattern { kind } => {
                 write!(f, "T0701_unsupported_pattern: pattern kind '{}' not yet implemented", kind)
+            }
+            LocError::UnsupportedTarget { target } => {
+                write!(f, "unsupported target '{}': loc build/run emits x86_64 only; use the `backends` tool for ARM64, RISC-V or PowerPC, and `wasm` for WebAssembly", target)
             }
             LocError::IoError(msg) => write!(f, "IO error: {}", msg),
             LocError::Io(e) => write!(f, "IO error: {}", e),

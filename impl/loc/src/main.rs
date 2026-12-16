@@ -161,7 +161,13 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             println!("check: OK");
             Ok(())
         }
-        Commands::Build { file, backend, target: _target, sandbox, capabilities } => {
+        Commands::Build { file, backend, target, sandbox, capabilities } => {
+            // The runnable backends emit x86_64 code only. Other targets are
+            // produced by the separate `backends` tool (ARM64, RISC-V, PowerPC)
+            // or the `wasm` tool. Reject instead of silently ignoring the flag.
+            if !matches!(target.as_str(), "x86_64" | "x86_64-pc-windows" | "x86_64-unknown-linux") {
+                return Err(error::LocError::UnsupportedTarget { target });
+            }
             let source = std::fs::read_to_string(&file)
                 .map_err(|e| error::LocError::IoError(format!("cannot read {:?}: {}", file, e)))?;
             let pack = detect_pack(&source, &repo_root)?;
