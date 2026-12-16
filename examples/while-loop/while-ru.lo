@@ -1,0 +1,9 @@
+#lingua: RU
+функция main() возвращает Unit:
+    переменная i: int32 = 0
+    переменная sum: int32 = 0
+    пока i <= 10:
+        sum = sum + i
+        i = i + 1
+    print(sum)
+    вернуть ()

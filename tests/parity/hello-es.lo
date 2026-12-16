@@ -1,0 +1,9 @@
+#lingua: ES
+función saludar(nombre: string) returns Unit:
+    print("Hola, " + nombre)
+    retorna ()
+
+función main() returns Unit:
+    var quien: string = "Mundo"
+    saludar(quien)
+    retorna ()

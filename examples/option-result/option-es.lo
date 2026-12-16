@@ -1,0 +1,5 @@
+#lingua: ES
+función main() returns Unit:
+    var opt = 42
+    print(opt)
+    retorna ()

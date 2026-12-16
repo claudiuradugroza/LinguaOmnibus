@@ -1,0 +1,6 @@
+
+#lingua: ES
+función main() returns Unit:
+    var x: f64 = 3.14
+    print(x)
+    retorna ()

@@ -1,0 +1,6 @@
+#lingua: RU
+функция main() возвращает Unit:
+    переменная nums: [int32] = [1, 2, 3, 4, 5]
+    переменная first = nums[0]
+    print(first)
+    вернуть ()

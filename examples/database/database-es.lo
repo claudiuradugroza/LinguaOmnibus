@@ -1,0 +1,5 @@
+#lingua: ES
+función main() returns Unit con [DATABASE]:
+    var res = 1
+    print(res)
+    retorna ()

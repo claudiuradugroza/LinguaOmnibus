@@ -14,15 +14,15 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | Cross-language AST/LIR parity | **20 / 20** groups |
 | C vs LLVM backend equivalence | run in CI; last recorded **45 agree**, 10 skipped (before DE/JA examples) |
 | C vs native x86_64 equivalence | run in CI; last recorded **41 agree**, 14 skipped |
-| `loc check` over examples | **88 / 88** files |
-| UTF-8 validity | **628 files valid, no BOM/mojibake** |
+| `loc check` over examples | **120 / 120** files |
+| UTF-8 validity | **716 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
 
 | Functionality | Specified | Implemented | Tested |
 |---|---|---|---|
-| Lexer (30 packs) | Yes | Yes | Yes (en, ro, fr, ar, zh, de, ja, ru examples) |
+| Lexer (30 packs) | Yes | Yes | Yes (en, ro, fr, ar, zh, de, ja, es, ru examples) |
 | Parser | Yes | Yes | Yes |
 | Type checker | Yes | Partial | Partial |
 | Canonical AST (`dump-ast --canonical`) | Yes | Partial | Partial |
@@ -51,17 +51,18 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Status | Packs |
 |---|---|
-| ✅ Reference (examples + parity + backend equivalence) | **en, ro, de, ja** |
-| ✅ Example parity / partial end-to-end | fr, ar, zh, ru |
-| ⚠️ Translated keywords only, no end-to-end tests | es, it, nl, pl, pt, ko, hi, tr, sv, da, no, fi, cs, hu, el, he, th, vi, id, uk, bg, hr |
+| ✅ Reference (examples + parity + backend equivalence) | **en, ro, de, ja, es, ru** |
+| ✅ Example parity / partial end-to-end | fr, ar, zh |
+| ⚠️ Translated keywords only, no end-to-end tests | it, nl, pl, pt, ko, hi, tr, sv, da, no, fi, cs, hu, el, he, th, vi, id, uk, bg, hr |
 
 Notes:
 
-- **German (de)** and **Japanese (ja)** are Reference languages: 17 example
-  groups each, AST/LIR parity, and inclusion in the backend-equivalence set.
-- **Arabic (ar)**, **Chinese (zh)**, and **Russian (ru)** have hello-world and
-  fibonacci variants. They pass `loc check`, AST/LIR parity, and are in the
-  backend-equivalence set.
+- **German (de)**, **Japanese (ja)**, **Spanish (es)**, and **Russian (ru)** are
+  Reference languages: 17 example groups each, AST/LIR parity, and inclusion
+  in the backend-equivalence set. Spanish note: `y` is the AND keyword, so it
+  cannot be used as an identifier.
+- **Arabic (ar)** and **Chinese (zh)** have hello-world and fibonacci variants.
+  They pass `loc check`, AST/LIR parity, and are in the backend-equivalence set.
 - **French (fr)** is exercised by six example groups and passes AST/LIR parity;
   `hello-fr` is in the backend-equivalence set.
 - All 30 packs pass the keyword-collision check. The only warning is Spanish

@@ -1,0 +1,11 @@
+#lingua: ES
+función main() returns Unit:
+    var x: int32 = 42
+    var f: f64 = 3.14
+    var s: string = "hola"
+    var b: bool = verdadero
+    print(x)
+    print(f)
+    print(s)
+    print(b)
+    retorna ()

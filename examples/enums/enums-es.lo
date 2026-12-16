@@ -1,0 +1,7 @@
+#lingua: ES
+enumeración Color { Red, Green, Blue }
+
+función main() returns Unit:
+    var c = 0
+    print(c)
+    retorna ()

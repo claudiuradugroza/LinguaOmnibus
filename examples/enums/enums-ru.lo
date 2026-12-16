@@ -1,0 +1,7 @@
+#lingua: RU
+перечисление Color { Red, Green, Blue }
+
+функция main() возвращает Unit:
+    переменная c = 0
+    print(c)
+    вернуть ()

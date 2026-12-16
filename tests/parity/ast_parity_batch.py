@@ -1042,6 +1042,415 @@ funktion main() returns int32:
 '''),
 }
 
+# Spanish (ES) and Russian (RU) variants: (es_source, ru_source) per program.
+# Note: `y` is the Spanish KW_AND keyword, so Spanish variants use `z` where
+# the English source names a variable `y`.
+ES_RU = {
+    "print_int": ('''
+#lingua: ES
+función main() returns Unit:
+    print(42)
+    retorna ()
+''', '''
+#lingua: RU
+функция main() возвращает Unit:
+    print(42)
+    вернуть ()
+'''),
+    "print_string": ('''
+#lingua: ES
+función main() returns Unit:
+    print("hola")
+    retorna ()
+''', '''
+#lingua: RU
+функция main() возвращает Unit:
+    print("привет")
+    вернуть ()
+'''),
+    "var_decl_int": ('''
+#lingua: ES
+función main() returns Unit:
+    var x: int32 = 42
+    print(x)
+    retorna ()
+''', '''
+#lingua: RU
+функция main() возвращает Unit:
+    переменная x: int32 = 42
+    print(x)
+    вернуть ()
+'''),
+    "var_decl_float": ('''
+#lingua: ES
+función main() returns Unit:
+    var x: f64 = 3.14
+    print(x)
+    retorna ()
+''', '''
+#lingua: RU
+функция main() возвращает Unit:
+    переменная x: f64 = 3.14
+    print(x)
+    вернуть ()
+'''),
+    "add": ('''
+#lingua: ES
+función main() returns int32:
+    var a: int32 = 10
+    var b: int32 = 20
+    var c: int32 = a + b
+    retorna c
+''', '''
+#lingua: RU
+функция main() возвращает int32:
+    переменная a: int32 = 10
+    переменная b: int32 = 20
+    переменная c: int32 = a + b
+    вернуть c
+'''),
+    "sub": ('''
+#lingua: ES
+función main() returns int32:
+    var a: int32 = 10
+    var b: int32 = 3
+    var c: int32 = a - b
+    retorna c
+''', '''
+#lingua: RU
+функция main() возвращает int32:
+    переменная a: int32 = 10
+    переменная b: int32 = 3
+    переменная c: int32 = a - b
+    вернуть c
+'''),
+    "mul": ('''
+#lingua: ES
+función main() returns int32:
+    var a: int32 = 6
+    var b: int32 = 7
+    var c: int32 = a * b
+    retorna c
+''', '''
+#lingua: RU
+функция main() возвращает int32:
+    переменная a: int32 = 6
+    переменная b: int32 = 7
+    переменная c: int32 = a * b
+    вернуть c
+'''),
+    "div": ('''
+#lingua: ES
+función main() returns int32:
+    var a: int32 = 10
+    var b: int32 = 2
+    var c: int32 = a / b
+    retorna c
+''', '''
+#lingua: RU
+функция main() возвращает int32:
+    переменная a: int32 = 10
+    переменная b: int32 = 2
+    переменная c: int32 = a / b
+    вернуть c
+'''),
+    "mod": ('''
+#lingua: ES
+función main() returns int32:
+    var a: int32 = 10
+    var b: int32 = 3
+    var c: int32 = a % b
+    retorna c
+''', '''
+#lingua: RU
+функция main() возвращает int32:
+    переменная a: int32 = 10
+    переменная b: int32 = 3
+    переменная c: int32 = a % b
+    вернуть c
+'''),
+    "eq": ('''
+#lingua: ES
+función main() returns bool:
+    var a: int32 = 5
+    var b: int32 = 5
+    var c: bool = a == b
+    retorna c
+''', '''
+#lingua: RU
+функция main() возвращает bool:
+    переменная a: int32 = 5
+    переменная b: int32 = 5
+    переменная c: bool = a == b
+    вернуть c
+'''),
+    "ne": ('''
+#lingua: ES
+función main() returns bool:
+    var a: int32 = 5
+    var b: int32 = 3
+    var c: bool = a != b
+    retorna c
+''', '''
+#lingua: RU
+функция main() возвращает bool:
+    переменная a: int32 = 5
+    переменная b: int32 = 3
+    переменная c: bool = a != b
+    вернуть c
+'''),
+    "lt": ('''
+#lingua: ES
+función main() returns bool:
+    var a: int32 = 3
+    var b: int32 = 5
+    var c: bool = a < b
+    retorna c
+''', '''
+#lingua: RU
+функция main() возвращает bool:
+    переменная a: int32 = 3
+    переменная b: int32 = 5
+    переменная c: bool = a < b
+    вернуть c
+'''),
+    "gt": ('''
+#lingua: ES
+función main() returns bool:
+    var a: int32 = 5
+    var b: int32 = 3
+    var c: bool = a > b
+    retorna c
+''', '''
+#lingua: RU
+функция main() возвращает bool:
+    переменная a: int32 = 5
+    переменная b: int32 = 3
+    переменная c: bool = a > b
+    вернуть c
+'''),
+    "if_then": ('''
+#lingua: ES
+función main() returns Unit:
+    var x: int32 = 10
+    var z: int32 = 0
+    si x > 5 then:
+        z = 1
+    retorna z
+''', '''
+#lingua: RU
+функция main() возвращает Unit:
+    переменная x: int32 = 10
+    переменная y: int32 = 0
+    если x > 5 тогда:
+        y = 1
+    вернуть y
+'''),
+    "if_else": ('''
+#lingua: ES
+función main() returns int32:
+    var x: int32 = 3
+    var z: int32 = 0
+    si x > 5 then:
+        z = 1
+    sino:
+        z = 2
+    retorna z
+''', '''
+#lingua: RU
+функция main() возвращает int32:
+    переменная x: int32 = 3
+    переменная y: int32 = 0
+    если x > 5 тогда:
+        y = 1
+    иначе:
+        y = 2
+    вернуть y
+'''),
+    "nested_if": ('''
+#lingua: ES
+función main() returns int32:
+    var x: int32 = 10
+    var z: int32 = 0
+    si x > 5 then:
+        si x < 20 then:
+            z = 1
+    retorna z
+''', '''
+#lingua: RU
+функция main() возвращает int32:
+    переменная x: int32 = 10
+    переменная y: int32 = 0
+    если x > 5 тогда:
+        если x < 20 тогда:
+            y = 1
+    вернуть y
+'''),
+    "chain_if": ('''
+#lingua: ES
+función main() returns int32:
+    var x: int32 = 2
+    var z: int32 = 0
+    si x == 1 then:
+        z = 1
+    si x == 2 then:
+        z = 2
+    si x == 3 then:
+        z = 3
+    retorna z
+''', '''
+#lingua: RU
+функция main() возвращает int32:
+    переменная x: int32 = 2
+    переменная y: int32 = 0
+    если x == 1 тогда:
+        y = 1
+    если x == 2 тогда:
+        y = 2
+    если x == 3 тогда:
+        y = 3
+    вернуть y
+'''),
+    "call": ('''
+#lingua: ES
+función add(a: int32, b: int32) returns int32:
+    retorna a + b
+
+función main() returns int32:
+    var r: int32 = add(3, 4)
+    retorna r
+''', '''
+#lingua: RU
+функция add(a: int32, b: int32) возвращает int32:
+    вернуть a + b
+
+функция main() возвращает int32:
+    переменная r: int32 = add(3, 4)
+    вернуть r
+'''),
+    "nested_call": ('''
+#lingua: ES
+función add(a: int32, b: int32) returns int32:
+    retorna a + b
+
+función main() returns int32:
+    var r: int32 = add(add(1, 2), 3)
+    retorna r
+''', '''
+#lingua: RU
+функция add(a: int32, b: int32) возвращает int32:
+    вернуть a + b
+
+функция main() возвращает int32:
+    переменная r: int32 = add(add(1, 2), 3)
+    вернуть r
+'''),
+    "const_string": ('''
+#lingua: ES
+función main() returns Unit:
+    var s: string = "hola mundo"
+    print(s)
+    retorna ()
+''', '''
+#lingua: RU
+функция main() возвращает Unit:
+    переменная s: string = "привет мир"
+    print(s)
+    вернуть ()
+'''),
+    "variable_int": ('''
+#lingua: ES
+función main() returns Unit:
+    var x: int32 = 42
+    print(x)
+    retorna ()
+''', '''
+#lingua: RU
+функция main() возвращает Unit:
+    переменная x: int32 = 42
+    print(x)
+    вернуть ()
+'''),
+    "variable_float": ('''
+#lingua: ES
+función main() returns Unit:
+    var x: f64 = 3.14
+    print(x)
+    retorna ()
+''', '''
+#lingua: RU
+функция main() возвращает Unit:
+    переменная x: f64 = 3.14
+    print(x)
+    вернуть ()
+'''),
+    "assign_add": ('''
+#lingua: ES
+función main() returns int32:
+    var x: int32 = 5
+    x = x + 1
+    retorna x
+''', '''
+#lingua: RU
+функция main() возвращает int32:
+    переменная x: int32 = 5
+    x = x + 1
+    вернуть x
+'''),
+    "assign_sub": ('''
+#lingua: ES
+función main() returns int32:
+    var x: int32 = 10
+    x = x - 3
+    retorna x
+''', '''
+#lingua: RU
+функция main() возвращает int32:
+    переменная x: int32 = 10
+    x = x - 3
+    вернуть x
+'''),
+    "assign_mul": ('''
+#lingua: ES
+función main() returns int32:
+    var x: int32 = 5
+    x = x * 3
+    retorna x
+''', '''
+#lingua: RU
+функция main() возвращает int32:
+    переменная x: int32 = 5
+    x = x * 3
+    вернуть x
+'''),
+    "assign_div": ('''
+#lingua: ES
+función main() returns int32:
+    var x: int32 = 10
+    x = x / 2
+    retorna x
+''', '''
+#lingua: RU
+функция main() возвращает int32:
+    переменная x: int32 = 10
+    x = x / 2
+    вернуть x
+'''),
+    "assign_mod": ('''
+#lingua: ES
+función main() returns int32:
+    var x: int32 = 10
+    x = x % 3
+    retorna x
+''', '''
+#lingua: RU
+функция main() возвращает int32:
+    переменная x: int32 = 10
+    x = x % 3
+    вернуть x
+'''),
+}
+
 def dump_ast_canonical(path: Path) -> str:
     result = subprocess.run(
         [str(LOC), "dump-ast", "--canonical", str(path)],
@@ -1088,6 +1497,9 @@ def main():
         if name in DE_JA:
             de, ja = DE_JA[name]
             variants += [("de", de), ("ja", ja)]
+        if name in ES_RU:
+            es, ru = ES_RU[name]
+            variants += [("es", es), ("ru", ru)]
         for lang, src in variants:
             p = workdir / f"{name}_{lang}.lo"
             p.write_text(src, encoding="utf-8")

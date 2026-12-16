@@ -1,0 +1,11 @@
+#lingua: ES
+función fib(n: int32) returns int32:
+    si n <= 1 then:
+        retorna n
+    sino:
+        retorna fib(n - 1) + fib(n - 2)
+
+función main() returns Unit:
+    var res = fib(10)
+    print(res)
+    retorna ()

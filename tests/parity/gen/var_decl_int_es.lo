@@ -1,0 +1,6 @@
+
+#lingua: ES
+función main() returns Unit:
+    var x: int32 = 42
+    print(x)
+    retorna ()

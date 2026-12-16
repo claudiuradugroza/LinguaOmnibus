@@ -1,0 +1,11 @@
+#lingua: ES
+función main() returns Unit:
+    var score: int32 = 85
+    si score >= 90 then:
+        print("A")
+    sino:
+        si score >= 80 then:
+            print("B")
+        sino:
+            print("C")
+    retorna ()

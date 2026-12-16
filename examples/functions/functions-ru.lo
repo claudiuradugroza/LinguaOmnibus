@@ -1,0 +1,8 @@
+#lingua: RU
+функция add(a: int32, b: int32) возвращает int32:
+    вернуть a + b
+
+функция main() возвращает Unit:
+    переменная res = add(5, 3)
+    print(res)
+    вернуть ()

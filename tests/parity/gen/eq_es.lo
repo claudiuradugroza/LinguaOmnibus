@@ -1,0 +1,7 @@
+
+#lingua: ES
+función main() returns bool:
+    var a: int32 = 5
+    var b: int32 = 5
+    var c: bool = a == b
+    retorna c

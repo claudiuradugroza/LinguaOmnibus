@@ -70,6 +70,8 @@ def main():
         Path("tests/parity/hello-fr.lo"),
         Path("tests/parity/hello-de.lo"),
         Path("tests/parity/hello-ja.lo"),
+        Path("tests/parity/hello-es.lo"),
+        Path("tests/parity/hello-ru.lo"),
     ]
 
     hashes = {}

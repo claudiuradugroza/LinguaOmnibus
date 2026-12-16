@@ -1,0 +1,5 @@
+#lingua: RU
+функция main() возвращает Unit с [DATABASE]:
+    переменная res = 1
+    print(res)
+    вернуть ()

@@ -60,7 +60,7 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 - **136 tests** — 115 conformance + 21 negative, all passing (`lotest`)
 - **Cross-language parity** — 20 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
 - **Backend equivalence** — C and LLVM agree on stdout and exit code for 41 supported-core examples; C and native x86_64 agree on 41 scalar-core examples
-- **30 language packs** — English, Romanian, French, Arabic, Chinese, Russian, German, and Japanese are exercised by examples; 22 packs have translated keywords only
+- **30 language packs** — English, Romanian, French, Arabic, Chinese, Russian, German, Japanese, and Spanish are exercised by examples; 21 packs have translated keywords only
 - **Arabic and Chinese** — parse, type-check, run, and print correct output; both are in the backend-equivalence set
 - **FFI** — `extern function` declarations are parsed and emitted; linking depends on the external symbols
 - **SIMD** — vector types (`f32x4`, `i32x4`, etc.) and SSE/AVX kernels via FFI
@@ -288,30 +288,30 @@ summarizes; `docs/STATUS.md` is the source of truth.
 
 ## Examples
 
-88 `.lo` files across 22 example programs, in English, Romanian, French, Arabic, Chinese, German, Japanese, and Russian. All 88 pass `loc check`.
+120 `.lo` files across 22 example programs, in English, Romanian, French, Arabic, Chinese, German, Japanese, Spanish, and Russian. All 120 pass `loc check`.
 
 | Example | Languages | Description |
 |---|---|---|
-| hello-world | EN, RO, FR, AR, ZH, RU, JA, DE | Print a greeting; all 8 variants pass AST/LIR parity |
-| fibonacci | EN, RO, AR, ZH, RU, JA, DE | Recursive Fibonacci; prints 55 |
-| variables | EN, RO, DE, JA | Variable declarations and typed printing (int, float, string, bool) |
-| if-else | EN, RO, DE, JA | Nested conditionals |
-| match | EN, RO, DE, JA | Pattern matching (literal, `_`, or-pattern; C/LLVM/x86_64 agree) |
-| while-loop | EN, RO, DE, JA | Loop with counter |
-| functions | EN, RO, DE, JA | Function calls |
-| arrays | EN, RO, DE, JA | `alloca [elem; len]`, per-element `store`, typed `index`; C/LLVM/x86_64 agree |
-| structs | EN, RO, DE, JA | Struct declarations |
-| enums | EN, RO, DE, JA | Enum declarations |
-| option-result | EN, RO, DE, JA | Option and Result types |
-| quantum | EN, RO, DE, JA | Deterministic state-vector simulator; effect.enter/exit quantum, alloc_qubit, H, CNOT, measure |
-| bell-circuit | EN, RO, DE, JA | Bell state; verified with the QASM emitter |
-| database | EN, RO, DE, JA | Database query syntax |
-| visitor-app | EN, RO, DE, JA | Visitor pattern |
-| borrow-checker | EN, RO, FR, DE, JA | Move and borrow demo; C/LLVM/x86_64 agree |
+| hello-world | EN, RO, FR, AR, ZH, RU, JA, DE, ES | Print a greeting; all 9 variants pass AST/LIR parity |
+| fibonacci | EN, RO, AR, ZH, RU, JA, DE, ES | Recursive Fibonacci; prints 55 |
+| variables | EN, RO, DE, JA, ES, RU | Variable declarations and typed printing (int, float, string, bool) |
+| if-else | EN, RO, DE, JA, ES, RU | Nested conditionals |
+| match | EN, RO, DE, JA, ES, RU | Pattern matching (literal, `_`, or-pattern; C/LLVM/x86_64 agree) |
+| while-loop | EN, RO, DE, JA, ES, RU | Loop with counter |
+| functions | EN, RO, DE, JA, ES, RU | Function calls |
+| arrays | EN, RO, DE, JA, ES, RU | `alloca [elem; len]`, per-element `store`, typed `index`; C/LLVM/x86_64 agree |
+| structs | EN, RO, DE, JA, ES, RU | Struct declarations |
+| enums | EN, RO, DE, JA, ES, RU | Enum declarations |
+| option-result | EN, RO, DE, JA, ES, RU | Option and Result types |
+| quantum | EN, RO, DE, JA, ES, RU | Deterministic state-vector simulator; effect.enter/exit quantum, alloc_qubit, H, CNOT, measure |
+| bell-circuit | EN, RO, DE, JA, ES, RU | Bell state; verified with the QASM emitter |
+| database | EN, RO, DE, JA, ES, RU | Database query syntax |
+| visitor-app | EN, RO, DE, JA, ES, RU | Visitor pattern |
+| borrow-checker | EN, RO, FR, DE, JA, ES, RU | Move and borrow demo; C/LLVM/x86_64 agree |
 | cli-tool | EN, RO, FR | File I/O and loops; not in the non-interactive backend check |
 | http-server | EN, RO, FR | HTTP server demo; long-running, not in the backend check |
 | json-parser | EN, RO, FR | Parser demo; outside the supported core |
-| closure | EN, RO, FR, DE, JA | Non-escaping closures lowered to `__closure_N` direct calls; C/LLVM/x86_64 agree |
+| closure | EN, RO, FR, DE, JA, ES, RU | Non-escaping closures lowered to `__closure_N` direct calls; C/LLVM/x86_64 agree |
 | ffi-demo | EN | FFI declaration demo; requires external symbols to link |
 | raport-exemplu | RO | Aplicație de analiză text în limba română: citește `input.txt`, numără linii/cuvinte/propoziții, cel mai lung cuvânt, histogramă lungimi; efect `[FILESYSTEM]` |
 
@@ -393,10 +393,12 @@ Honest assessment: this is an educational prototype. It demonstrates FFI, file I
 | Romanian (ro) | ✅ Reference — examples + parity + backend equivalence |
 | German (de) | ✅ Reference — examples + parity + backend equivalence |
 | Japanese (ja) | ✅ Reference — examples + parity + backend equivalence |
+| Spanish (es) | ✅ Reference — examples + parity + backend equivalence |
+| Russian (ru) | ✅ Reference — examples + parity + backend equivalence |
 | French (fr) | ✅ Example parity; hello-fr in backend equivalence |
 | Arabic (ar) | ✅ hello + fibonacci run; parity + backend equivalence |
 | Chinese (zh) | ✅ hello + fibonacci run; parity + backend equivalence |
-| Spanish, Russian, + 21 more | ⚠️ Translated keywords (Russian also has run examples); no full end-to-end suite yet |
+| Italian, Polish, + 19 more | ⚠️ Translated keywords only; no end-to-end tests yet |
 
 Each pack is a `keywords.json` file. Adding a language requires no compiler changes.
 
@@ -428,7 +430,7 @@ LinguaOmnibus/
 ├── tests/
 │   ├── conformance/         115 conformance tests
 │   └── negative/            21 negative tests
-├── examples/                22 programs, 88 .lo files (EN/RO/FR/AR/ZH/DE/JA/RU)
+├── examples/                22 programs, 120 .lo files (EN/RO/FR/AR/ZH/DE/JA/ES/RU)
 ├── docs/                    Quick start, proof, book, tutorials
 ├── governance/              CHARTER, CONTRIBUTING, MAINTAINERS
 └── ci/                      Parity, backend, UTF-8, and keyword checks

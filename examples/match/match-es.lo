@@ -1,0 +1,11 @@
+#lingua: ES
+función main() returns Unit:
+    var x: int32 = 2
+    coincidir x:
+        1:
+            print("uno")
+        2:
+            print("dos")
+        _:
+            print("otro")
+    retorna Unit

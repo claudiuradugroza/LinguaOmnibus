@@ -1,0 +1,9 @@
+#lingua: ES
+función main() returns Unit:
+    var i: int32 = 0
+    var sum: int32 = 0
+    mientras i <= 10:
+        sum = sum + i
+        i = i + 1
+    print(sum)
+    retorna ()
