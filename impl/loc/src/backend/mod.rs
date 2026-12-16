@@ -54,7 +54,64 @@ pub fn select_backend(name: &str) -> Box<dyn Backend> {
     }
 }
 
+/// Candidate C compiler executables, in preference order.
+///
+/// Bare names are resolved via `PATH`. Absolute paths are only included when
+/// the file actually exists on this machine, so every entry is safe to try.
+pub fn compiler_candidates() -> Vec<String> {
+    let mut candidates: Vec<String> = vec![
+        "clang".to_string(),
+        "gcc".to_string(),
+        "cc".to_string(),
+        "tcc".to_string(),
+    ];
+    let mut install_paths: Vec<String> = Vec::new();
+    #[cfg(target_os = "windows")]
+    {
+        install_paths.push(r"C:\Program Files\LLVM\bin\clang.exe".to_string());
+        install_paths.push(r"C:\Program Files (x86)\LLVM\bin\clang.exe".to_string());
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            install_paths.push(format!(r"{}\Programs\LLVM\bin\clang.exe", local));
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        install_paths.push("/usr/bin/clang".to_string());
+        install_paths.push("/usr/local/bin/clang".to_string());
+        install_paths.push("/opt/homebrew/bin/clang".to_string());
+        install_paths.push("/usr/bin/gcc".to_string());
+        install_paths.push("/usr/local/bin/gcc".to_string());
+    }
+    for path in install_paths {
+        if std::path::Path::new(&path).exists() {
+            candidates.push(path);
+        }
+    }
+    candidates
+}
+
 pub mod c;
 pub mod temp;
 pub mod x86_64;
 pub mod llvm;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compiler_candidates_are_usable() {
+        let candidates = compiler_candidates();
+        assert_eq!(candidates[0], "clang", "PATH names come first");
+        // Any absolute path offered as a fallback must exist on disk.
+        for p in &candidates {
+            if p.contains('/') || p.contains('\\') {
+                assert!(
+                    std::path::Path::new(p).exists(),
+                    "stale compiler path: {}",
+                    p
+                );
+            }
+        }
+    }
+}

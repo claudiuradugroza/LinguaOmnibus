@@ -2254,7 +2254,7 @@ impl Backend for LlvmBackend {
         let bin_path = td.path().join("loc-out-llvm");
         fs::write(&ll_path, &ir).map_err(BackendError::IoError)?;
         let mut compiled = false;
-        for compiler in ["clang", "C:\\Program Files\\LLVM\\bin\\clang.exe"] {
+        for compiler in crate::backend::compiler_candidates() {
             let mut args = vec![
                 "-x",
                 "ir",

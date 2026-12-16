@@ -1132,20 +1132,17 @@ impl Backend for X86_64Backend {
 
         fs::write(&temp_asm, &asm_source).map_err(BackendError::IoError)?;
 
-        // Resolve clang: prefer PATH, fall back to common install locations.
-        let clang_candidates = [
-            "clang",
-            "C:\\Program Files\\LLVM\\bin\\clang.exe",
-            "C:\\Program Files (x86)\\LLVM\\bin\\clang.exe",
-        ];
+        // Resolve clang: prefer PATH, fall back to common install locations
+        // (absolute paths are only offered when they exist on this machine).
+        let clang_candidates = crate::backend::compiler_candidates();
         let mut clang_path = None;
         for c in &clang_candidates {
             if Command::new(c).arg("--version").output().is_ok() {
-                clang_path = Some(*c);
+                clang_path = Some(c.clone());
                 break;
             }
         }
-        let clang_path = clang_path.unwrap_or("clang");
+        let clang_path = clang_path.unwrap_or_else(|| "clang".to_string());
         let mut args = Vec::new();
         #[cfg(target_os = "windows")]
         args.push("-Wl,/SUBSYSTEM:CONSOLE");

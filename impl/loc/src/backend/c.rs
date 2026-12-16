@@ -1533,11 +1533,11 @@ impl Backend for CBackend {
         // across machines (no host-tuned instructions).
         let march = "-march=x86-64";
 
-        // Try multiple compilers: clang, gcc, cc, tcc
-        let compilers = ["clang", "gcc", "cc", "tcc"];
+        // Try multiple compilers: PATH names first, then existing install paths.
+        let compilers = crate::backend::compiler_candidates();
         let mut compiled = false;
         for compiler in &compilers {
-            let mut args = vec![
+            let args = vec![
                 "-O3",
                 march,
                 "-flto",
@@ -1556,29 +1556,6 @@ impl Backend for CBackend {
                     break;
                 }
                 _ => continue,
-            }
-        }
-
-        if !compiled {
-            // Try with full path to clang
-            let clang_path = "C:\\Program Files\\LLVM\\bin\\clang.exe";
-            let mut args = vec![
-                "-O3",
-                march,
-                "-flto",
-                "-fuse-ld=lld",
-                "-fomit-frame-pointer",
-                "-std=c99",
-                "-D_CRT_SECURE_NO_WARNINGS",
-                "-o",
-                temp_bin.to_str().unwrap(),
-                temp_c.to_str().unwrap(),
-            ];
-            let result = Command::new(clang_path).args(&args).status();
-            if let Ok(status) = result {
-                if status.success() {
-                    compiled = true;
-                }
             }
         }
 
