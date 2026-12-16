@@ -474,6 +474,11 @@ impl Lexer {
             if let Some(slot) = single {
                 return Ok(Token::Keyword(slot));
             }
+            // TYPE-011: the pack's types mapping (TY_INT -> Integer) names
+            // primitive types; treat them as the matching type keyword.
+            if let Some(slot) = pack.type_slot(word) {
+                return Ok(Token::Keyword(slot));
+            }
         }
 
         Ok(Token::Ident(word.to_string()))

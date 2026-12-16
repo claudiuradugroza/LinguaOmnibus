@@ -1,0 +1,6 @@
+# negative: invalid explicit cast — T0601_invalid_cast (SPEC-03 TYPE-042)
+#lingua: EN
+
+function main() returns Unit:
+    var y: int32 = "text" as int32   # EROARE: string cannot be cast to int32
+    return ()

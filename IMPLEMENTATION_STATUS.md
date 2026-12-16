@@ -9,7 +9,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Check | Result (2026-12-16) |
 |---|---|
-| `lotest` | **136 / 136 pass** (115 conformance, 21 negative) |
+| `lotest` | **138 / 138 pass** (115 conformance, 23 negative) |
 | Cross-language LIR parity | **20 / 20** groups |
 | Cross-language AST/LIR parity | **20 / 20** groups |
 | C vs LLVM backend equivalence | run in CI; last recorded **45 agree**, 10 skipped (before DE/JA examples) |
@@ -81,7 +81,7 @@ Notes:
 | `sec` | 2 | `std` | 2 |
 
 - **115** conformance tests, all passing.
-- **21** negative tests, all correctly rejected:
+- **23** negative tests, all correctly rejected:
   `001_type_mismatch`, `002_undefined_var`, `003_missing_colon`,
   `004_bad_indent`, `005_type_mismatch`, `006_borrow_conflict`,
   `007_return_local_ref`, `008_return_mut_local_ref`,
@@ -90,15 +90,16 @@ Notes:
   `013_reborrow_freeze`, `014_reborrow_mut_from_shared`,
   `015_reborrow_shared_from_mut`, `016_double_borrow_x`,
   `017_use_reborrowed`, `018_tuple_pattern`, `019_struct_pattern`,
-  `020_reborrow_chain_freeze_source`, `022_use_reborrowed_as_arg`.
-- **Total: 136 / 136.**
+  `020_reborrow_chain_freeze_source`, `022_use_reborrowed_as_arg`,
+  `023_negate_unsigned`, `024_invalid_cast`.
+- **Total: 138 / 138.**
 
 ## Toolchain
 
 | Component | Status |
 |---|---|
 | loc (compiler) | ✅ Functional (check, run, build, emit-lir, dump-ast) |
-| lotest (test runner) | ✅ Functional (136 tests) |
+| lotest (test runner) | ✅ Functional (138 tests) |
 | lofmt (formatter) | ⚠️ Safe formatting + `--check` + `--ast` (re-parse verify); leading indentation preserved |
 | lodoc (doc generator) | ✅ Implemented (LEX-084 + LEX-085; `///` + `/** */`; fn/struct/enum/interface/impl; Markdown; `--output`; `--preserve-bidi`; BOM-free UTF-8; e2e tested) |
 | lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install; local packaging + vendor; no remote registry or signing; end-to-end tested) |

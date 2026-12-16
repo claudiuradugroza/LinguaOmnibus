@@ -1015,7 +1015,20 @@ impl TypeChecker {
                 let ot = self.infer_expr(operand);
                 match op {
                     UnaryOp::Not => Type::Bool,
-                    UnaryOp::Neg => ot,
+                    UnaryOp::Neg => {
+                        // TYPE-026: negating an unsigned integer is rejected.
+                        if matches!(
+                            ot,
+                            Type::Uint8
+                                | Type::Uint16
+                                | Type::Uint32
+                                | Type::Uint64
+                                | Type::Uint128
+                        ) {
+                            self.errors.push(LocError::NegateUnsigned);
+                        }
+                        ot
+                    }
                     _ => Type::Int32,
                 }
             }
@@ -1299,7 +1312,17 @@ impl TypeChecker {
                     Type::Unit
                 }
             }
-            Expr::Cast { target_type, .. } => target_type.clone(),
+            Expr::Cast { expr, target_type, .. } => {
+                // TYPE-042: only scalar conversions and the TYPE-041
+                // coercions (T -> Option<T>, T -> Result<T, E>) are valid
+                // casts. This also infers the source expression, so an
+                // unknown identifier inside a cast is reported.
+                let src_ty = self.infer_expr(expr);
+                if !is_valid_cast(&src_ty, target_type) {
+                    self.errors.push(LocError::InvalidCast);
+                }
+                target_type.clone()
+            }
             Expr::AwaitExpr { operand, .. } => {
                 // EFF-021: await MAY only appear inside an async function or
                 // an async block. Using await outside async → E0201.
@@ -1407,4 +1430,32 @@ fn is_copy_type(ty: &Type) -> bool {
         Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2 => true,
         _ => false,
     }
+}
+
+/// Scalar types that may participate in an explicit `as` cast (TYPE-042).
+fn is_scalar_cast(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64 | Type::Int128
+        | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128
+        | Type::F32 | Type::F64
+        | Type::Bool | Type::Char | Type::Byte
+    )
+}
+
+/// Is `src as dst` a valid explicit cast? Scalar-to-scalar conversions are
+/// allowed, as are the TYPE-041 coercions written explicitly:
+/// T -> Option<T> and T -> Result<T, E>.
+fn is_valid_cast(src: &Type, dst: &Type) -> bool {
+    if is_scalar_cast(src) && is_scalar_cast(dst) {
+        return true;
+    }
+    if is_scalar_cast(src) {
+        match dst {
+            Type::Option(inner) => return is_scalar_cast(inner),
+            Type::Result(ok, err) => return is_scalar_cast(ok) && is_scalar_cast(err),
+            _ => {}
+        }
+    }
+    false
 }

@@ -823,16 +823,41 @@ impl Parser {
                         // Check for generic type like QReg<5>, Option<Integer>
                         if matches!(self.peek(), Token::Lt) {
                             self.advance(); // skip <
-                            let args = self.parse_type_args()?;
-                            self.expect(&Token::Gt)?;
-                            if s == "QReg" {
-                                Type::QReg
-                            } else if s == "QCircuit" {
-                                Type::QCircuit
-                            } else if s == "QState" {
-                                Type::QState
-                            } else {
-                                Type::Path(format!("{}<{}>", s, args.join(", ")))
+                            match s.as_str() {
+                                // TYPE-015/016/014: composite types written
+                                // with their English names.
+                                "Option" => {
+                                    let inner = self.parse_type()?;
+                                    self.expect(&Token::Gt)?;
+                                    Type::Option(Box::new(inner))
+                                }
+                                "Result" => {
+                                    let ok = self.parse_type()?;
+                                    self.expect(&Token::Comma)?;
+                                    let err = self.parse_type()?;
+                                    self.expect(&Token::Gt)?;
+                                    Type::Result(Box::new(ok), Box::new(err))
+                                }
+                                "Map" => {
+                                    let k = self.parse_type()?;
+                                    self.expect(&Token::Comma)?;
+                                    let v = self.parse_type()?;
+                                    self.expect(&Token::Gt)?;
+                                    Type::Map(Box::new(k), Box::new(v))
+                                }
+                                _ => {
+                                    let args = self.parse_type_args()?;
+                                    self.expect(&Token::Gt)?;
+                                    if s == "QReg" {
+                                        Type::QReg
+                                    } else if s == "QCircuit" {
+                                        Type::QCircuit
+                                    } else if s == "QState" {
+                                        Type::QState
+                                    } else {
+                                        Type::Path(format!("{}<{}>", s, args.join(", ")))
+                                    }
+                                }
                             }
                         } else if matches!(self.peek(), Token::LBracket) {
                             // Array type [T]

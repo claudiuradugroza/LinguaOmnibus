@@ -43,7 +43,7 @@ reproduced here for convenience; `docs/STATUS.md` is the source of truth.
 
 | Check | Command | Result (2026-12-16) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **136 / 136 pass** (115 conformance, 21 negative) |
+| Conformance + negative tests | `lotest` | **138 / 138 pass** (115 conformance, 23 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **20 / 20** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **20 / 20** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | run in CI; last recorded **45 agree**, 10 skipped (before DE/JA examples) |
@@ -277,7 +277,7 @@ Conformance tests by prefix (115 total):
 | `gov` | 1 | `ldb` | 2 |
 | `sec` | 2 | `std` | 2 |
 
-Negative tests (19 total), all rejected as required:
+Negative tests (23 total), all rejected as required:
 
 ```text
 001_type_mismatch        005_type_mismatch        009_return_borrowed_var
@@ -287,6 +287,8 @@ Negative tests (19 total), all rejected as required:
 013_reborrow_freeze      016_double_borrow_x      018_tuple_pattern
 014_reborrow_mut_from_shared 017_use_reborrowed   019_struct_pattern
 015_reborrow_shared_from_mut
+020_reborrow_chain_freeze_source  022_use_reborrowed_as_arg
+023_negate_unsigned              024_invalid_cast
 ```
 
 ## Claim 5: Encoding and keyword hygiene
@@ -362,6 +364,13 @@ The following are explicitly **not** guaranteed today:
     PowerPC checks emission only. **No QEMU, no cross-linker, no runnable
     binary, no machine-output checks.** No ARM64/RISC-V/PowerPC claim of
     runnable binary; only scalar-core *assembly emission*.
+12. **Full SPEC-03 type system.** Bounded generics (`<T: Bound>`) are not
+    parsed, the `?` operator is accepted syntactically but has no
+    Option/Result propagation semantics, and generic inference/monomorphisation
+    are not enforced. Error codes for ownership, lifetime and effect errors use
+    the M/E prefixes of SPEC-04/05 (e.g. M0101_use_after_move) where SPEC-03
+    names T-prefixed codes (T0301_use_after_move). Negating an unsigned integer
+    (T0206) and invalid `as` casts (T0601) are rejected since 2026-12-16.
 
 If a claim in the README is not backed by a row in this document, treat it as
 aspirational rather than verified.

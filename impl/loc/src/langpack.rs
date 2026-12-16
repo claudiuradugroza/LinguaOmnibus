@@ -131,6 +131,18 @@ impl LanguagePack {
         }
         None
     }
+
+    /// Reverse lookup for the types mapping (CONV-060, TYPE-011):
+    /// a natural-language type name returns the matching KW type slot,
+    /// e.g. "Integer" -> "KW_INT".
+    pub fn type_slot(&self, word: &str) -> Option<String> {
+        for (slot, words) in &self.types {
+            if words.iter().any(|w| w == word) {
+                return Some(slot.replacen("TY_", "KW_", 1));
+            }
+        }
+        None
+    }
 }
 
 impl Default for GrammarJson {

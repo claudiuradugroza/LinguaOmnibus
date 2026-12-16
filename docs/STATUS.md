@@ -40,7 +40,7 @@ check requires `clang` as the assembler/linker driver.
 
 | Check | Command | Result (2026-12-16) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **136 / 136 pass** (115 conformance, 21 negative) |
+| Conformance + negative tests | `lotest` | **138 / 138 pass** (115 conformance, 23 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **20 / 20** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **20 / 20** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | run in CI; last recorded **45 agree**, 10 skipped (before DE/JA examples) |
