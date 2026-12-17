@@ -49,7 +49,7 @@ check requires `clang` as the assembler/linker driver.
 | UTF-8 validity | `verify-utf8.py` | **716 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | Capability checking (SPEC-11) | `verify-capabilities.py` | sandbox + grants, lopm.toml, CLI, effect↔capability map, E0401 |
-| lofmt / lopm / lolsp | `verify-tools.py` | formatting + `--check` + `--ast`; package init/check/publish/install; LSP diagnostics/completion/hover/definition/formatting/rename; 57 checks |
+| lofmt / lopm / lolsp | `verify-tools.py` | formatting + `--check` + `--ast`; package init/check/publish/install/keygen/verify (Ed25519 signing); LSP diagnostics/completion/hover/definition/formatting/rename; 63 checks |
 | linguadb | `verify-linguadb.py` + `cargo test` | embedded persistent tables; WHERE; type checks; update/delete; Unicode; restart; ACID tx rollback/commit; concurrency; format; CLI |
 | lodoc | `verify-lodoc.py` + `cargo test` | `///` + `/** */`; rendering; `--output`; `--preserve-bidi`; Bidi strip; BOM-free UTF-8; multi-language keyword; no-docs |
 | macros | `verify-macros.py` | `macro` + `name!`; expression + block bodies; nested; shadowing; arity; unknown; recursion; C/LLVM/x86_64 |
@@ -73,7 +73,7 @@ check requires `clang` as the assembler/linker driver.
 | ARM64 scalar emission | ✅ Implemented (not runnable) | AArch64 AAPCS64; `clang -c` syntax checks where target available; no QEMU/cross-linker |
 | RISC-V scalar emission | ✅ Implemented (not runnable) | RV64 LP64; `clang -c` syntax checks where target available; no QEMU/cross-linker |
 | PowerPC64 scalar emission | ✅ Implemented (not runnable) | ELFv2; instruction patterns verified; no PowerPC toolchain/QEMU |
-| Package manager (lopm) | ⚠️ Partial | Local packaging + vendor; no remote registry or signing; `publish` is local staging |
+| Package manager (lopm) | ⚠️ Partial | Local packaging + vendor + Ed25519 signing (keygen/verify); HTTP registry client; no hosted registry server; `publish` stages locally by default |
 | LSP (lolsp) | ⚠️ Partial | Diagnostics, completion, hover, definition, formatting, rename (+prepareRename); no code-action refactors |
 | Runtime (GC, alloc) | ⚠️ Partial | Panic handler, alloc/dealloc, alloc tracker stub, threading via FFI; no GC (optional per SPEC-04 MEM-050) |
 | Pons framework | ⚠️ Partial | Design exists; implementation incomplete |

@@ -87,7 +87,7 @@ languages = ["en", "ro", "fr"]
 
 **PKG-028.** Remote registry install is NOT implemented in spec-0.1. `lopm install` without a local directory path and without `--vendor`/`--offline` is rejected.
 
-**PKG-029.** Package signing is NOT implemented in spec-0.1.
+**PKG-029.** Package signing is NOT required in spec-0.1. (The reference implementation provides an opt-in extension: `lopm keygen` creates an Ed25519 key pair; `lopm publish` writes `CHECKSUMS.sha256` and signs it; `lopm install`/`verify` reject tampered or badly signed packages.)
 
 **PKG-030.** Remote registry is NOT implemented in spec-0.1.
 

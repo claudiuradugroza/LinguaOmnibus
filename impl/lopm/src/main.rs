@@ -7,17 +7,23 @@ use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use std::io::Cursor;
 use tar::{Archive, EntryType, Header, Builder as TarBuilder};
 
+use ring::digest::{digest, SHA256};
+use ring::rand::SystemRandom;
+use ring::signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519};
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
         eprintln!("Usage: lopm <command> [args...]");
-        eprintln!("Commands: install, publish, version, list, init, check");
+        eprintln!("Commands: install, publish, keygen, verify, version, list, init, check");
         std::process::exit(1);
     }
     let result = match args[1].as_str() {
         "version" => cmd_version(),
         "install" => cmd_install(&args[2..]),
         "publish" => cmd_publish(&args[2..]),
+        "keygen" => cmd_keygen(&args[2..]),
+        "verify" => cmd_verify(&args[2..]),
         "list" => cmd_list(&args[2..]),
         "init" => cmd_init(&args[2..]),
         "check" => cmd_check(&args[2..]),
@@ -43,6 +49,7 @@ fn cmd_install(args: &[String]) -> Result<(), String> {
     let vendor = args.iter().any(|a| a == "--vendor");
     let offline = args.iter().any(|a| a == "--offline");
     let mut registry: Option<String> = None;
+    let mut pubkey_path: Option<PathBuf> = None;
     let mut positional: Vec<&String> = Vec::new();
 
     let mut i = 0;
@@ -53,6 +60,9 @@ fn cmd_install(args: &[String]) -> Result<(), String> {
         } else if a == "--registry" && i + 1 < args.len() {
             i += 1;
             registry = Some(args[i].clone());
+        } else if a == "--pubkey" && i + 1 < args.len() {
+            i += 1;
+            pubkey_path = Some(PathBuf::from(&args[i]));
         } else if !a.starts_with("--") {
             positional.push(a);
         }
@@ -62,7 +72,7 @@ fn cmd_install(args: &[String]) -> Result<(), String> {
     // Remote registry install: `lopm install --registry <url> <pkg>`
     if let Some(reg_url) = &registry {
         if let Some(pkg_name) = positional.first() {
-            return cmd_install_remote(reg_url, pkg_name);
+            return cmd_install_remote(reg_url, pkg_name, pubkey_path.as_deref());
         }
         return Err("remote registry install requires a package name: \
             lopm install --registry <url> <pkg>".to_string());
@@ -78,6 +88,8 @@ fn cmd_install(args: &[String]) -> Result<(), String> {
         if !manifest_path.exists() {
             return Err(format!("loc.toml not found in {}", src_dir.display()));
         }
+        // Verify checksums and signature (when present) before installing.
+        verify_package_dir(&src_dir, pubkey_path.as_deref())?;
         let manifest = read_clean_utf8(&manifest_path)?;
         let name = manifest_field(&manifest, "name")
             .ok_or("package name missing in loc.toml")?;
@@ -144,7 +156,13 @@ fn cmd_install(args: &[String]) -> Result<(), String> {
 
 /// Install a package from a remote HTTP registry.
 /// Protocol: GET {registry}/packages/{name}/{version} → tar.gz
-fn cmd_install_remote(registry: &str, pkg_spec: &str) -> Result<(), String> {
+/// When the response carries an `X-LOPM-Signature` header, the tar.gz body
+/// MUST verify against the public key before extraction.
+fn cmd_install_remote(
+    registry: &str,
+    pkg_spec: &str,
+    pubkey_path: Option<&Path>,
+) -> Result<(), String> {
     // Parse "name" or "name@version"
     let (name, version) = if let Some((n, v)) = pkg_spec.split_once('@') {
         (n.to_string(), Some(v.to_string()))
@@ -168,10 +186,31 @@ fn cmd_install_remote(registry: &str, pkg_spec: &str) -> Result<(), String> {
         ));
     }
 
+    // Capture the signature header before consuming the response.
+    let signature_hex = resp.header("X-LOPM-Signature").map(|s| s.to_string());
+
     let mut body = Vec::new();
     resp.into_reader()
         .read_to_end(&mut body)
         .map_err(|e| format!("failed to read response body: {}", e))?;
+
+    // A signature, when offered, MUST verify: never install unverified bytes.
+    if let Some(sig_hex) = signature_hex {
+        let pk_path = pubkey_path
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| PathBuf::from(PUB_KEY_FILE));
+        let pk = read_clean_utf8(&pk_path).map_err(|_| {
+            format!(
+                "registry provided a signature but public key {} is missing (use --pubkey)",
+                pk_path.display()
+            )
+        })?;
+        let sig = hex_decode(&sig_hex)?;
+        verify_bytes(&pk, &body, &sig)?;
+        println!("Signature verified ({})", pk_path.display());
+    } else {
+        println!("warning: registry response is unsigned (no X-LOPM-Signature header)");
+    }
 
     // Extract tar.gz into vendor/
     let vendor_dir = PathBuf::from("vendor");
@@ -242,11 +281,23 @@ fn cmd_publish(args: &[String]) -> Result<(), String> {
         copy_dir_all(&tests, &dest.join("tests")).map_err(|e| e.to_string())?;
     }
 
+    // Integrity + signature: CHECKSUMS.sha256 (+ .sig when a key exists).
+    let checksums = write_checksums(&dest)?;
+    let key_path = PathBuf::from(PRIV_KEY_FILE);
+    if key_path.exists() {
+        let data = fs::read(&checksums).map_err(|e| e.to_string())?;
+        let sig = sign_bytes(&data, &key_path)?;
+        fs::write(dest.join(SIGNATURE_FILE), hex_encode(&sig) + "\n").map_err(|e| e.to_string())?;
+        println!("Package signed with {} -> {}", PRIV_KEY_FILE, SIGNATURE_FILE);
+    } else {
+        println!(
+            "warning: no {} found; package is unsigned (run 'lopm keygen' first)",
+            PRIV_KEY_FILE
+        );
+    }
+
     println!("Package staged locally: {}", dest.display());
     println!("Package checks passed.");
-    println!(
-        "No remote registry upload, archive compression, or signature; publish is a verified local package directory in spec-0.1."
-    );
     Ok(())
 }
 
@@ -268,8 +319,22 @@ fn cmd_publish_remote(registry: &str, name: &str, version: &str) -> Result<(), S
 
     println!("Publishing {}@{} to {}", name, version, registry);
 
-    let resp = ureq::put(&url)
-        .set("Content-Type", "application/tar+gzip")
+    let mut req = ureq::put(&url).set("Content-Type", "application/tar+gzip");
+    // Sign the exact bytes that are uploaded; the registry echoes the header
+    // and installers verify it against the publisher's public key.
+    let key_path = PathBuf::from(PRIV_KEY_FILE);
+    if key_path.exists() {
+        let sig = sign_bytes(&tar_bytes, &key_path)?;
+        req = req.set("X-LOPM-Signature", &hex_encode(&sig));
+        println!("Signed with {} (X-LOPM-Signature)", PRIV_KEY_FILE);
+    } else {
+        println!(
+            "warning: no {} found; publish is unsigned (run 'lopm keygen' first)",
+            PRIV_KEY_FILE
+        );
+    }
+
+    let resp = req
         .send_bytes(&tar_bytes)
         .map_err(|e| format!("failed to publish to registry: {}", e))?;
 
@@ -587,6 +652,186 @@ fn load_registries() -> Vec<String> {
     registries
 }
 
+// ───────────────────── package signing (PKG-029 extension) ─────────────────────
+//
+// SPEC-04 PKG-029 defers package signing to a later version. This
+// implementation adds it as an opt-in extension: `lopm publish` writes
+// CHECKSUMS.sha256 for the package contents and, when `lopm-key.pk8` exists,
+// signs the checksum file (Ed25519) into CHECKSUMS.sha256.sig. `lopm install`
+// verifies the checksums and REQUIRES any present signature to verify against
+// `lopm-key.pub` (or --pubkey). Unsigned packages install with a warning;
+// a bad signature is always rejected.
+
+const PRIV_KEY_FILE: &str = "lopm-key.pk8";
+const PUB_KEY_FILE: &str = "lopm-key.pub";
+const CHECKSUMS_FILE: &str = "CHECKSUMS.sha256";
+const SIGNATURE_FILE: &str = "CHECKSUMS.sha256.sig";
+
+fn hex_encode(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+fn hex_decode(s: &str) -> Result<Vec<u8>, String> {
+    let s = s.trim();
+    if s.len() % 2 != 0 {
+        return Err("odd-length hex string".to_string());
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(|e| e.to_string()))
+        .collect()
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    hex_encode(digest(&SHA256, data).as_ref())
+}
+
+/// `lopm keygen`: Ed25519 key pair (PKCS#8 private + hex public key).
+fn cmd_keygen(_args: &[String]) -> Result<(), String> {
+    if Path::new(PRIV_KEY_FILE).exists() {
+        return Err(format!("{} already exists; remove it first", PRIV_KEY_FILE));
+    }
+    let rng = SystemRandom::new();
+    let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng)
+        .map_err(|_| "failed to generate key".to_string())?;
+    fs::write(PRIV_KEY_FILE, pkcs8.as_ref()).map_err(|e| e.to_string())?;
+    let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref())
+        .map_err(|_| "failed to load generated key".to_string())?;
+    let pubkey = hex_encode(pair.public_key().as_ref());
+    fs::write(PUB_KEY_FILE, &pubkey).map_err(|e| e.to_string())?;
+    println!("Generated {} (private) and {} (public)", PRIV_KEY_FILE, PUB_KEY_FILE);
+    println!("Public key: {}", pubkey);
+    Ok(())
+}
+
+/// `lopm verify <dir> [--pubkey <file>]`: check checksums and signature.
+fn cmd_verify(args: &[String]) -> Result<(), String> {
+    let mut dir: Option<PathBuf> = None;
+    let mut pubkey_path: Option<PathBuf> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--pubkey" && i + 1 < args.len() {
+            i += 1;
+            pubkey_path = Some(PathBuf::from(&args[i]));
+        } else if !a.starts_with("--") {
+            dir = Some(PathBuf::from(a));
+        }
+        i += 1;
+    }
+    let dir = dir.ok_or("usage: lopm verify <package-dir> [--pubkey <file>]")?;
+    verify_package_dir(&dir, pubkey_path.as_deref())?;
+    println!("Package verified: {}", dir.display());
+    Ok(())
+}
+
+fn sign_bytes(data: &[u8], key_path: &Path) -> Result<Vec<u8>, String> {
+    let pkcs8 = fs::read(key_path)
+        .map_err(|e| format!("cannot read {}: {}", key_path.display(), e))?;
+    let pair = Ed25519KeyPair::from_pkcs8(&pkcs8)
+        .map_err(|_| "invalid Ed25519 private key".to_string())?;
+    Ok(pair.sign(data).as_ref().to_vec())
+}
+
+fn verify_bytes(public_key_hex: &str, data: &[u8], sig: &[u8]) -> Result<(), String> {
+    let pk = hex_decode(public_key_hex)?;
+    UnparsedPublicKey::new(&ED25519, pk)
+        .verify(data, sig)
+        .map_err(|_| "signature verification failed".to_string())
+}
+
+/// Write CHECKSUMS.sha256 for every file under `dir` (sorted, sha256sum format).
+fn write_checksums(dir: &Path) -> Result<PathBuf, String> {
+    let mut entries: Vec<(String, String)> = Vec::new();
+    collect_checksums(dir, dir, &mut entries)?;
+    entries.sort();
+    let mut text = String::new();
+    for (rel, hash) in &entries {
+        text.push_str(&format!("{}  {}\n", hash, rel));
+    }
+    let path = dir.join(CHECKSUMS_FILE);
+    fs::write(&path, text).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+fn collect_checksums(
+    root: &Path,
+    dir: &Path,
+    out: &mut Vec<(String, String)>,
+) -> Result<(), String> {
+    let entries = fs::read_dir(dir).map_err(|e| e.to_string())?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name == CHECKSUMS_FILE || name == SIGNATURE_FILE {
+            continue;
+        }
+        if path.is_dir() {
+            collect_checksums(root, &path, out)?;
+        } else {
+            let data = fs::read(&path).map_err(|e| e.to_string())?;
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.push((rel, sha256_hex(&data)));
+        }
+    }
+    Ok(())
+}
+
+/// Verify CHECKSUMS.sha256 and, when present, its Ed25519 signature.
+fn verify_package_dir(dir: &Path, pubkey_path: Option<&Path>) -> Result<(), String> {
+    let checksums_path = dir.join(CHECKSUMS_FILE);
+    if !checksums_path.exists() {
+        println!("warning: unsigned package (no {})", CHECKSUMS_FILE);
+        return Ok(());
+    }
+    let text = read_clean_utf8(&checksums_path)?;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (hash, rel) = line
+            .split_once("  ")
+            .ok_or_else(|| format!("malformed checksum line: {}", line))?;
+        let data = fs::read(dir.join(rel)).map_err(|e| format!("missing file {}: {}", rel, e))?;
+        let actual = sha256_hex(&data);
+        if actual != hash {
+            return Err(format!(
+                "checksum mismatch for {}: expected {}, got {}",
+                rel, hash, actual
+            ));
+        }
+    }
+    println!("Checksums verified ({})", CHECKSUMS_FILE);
+
+    let sig_path = dir.join(SIGNATURE_FILE);
+    if sig_path.exists() {
+        let pk_path = pubkey_path
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| PathBuf::from(PUB_KEY_FILE));
+        let pk = read_clean_utf8(&pk_path).map_err(|_| {
+            format!(
+                "package is signed but public key {} is missing (use --pubkey)",
+                pk_path.display()
+            )
+        })?;
+        let sig = hex_decode(&read_clean_utf8(&sig_path)?)?;
+        let data = fs::read(&checksums_path).map_err(|e| e.to_string())?;
+        verify_bytes(&pk, &data, &sig)?;
+        println!("Signature verified ({})", pk_path.display());
+    } else {
+        println!(
+            "warning: package has checksums but no signature ({})",
+            SIGNATURE_FILE
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -606,5 +851,44 @@ mod tests {
         assert_eq!(manifest_field(m, "name"), Some("x".to_string()));
         assert_eq!(manifest_field(m, "version"), Some("0.1.0".to_string()));
         assert_eq!(manifest_field(m, "license"), None);
+    }
+
+    #[test]
+    fn hex_roundtrip() {
+        let bytes = [0u8, 1, 15, 16, 200, 255];
+        assert_eq!(hex_decode(&hex_encode(&bytes)).unwrap(), bytes);
+        assert!(hex_decode("abc").is_err());
+        assert!(hex_decode("zz").is_err());
+    }
+
+    #[test]
+    fn sha256_known_vectors() {
+        // FIPS 180-2 test vectors.
+        assert_eq!(
+            sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn sign_and_verify_roundtrip() {
+        let rng = SystemRandom::new();
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let pubkey = hex_encode(pair.public_key().as_ref());
+
+        let data = b"lopm package payload";
+        let sig = pair.sign(data).as_ref().to_vec();
+        assert!(verify_bytes(&pubkey, data, &sig).is_ok());
+
+        // Tampered data or signature must fail.
+        assert!(verify_bytes(&pubkey, b"tampered", &sig).is_err());
+        let mut bad_sig = sig.clone();
+        bad_sig[0] ^= 0xFF;
+        assert!(verify_bytes(&pubkey, data, &bad_sig).is_err());
     }
 }

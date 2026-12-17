@@ -110,13 +110,32 @@ def test_lopm():
         rc, out = run(LOPM, ["version"])
         expect(rc == 0 and "lopm" in out, "lopm version", out)
 
+        # Package signing (PKG-029 extension): keygen before publish so that
+        # the staged package is signed.
+        rc, out = run(LOPM, ["keygen"], cwd=pkg)
+        expect(rc == 0 and (pkg / "lopm-key.pk8").exists() and (pkg / "lopm-key.pub").exists(),
+               "lopm keygen", out)
+
         rc, out = run(LOPM, ["publish"], cwd=pkg)
         expect(rc == 0, "lopm publish", out)
         staged = pkg / ".lopm-packages" / "my-package-0.1.0"
         expect(staged.is_dir(), "publish staged local package")
         expect((staged / "loc.toml").exists(), "package loc.toml")
         expect((staged / "src" / "main.lo").exists(), "package src/main.lo")
-        expect("No remote registry upload" in out or "staged locally" in out, "honest publish message", out)
+        expect((staged / "CHECKSUMS.sha256").exists(), "publish wrote checksums")
+        expect((staged / "CHECKSUMS.sha256.sig").exists(), "publish wrote signature")
+        expect("staged locally" in out, "honest publish message", out)
+
+        rc, out = run(LOPM, ["verify", str(staged)], cwd=pkg)
+        expect(rc == 0 and "Signature verified" in out, "verify signed package", out)
+
+        # Tampering must be rejected (checksums) - fail closed.
+        main_lo = staged / "src" / "main.lo"
+        original = main_lo.read_bytes()
+        main_lo.write_bytes(original + b"// tampered\n")
+        rc, out = run(LOPM, ["verify", str(staged)], cwd=pkg)
+        expect(rc != 0 and "checksum mismatch" in out, "verify rejects tampered file", out)
+        main_lo.write_bytes(original)
 
         # invalid package checks fail
         bad = workroot / "bad"
@@ -136,6 +155,11 @@ def test_lopm():
 
         rc, out = run(LOPM, ["list", "--vendor"], cwd=consumer)
         expect(rc == 0 and "my-package" in out, "lopm list --vendor", out)
+
+        # Signed install: verifies the signature via --pubkey.
+        shutil.rmtree(consumer / "vendor", ignore_errors=True)
+        rc, out = run(LOPM, ["install", str(staged), "--pubkey", str(pkg / "lopm-key.pub")], cwd=consumer)
+        expect(rc == 0 and "Signature verified" in out, "install verifies signature", out)
 
         # remote registry not implemented
         rc, out = run(LOPM, ["install"], cwd=consumer)

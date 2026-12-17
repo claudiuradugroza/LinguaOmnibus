@@ -104,7 +104,7 @@ Notes:
 | lotest (test runner) | ✅ Functional (142 tests) |
 | lofmt (formatter) | ⚠️ Safe formatting + `--check` + `--ast` (re-parse verify); leading indentation preserved |
 | lodoc (doc generator) | ✅ Implemented (LEX-084 + LEX-085; `///` + `/** */`; fn/struct/enum/interface/impl; Markdown; `--output`; `--preserve-bidi`; BOM-free UTF-8; e2e tested) |
-| lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install; local packaging + vendor; no remote registry or signing; end-to-end tested) |
+| lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install/keygen/verify; local packaging + vendor + Ed25519 signing; HTTP registry client; end-to-end tested) |
 | lolsp (language server) | ⚠️ Implemented subset (diagnostics; completion; hover; definition; formatting; rename + prepareRename; end-to-end tested) |
 | runtime | ⚠️ Partial (panic handler, alloc/dealloc, alloc tracker stub, threading via FFI; no GC) |
 | C backend | ✅ Functional for supported core (x86_64 via clang) |
@@ -117,7 +117,7 @@ Notes:
 | FFI (extern function) | ⚠️ Partial (declarations parsed/emitted; linking depends on symbols) |
 | linguadb | ⚠️ Implemented subset (embedded persistent tables; WHERE; per-process ACID tx; atomic rename; no client-server / full SQL) |
 | stdlib | ⚠️ Partial (core, io, string as compiler builtins, db, quantum) |
-| security | ✅ Capability checking + standalone checker (SPEC-11; opt-in `--sandbox`; `lopm.toml` + CLI grants); no OS-level syscall sandbox or package signing |
+| security | ✅ Capability checking + standalone checker (SPEC-11; opt-in `--sandbox`; `lopm.toml` + CLI grants); no OS-level syscall sandbox; package signing is an opt-in lopm extension (Ed25519) |
 | LLM engine | Prototype (char-level bigram, file I/O, generation) — **not** a real transformer LLM |
 | Hybrid quantum runtime | ✅ Functional (deterministic state-vector simulator in C/LLVM backends: alloc_qubit, H, CNOT, measure; measurement = most probable outcome, reproducible) |
 
@@ -146,7 +146,7 @@ Notes:
 6. **Async/await/spawn use real OS threads.** `spawn(closure)` creates an OS thread running the closure concurrently (via `spawn_thread`); `await`/`join()` waits via `join_thread` and returns its result. `async` auto-carries `[IO]`; `await` requires async (E0201). No scheduling, `'static`/Send checks, or async I/O suspension in spec-0.1.
 7. **21 language packs** have translated keywords only.
 8. **Type checker, canonical AST, and LIR** remain partial.
-9. **lopm signing, `lopm test`, lolsp code-action refactors** are not implemented (lopm has an HTTP registry client; no hosted registry server).
+9. **`lopm test`, lolsp code-action refactors, and a hosted package registry** are not implemented (lopm has an HTTP registry client and opt-in Ed25519 package signing; there is no registry server).
 10. **QASM is not integrated into `loc build`.** `--backend qasm3` currently
     selects the C backend; use the `qasm3` tool on `emit-lir` output.
 11. **No byte-identical machine-code guarantee.** Only normalized LIR structure
