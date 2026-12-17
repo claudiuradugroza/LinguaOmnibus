@@ -37,6 +37,8 @@ RUN_CASES = [
     ("functions", "functions-en.lo", "8"),
     ("if-else", "if-else-en.lo", "B"),
     ("match", "match-en.lo", "two"),
+    ("option-result", "option-try-en.lo", "7"),
+    ("option-result", "result-try-en.lo", "5"),
 ]
 
 # Files the backend must REJECT (BACK-006): they use array indexing.

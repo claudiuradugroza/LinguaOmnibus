@@ -61,6 +61,7 @@ impl XTy {
             "char" => XTy::Char,
             "byte" => XTy::Byte,
             "unit" | "void" => XTy::Unit,
+            t if t.starts_with("option<") || t.starts_with("result<") => XTy::Int,
             _ => XTy::Unknown,
         }
     }
@@ -100,6 +101,8 @@ struct FnState {
     reg_ty: HashMap<String, XTy>,
     array_info: HashMap<String, ArrayInfo>,
     next_slot: i32,
+    /// Counter for unique labels created by the `try` lowering.
+    try_counter: i32,
 }
 
 impl FnState {
@@ -112,6 +115,7 @@ impl FnState {
             reg_ty: HashMap::new(),
             array_info: HashMap::new(),
             next_slot: -8,
+            try_counter: 0,
         }
     }
 
@@ -600,6 +604,67 @@ impl X86_64Backend {
                     asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
                     st.reg_ty.insert(lhs, XTy::Int);
                 }
+                "const.null" => {
+                    // None: option/result representation is 0.
+                    let dst = st.alloc_slot(&lhs)?;
+                    asm.push_str("    xor eax, eax\n");
+                    asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
+                    st.reg_ty.insert(lhs, XTy::Int);
+                }
+                "cast" => {
+                    // `%r = cast %x as option<i32>` boxes the value (tag 1).
+                    let rest = rhs["cast".len()..].trim();
+                    let parts: Vec<&str> = rest.splitn(3, ' ').collect();
+                    if parts.len() < 3 || parts[1] != "as" {
+                        return Err(BackendError::ParseError(format!(
+                            "malformed cast: {}",
+                            instr
+                        )));
+                    }
+                    let target = parts[2].trim();
+                    if !(target.starts_with("option<") || target.starts_with("result<")) {
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "x86_64 backend: cast to a non-option/result type: {}",
+                            instr
+                        )));
+                    }
+                    let src = norm(parts[0]);
+                    let src_slot = st.slot(&src)?;
+                    let dst = st.alloc_slot(&lhs)?;
+                    asm.push_str(&format!("    mov {}, 1\n", ARG_REGS[0]));
+                    asm.push_str(&format!(
+                        "    mov {}, qword ptr {}\n",
+                        ARG_REGS[1], mem(src_slot)
+                    ));
+                    asm.push_str("    call lo_box\n");
+                    asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
+                    st.reg_ty.insert(lhs, XTy::Int);
+                }
+                "try" => {
+                    // TYPE-035 propagation: return the operand when it is
+                    // None/Err, otherwise extract the payload.
+                    let src = norm(rhs["try".len()..].trim());
+                    let src_slot = st.slot(&src)?;
+                    let dst = st.alloc_slot(&lhs)?;
+                    st.try_counter += 1;
+                    let n = st.try_counter;
+                    let prop = format!(".Ltry_prop_{}_{}", st.asm_name, n);
+                    let cont = format!(".Ltry_cont_{}_{}", st.asm_name, n);
+                    asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(src_slot)));
+                    asm.push_str("    test rax, rax\n");
+                    asm.push_str(&format!("    je {}\n", prop));
+                    asm.push_str("    mov ecx, dword ptr [rax]\n");
+                    asm.push_str("    test ecx, ecx\n");
+                    asm.push_str(&format!("    je {}\n", prop));
+                    asm.push_str("    mov rax, qword ptr [rax + 8]\n");
+                    asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
+                    asm.push_str(&format!("    jmp {}\n", cont));
+                    asm.push_str(&format!("{}:\n", prop));
+                    asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(src_slot)));
+                    asm.push_str("    mov rsp, rbp\n    pop rbp\n    ret\n");
+                    asm.push_str(&format!("{}:\n", cont));
+                    st.reg_ty.insert(lhs, XTy::Int);
+                }
                 "call" => {
                     self.emit_call(asm, st, Some(&lhs), instr, info)?;
                 }
@@ -898,6 +963,28 @@ impl X86_64Backend {
             return Ok(());
         }
 
+        if matches!(raw_name, "Some" | "Ok" | "Err") {
+            // Option/Result constructors: box the payload.
+            let tag = if raw_name == "Err" { 0 } else { 1 };
+            let arg = split_args(args_inner)
+                .first()
+                .map(|s| norm(s))
+                .unwrap_or_else(|| "0".to_string());
+            let arg_slot = st.slot(&arg)?;
+            asm.push_str(&format!("    mov {}, {}\n", ARG_REGS[0], tag));
+            asm.push_str(&format!(
+                "    mov {}, qword ptr {}\n",
+                ARG_REGS[1], mem(arg_slot)
+            ));
+            asm.push_str("    call lo_box\n");
+            if let Some(lhs) = lhs {
+                let dst = st.alloc_slot(lhs)?;
+                asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
+                st.reg_ty.insert(lhs.to_string(), XTy::Int);
+            }
+            return Ok(());
+        }
+
         if matches!(
             raw_name,
             "alloc_qubit" | "H" | "CNOT" | "KW_MEASURE" | "measure"
@@ -1158,6 +1245,12 @@ impl Backend for X86_64Backend {
             .join("../../stdlib/thread/thread_kernels.c");
         if kernels_path.exists() {
             args.push(kernels_path.to_str().unwrap());
+        }
+        // Link option/result kernels (lo_box) - same C file as C/LLVM.
+        let option_kernels_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../stdlib/core/option_kernels.c");
+        if option_kernels_path.exists() {
+            args.push(option_kernels_path.to_str().unwrap());
         }
         let status = Command::new(clang_path)
             .args(&args)

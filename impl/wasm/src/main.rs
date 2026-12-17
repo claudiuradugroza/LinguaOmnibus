@@ -818,8 +818,12 @@ struct Lowerer<'a> {
 const PRINT_STR_IDX: u32 = 1;
 const PRINT_I64_IDX: u32 = 2;
 const PRINT_F64_IDX: u32 = 3;
+const LO_BOX_IDX: u32 = 4;
 /// First index available for user functions.
-const FIRST_USER_FN_IDX: u32 = 4;
+const FIRST_USER_FN_IDX: u32 = 5;
+/// Bump-allocator cell: heap pointer stored as 4 LE bytes in linear memory.
+const HEAP_PTR_ADDR: i32 = 63000;
+const HEAP_START: u32 = 80000;
 
 /// Where an instruction sits while a labelled body is being lowered.
 struct BodyCtx<'a> {
@@ -1122,6 +1126,65 @@ impl<'a> Lowerer<'a> {
                 ctx.push(Instr::LocalSet(idx));
                 ctx.str_len.insert(lhs.to_string(), len);
             }
+            "const.null" => {
+                // None: option/result representation is i64 0.
+                let idx = ctx.reg(lhs, ValType::I64)?;
+                ctx.push(Instr::I64Const(0));
+                ctx.push(Instr::LocalSet(idx));
+            }
+            "cast" => {
+                // `%r = cast %x as option<i32>` boxes the value (tag 1).
+                let rest = rhs["cast".len()..].trim();
+                let parts: Vec<&str> = rest.splitn(3, ' ').collect();
+                if parts.len() < 3 || parts[1] != "as" {
+                    return Err(WasmError::Parse(format!("malformed cast: {}", lt)));
+                }
+                let target = parts[2].trim();
+                if target.starts_with("option<") || target.starts_with("result<") {
+                    let src = norm(parts[0]);
+                    let (src_idx, _) = ctx.get_reg(&src)?;
+                    let idx = ctx.reg(lhs, ValType::I64)?;
+                    ctx.push(Instr::I32Const(1));
+                    ctx.push(Instr::LocalGet(src_idx));
+                    ctx.push(Instr::Call(LO_BOX_IDX));
+                    ctx.push(Instr::LocalSet(idx));
+                } else {
+                    return Err(WasmError::Unsupported(format!(
+                        "cast to a non-option/result type: {}",
+                        lt
+                    )));
+                }
+            }
+            "try" => {
+                // TYPE-035 propagation: return the operand when it is
+                // None/Err, otherwise extract the payload.
+                let src = norm(rhs["try".len()..].trim());
+                let (src_idx, _) = ctx.get_reg(&src)?;
+                let idx = ctx.reg(lhs, ValType::I64)?;
+                // null -> propagate
+                ctx.push(Instr::LocalGet(src_idx));
+                ctx.push(Instr::Un(UnOp::I64Eqz));
+                ctx.push(Instr::If(
+                    vec![Instr::LocalGet(src_idx), Instr::Return],
+                    vec![],
+                ));
+                // tag == 0 -> propagate
+                ctx.push(Instr::LocalGet(src_idx));
+                ctx.push(Instr::Un(UnOp::I32WrapI64));
+                ctx.push(Instr::Mem(MemOp::I32Load, 0));
+                ctx.push(Instr::Un(UnOp::I32Eqz));
+                ctx.push(Instr::If(
+                    vec![Instr::LocalGet(src_idx), Instr::Return],
+                    vec![],
+                ));
+                // payload
+                ctx.push(Instr::LocalGet(src_idx));
+                ctx.push(Instr::Un(UnOp::I32WrapI64));
+                ctx.push(Instr::I32Const(8));
+                ctx.push(Instr::Op(Op::I32Add));
+                ctx.push(Instr::Mem(MemOp::I64Load, 0));
+                ctx.push(Instr::LocalSet(idx));
+            }
             "alloca" => {
                 let ty_raw = parts.get(1).copied().unwrap_or("i32");
                 if ty_raw.starts_with('[') {
@@ -1359,6 +1422,31 @@ impl<'a> Lowerer<'a> {
             return Ok(());
         }
 
+        if matches!(fname.as_str(), "Some" | "Ok" | "Err") {
+            // Option/Result constructors: box the payload.
+            let tag: i32 = if fname == "Err" { 0 } else { 1 };
+            let arg = arg_regs.first().cloned().ok_or_else(|| {
+                WasmError::Unsupported(format!("{} requires an argument", fname))
+            })?;
+            let (arg_idx, arg_ty) = ctx.get_reg(&arg)?;
+            ctx.push(Instr::I32Const(tag));
+            ctx.push(Instr::LocalGet(arg_idx));
+            // The boxed payload is always i64.
+            match arg_ty {
+                ValType::I32 => ctx.push(Instr::Un(UnOp::I64ExtendI32U)),
+                ValType::F64 => ctx.push(Instr::Un(UnOp::I64ReinterpretF64)),
+                ValType::I64 => {}
+            }
+            ctx.push(Instr::Call(LO_BOX_IDX));
+            if let Some(lhs) = lhs {
+                let idx = ctx.reg(lhs, ValType::I64)?;
+                ctx.push(Instr::LocalSet(idx));
+            } else {
+                ctx.push(Instr::Drop);
+            }
+            return Ok(());
+        }
+
         let fidx = *self.fn_indices.get(&fname).ok_or_else(|| {
             WasmError::Unsupported(format!(
                 "call to '{}': extern/builtin calls are not supported by the wasm backend \
@@ -1530,8 +1618,45 @@ impl<'a> Lowerer<'a> {
         Ok(ctx.into_func("print_i64", None, 1, vec![]))
     }
 
-    fn helper_print_f64(&self) -> Result<Func, WasmError> {
-        // Best effort: print the raw bit pattern as an integer.
+    /// Box a payload: returns a pointer to { i32 tag; i32 pad; i64 payload }
+    /// allocated with a bump allocator in linear memory (0 is never returned
+    /// for a successful allocation).
+    fn helper_lo_box(&self) -> Result<Func, WasmError> {
+        let mut ctx = FnCtx::new(&[
+            (ValType::I32, "tag".to_string()),
+            (ValType::I64, "payload".to_string()),
+        ]);
+        let p = ctx.declare("p", ValType::I32)?;
+        let tag = ctx.idx("tag")?;
+        let payload = ctx.idx("payload")?;
+
+        // p = load(HEAP_PTR_ADDR)
+        ctx.push(Instr::I32Const(HEAP_PTR_ADDR));
+        ctx.push(Instr::Mem(MemOp::I32Load, 0));
+        ctx.push(Instr::LocalSet(p));
+        // store tag at p
+        ctx.push(Instr::LocalGet(p));
+        ctx.push(Instr::LocalGet(tag));
+        ctx.push(Instr::Mem(MemOp::I32Store, 0));
+        // store payload at p + 8
+        ctx.push(Instr::LocalGet(p));
+        ctx.push(Instr::I32Const(8));
+        ctx.push(Instr::Op(Op::I32Add));
+        ctx.push(Instr::LocalGet(payload));
+        ctx.push(Instr::Mem(MemOp::I64Store, 0));
+        // bump the heap pointer by 16
+        ctx.push(Instr::I32Const(HEAP_PTR_ADDR));
+        ctx.push(Instr::LocalGet(p));
+        ctx.push(Instr::I32Const(16));
+        ctx.push(Instr::Op(Op::I32Add));
+        ctx.push(Instr::Mem(MemOp::I32Store, 0));
+        // return i64.extend_i32_u(p)
+        ctx.push(Instr::LocalGet(p));
+        ctx.push(Instr::Un(UnOp::I64ExtendI32U));
+        Ok(ctx.into_func("lo_box", None, 2, vec![ValType::I64]))
+    }
+
+    fn helper_print_f64(&self) -> Result<Func, WasmError> {        // Best effort: print the raw bit pattern as an integer.
         let mut ctx = FnCtx::new(&[(ValType::F64, "f".to_string())]);
         let f = ctx.idx("f")?;
         ctx.push(Instr::LocalGet(f));
@@ -1773,6 +1898,7 @@ fn build_module(lir_source: &str) -> Result<Module, WasmError> {
         lowerer.helper_print_str()?,
         lowerer.helper_print_i64()?,
         lowerer.helper_print_f64()?,
+        lowerer.helper_lo_box()?,
     ];
     for d in &decls {
         funcs.push(lowerer.lower_function(
@@ -1800,7 +1926,7 @@ fn build_module(lir_source: &str) -> Result<Module, WasmError> {
     funcs.push(start_ctx.into_func("_start", Some("_start".to_string()), 0, vec![]));
 
     // ---- data segments ----
-    let data = strings
+    let mut data: Vec<(i32, Vec<u8>)> = strings
         .iter()
         .map(|s| {
             let mut bytes = s.as_bytes().to_vec();
@@ -1808,6 +1934,8 @@ fn build_module(lir_source: &str) -> Result<Module, WasmError> {
             (string_offsets[s], bytes)
         })
         .collect();
+    // Initial heap pointer for the lo_box bump allocator.
+    data.push((HEAP_PTR_ADDR, HEAP_START.to_le_bytes().to_vec()));
 
     Ok(Module { funcs, data })
 }

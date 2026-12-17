@@ -47,7 +47,7 @@ reproduced here for convenience; `docs/STATUS.md` is the source of truth.
 | Cross-language LIR parity | `verify-lir-parity.py` | **22 / 22** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **22 / 22** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **115 agree**, 11 skipped |
-| C vs native x86_64 behavior | `verify-x86_64.py` | **97 agree**, 23 skipped |
+| C vs native x86_64 behavior | `verify-x86_64.py` | **99 agree**, 27 skipped |
 | `loc check` over examples | `loc check` loop | **126 / 126** files |
 | UTF-8 validity | `verify-utf8.py` | **728 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
@@ -374,10 +374,10 @@ The following are explicitly **not** guaranteed today:
     function (`combine$string`, `combine$i32`) with the type parameters
     substituted, so type-directed operations (string concatenation vs integer
     addition) are chosen per instantiation. The `?` operator has TYPE-035 typing,
-    GRAM-024 statement-tail checking, and runnable propagation on the C
-    and LLVM backends (boxed Option/Result; early return on None/Err,
-    verified by `ci/verify-option-try.py` and backend equivalence).
-    x86_64/WASM reject `try` explicitly.
+    GRAM-024 statement-tail checking, and runnable propagation on all four
+    backends (boxed Option/Result; early return on None/Err, verified by
+    `ci/verify-option-try.py`, backend equivalence, the WASM checks and the
+    x86_64 equivalence run).
     Error codes for ownership, lifetime and effect errors use the M/E prefixes
     of SPEC-04/05 (e.g. M0101_use_after_move); SPEC-03 was aligned to the same
     codes on 2026-12-16.

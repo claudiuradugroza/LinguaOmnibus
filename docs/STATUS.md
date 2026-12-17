@@ -44,7 +44,7 @@ check requires `clang` as the assembler/linker driver.
 | Cross-language LIR parity | `verify-lir-parity.py` | **22 / 22** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **22 / 22** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **115 agree**, 11 skipped |
-| C vs native x86_64 behavior | `verify-x86_64.py` | **97 agree**, 23 skipped |
+| C vs native x86_64 behavior | `verify-x86_64.py` | **99 agree**, 27 skipped |
 | `loc check` over examples | `loc check` loop | **126 / 126** files |
 | UTF-8 validity | `verify-utf8.py` | **728 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
@@ -67,7 +67,7 @@ check requires `clang` as the assembler/linker driver.
 | LIR (`emit-lir`) | ⚠️ Partial | Deterministic registers, type annotations |
 | C backend | ✅ Functional | Supported core: scalars, strings, functions, recursion, loops, branches, arrays, closures, quantum; typed `printf` |
 | LLVM backend | ✅ Functional (core) | Same supported core as C |
-| x86_64 native backend | ✅ Functional (scalar core) | 35-example equivalence; scalars, strings, functions (≤4 params), recursion, loops, branches; rejects arrays/aggregates/quantum explicitly |
+| x86_64 native backend | ✅ Functional (scalar core) | 99-example equivalence; scalars, strings, option/result with `?`, functions (≤4 params), recursion, loops, branches; rejects arrays/aggregates/quantum explicitly |
 | OpenQASM 3.0 emitter | ✅ Functional (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build` |
 | WASM | ✅ Functional (core, wasm32-wasi) | Direct wasm32 binary encoding (no external assembler); `WebAssembly.validate` + WASI run verified by `verify-wasm.py`; arrays/closures/quantum rejected explicitly |
 | ARM64 scalar emission | ✅ Implemented (not runnable) | AArch64 AAPCS64; `clang -c` syntax checks where target available; no QEMU/cross-linker |

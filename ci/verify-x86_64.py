@@ -38,6 +38,8 @@ SUPPORTED_STEMS = {
     "structs",
     "arrays",
     "visitor",
+    "option-try",
+    "result-try",
 }
 RUN_TIMEOUT = 10  # seconds
 

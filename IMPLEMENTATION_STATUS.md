@@ -13,7 +13,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | Cross-language LIR parity | **22 / 22** groups |
 | Cross-language AST/LIR parity | **22 / 22** groups |
 | C vs LLVM backend equivalence | **115 agree**, 11 skipped |
-| C vs native x86_64 equivalence | **97 agree**, 23 skipped |
+| C vs native x86_64 equivalence | **99 agree**, 27 skipped |
 | `loc check` over examples | **126 / 126** files |
 | UTF-8 validity | **728 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
@@ -29,7 +29,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | LIR (`emit-lir`) | Yes | Partial | Partial |
 | C backend | Yes | Yes | Yes (supported core) |
 | LLVM backend | Yes | Partial | Partial (supported core) |
-| x86_64 native backend | Yes | Partial | Yes (35-example C equivalence subset; scalars, strings, functions ≤4 params, recursion, loops, branches) |
+| x86_64 native backend | Yes | Partial | Yes (99-example C equivalence subset; scalars, strings, option/result with `?`, functions ≤4 params, recursion, loops, branches) |
 | OpenQASM 3.0 emitter | Yes | Yes | Partial (Bell circuit) |
 | WASM backend | Yes | Yes (core) | Yes (direct wasm32 binary; validated + run under WASI; scalars, loops, branches, calls, print; arrays/closures/quantum rejected) |
 | ARM64 scalar emission | Partial | Scalar emission only | Yes (instruction patterns; clang `-c` where target available; no QEMU/cross-linker; rejects arrays/floats/quantum; not runnable) |

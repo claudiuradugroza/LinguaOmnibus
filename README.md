@@ -33,7 +33,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 | Cross-language AST/LIR parity over examples | **22 / 22 groups** (hello-world: 9 languages) |
 | Language packs exercised end-to-end | **9** (en, ro, de, ja, es, ru, fr, ar, zh) of 30 |
 | Backend equivalence C ↔ LLVM | **115 examples agree**, 11 outside the subset, 0 disagreements |
-| Backend equivalence C ↔ native x86_64 | **97 examples agree**, 23 outside the subset, 0 disagreements |
+| Backend equivalence C ↔ native x86_64 | **99 examples agree**, 27 outside the subset, 0 disagreements |
 | WASM backend (`WebAssembly.validate` + WASI run) | **12 / 12 checks** |
 | UTF-8 validity | **728 files**, no BOM/mojibake |
 
@@ -77,7 +77,7 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 
 - **142 tests** — 115 conformance + 27 negative, all passing (`lotest`)
 - **Cross-language parity** — 22 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
-- **Backend equivalence** — C and LLVM agree on stdout and exit code for 115 supported-core examples; C and native x86_64 agree on 97 scalar-core examples
+- **Backend equivalence** — C and LLVM agree on stdout and exit code for 115 supported-core examples; C and native x86_64 agree on 99 scalar-core examples
 - **30 language packs** — English, Romanian, French, Arabic, Chinese, Russian, German, Japanese, and Spanish are exercised by examples; 21 packs have translated keywords only
 - **Arabic and Chinese** — parse, type-check, run, and print correct output; both are in the backend-equivalence set
 - **FFI** — `extern function` declarations are parsed and emitted; linking depends on the external symbols
@@ -236,9 +236,9 @@ summarizes; `docs/STATUS.md` is the source of truth.
 |---|---|---|
 | C → x86_64 | ✅ Functional | Reference backend; 115-example C/LLVM equivalence subset |
 | LLVM | ✅ Functional (core) | Same 41-example subset as C |
-| x86_64 native | ✅ Functional (scalar core) | 41-example equivalence; scalars, strings, functions (≤4 params), recursion, loops, branches |
+| x86_64 native | ✅ Functional (scalar core) | 99-example equivalence; scalars, strings, option/result with `?`, functions (≤4 params), recursion, loops, branches |
 | OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build` |
-| WASM | ✅ Functional (core, wasm32-wasi) | Direct wasm32 binary encoding (no external assembler); validated with `WebAssembly.validate` and run under WASI for scalars, loops, branches, calls, print; arrays/closures/quantum rejected explicitly |
+| WASM | ✅ Functional (core, wasm32-wasi) | Direct wasm32 binary encoding (no external assembler); validated with `WebAssembly.validate` and run under WASI for scalars, loops, branches, calls, print, option/result with `?`; arrays/closures/quantum rejected explicitly |
 | ARM64 | ✅ Scalar emission (not runnable) | AArch64 AAPCS64; `clang -c` where target available; no QEMU/cross-linker |
 | RISC-V | ✅ Scalar emission (not runnable) | RV64 LP64; `clang -c` where target available; no QEMU/cross-linker |
 | PowerPC | ✅ Scalar emission (not runnable) | PowerPC64 ELFv2; instruction patterns verified; no toolchain/QEMU |
