@@ -46,7 +46,7 @@ reproduced here for convenience; `docs/STATUS.md` is the source of truth.
 | Conformance + negative tests | `lotest` | **142 / 142 pass** (115 conformance, 27 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **22 / 22** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **22 / 22** groups |
-| C vs LLVM behavior | `verify-backend-equivalence.py` | **113 agree**, 13 skipped |
+| C vs LLVM behavior | `verify-backend-equivalence.py` | **115 agree**, 11 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **97 agree**, 23 skipped |
 | `loc check` over examples | `loc check` loop | **126 / 126** files |
 | UTF-8 validity | `verify-utf8.py` | **728 files valid**, no BOM/mojibake |
@@ -375,8 +375,9 @@ The following are explicitly **not** guaranteed today:
     substituted, so type-directed operations (string concatenation vs integer
     addition) are chosen per instantiation. The `?` operator has TYPE-035 typing,
     GRAM-024 statement-tail checking, and runnable propagation on the C
-    backend (boxed Option/Result; early return on None/Err, verified by
-    `ci/verify-option-try.py`). LLVM/x86_64/WASM reject `try` explicitly.
+    and LLVM backends (boxed Option/Result; early return on None/Err,
+    verified by `ci/verify-option-try.py` and backend equivalence).
+    x86_64/WASM reject `try` explicitly.
     Error codes for ownership, lifetime and effect errors use the M/E prefixes
     of SPEC-04/05 (e.g. M0101_use_after_move); SPEC-03 was aligned to the same
     codes on 2026-12-16.

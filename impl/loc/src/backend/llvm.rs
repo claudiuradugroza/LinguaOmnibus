@@ -736,6 +736,14 @@ impl<'a> FnGen<'a> {
                     to.ir()
                 ));
             }
+            (LlTy::Str, to) if to.is_int() => {
+                out.push_str(&format!(
+                    "  %{} = ptrtoint i8* %{} to {}\n",
+                    tmp,
+                    val,
+                    to.ir()
+                ));
+            }
             (LlTy::Ptr(from_inner), LlTy::Ptr(to_inner)) => {
                 if **from_inner == **to_inner {
                     return Ok(format!("%{}", val));
@@ -823,8 +831,69 @@ impl<'a> FnGen<'a> {
                     self.values.insert(lhs, LlTy::I32);
                 }
                 "const.null" => {
-                    out.push_str(&format!("  %{} = inttoptr i64 0 to i8*\n", lhs));
-                    self.values.insert(lhs, LlTy::Str);
+                    // None: the option/result representation uses 0.
+                    out.push_str(&format!("  %{} = add i64 0, 0\n", lhs));
+                    self.values.insert(lhs, LlTy::I64);
+                }
+                "cast" => {
+                    // `%r = cast %x as option<i32>` boxes the value (tag 1).
+                    let rest = rhs["cast".len()..].trim();
+                    let parts: Vec<&str> = rest.splitn(3, ' ').collect();
+                    if parts.len() < 3 || parts[1] != "as" {
+                        return Err(BackendError::ParseError(format!(
+                            "malformed cast: {}",
+                            line
+                        )));
+                    }
+                    let src = sanitize_reg(parts[0]);
+                    let target_raw = parts[2].trim();
+                    if target_raw.starts_with("option<") || target_raw.starts_with("result<") {
+                        let src_ty = self.value_type(&src)?;
+                        let src_expr = self.convert(out, &src, &src_ty, &LlTy::I64)?;
+                        out.push_str(&format!(
+                            "  %{} = call i64 @lo_box(i32 1, i64 {})\n",
+                            lhs, src_expr
+                        ));
+                        self.values.insert(lhs, LlTy::I64);
+                    } else {
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "cast to a non-option/result type: {}",
+                            line
+                        )));
+                    }
+                }
+                "try" => {
+                    // TYPE-035 propagation: return the operand when it is
+                    // None/Err, otherwise extract the payload.
+                    let src = sanitize_reg(rhs["try".len()..].trim());
+                    let src_ty = self.value_type(&src)?;
+                    let src_expr = self.convert(out, &src, &src_ty, &LlTy::I64)?;
+                    let uniq = self.fresh();
+                    let prop = format!("try_prop_{}", uniq);
+                    let chk = format!("try_chk_{}", uniq);
+                    let cont = format!("try_cont_{}", uniq);
+                    let isnull = format!("try_isnull_{}", uniq);
+                    let ptr = format!("try_ptr_{}", uniq);
+                    let p32 = format!("try_p32_{}", uniq);
+                    let tag = format!("try_tag_{}", uniq);
+                    let iserr = format!("try_iserr_{}", uniq);
+                    let payload = format!("try_payload_{}", uniq);
+                    out.push_str(&format!(
+                        "  %{isnull} = icmp eq i64 {src_expr}, 0\n \
+                         br i1 %{isnull}, label %{prop}, label %{chk}\n\
+                         {chk}:\n \
+                         %{ptr} = inttoptr i64 {src_expr} to i64*\n \
+                         %{p32} = bitcast i64* %{ptr} to i32*\n \
+                         %{tag} = load i32, i32* %{p32}\n \
+                         %{iserr} = icmp eq i32 %{tag}, 0\n \
+                         br i1 %{iserr}, label %{prop}, label %{cont}\n\
+                         {prop}:\n \
+                         ret i64 {src_expr}\n\
+                         {cont}:\n \
+                         %{payload} = getelementptr i64, i64* %{ptr}, i64 1\n \
+                         %{lhs} = load i64, i64* %{payload}\n"
+                    ));
+                    self.values.insert(lhs, LlTy::I64);
                 }
                 "alloca" => {
                     let ty = parse_ll_type(rhs["alloca".len()..].trim());
@@ -1716,6 +1785,27 @@ impl<'a> FnGen<'a> {
             return Ok(());
         }
 
+        if matches!(raw_name, "Some" | "Ok" | "Err") {
+            // Option/Result constructors: box the payload.
+            let tag = if raw_name == "Err" { 0 } else { 1 };
+            let arg = arg_names.first().cloned().unwrap_or_else(|| "0".to_string());
+            let arg_ty = self.value_type(&arg)?;
+            let arg_expr = self.convert(out, &arg, &arg_ty, &LlTy::I64)?;
+            if let Some(lhs) = lhs {
+                out.push_str(&format!(
+                    "  %{} = call i64 @lo_box(i32 {}, i64 {})\n",
+                    lhs, tag, arg_expr
+                ));
+                self.values.insert(lhs.to_string(), LlTy::I64);
+            } else {
+                out.push_str(&format!(
+                    "  call i64 @lo_box(i32 {}, i64 {})\n",
+                    tag, arg_expr
+                ));
+            }
+            return Ok(());
+        }
+
         let sig = self.sigs.get(raw_name).cloned();
         let sanitized = sanitize_ident(call_name);
         let c_func = if self.externs.contains(raw_name)
@@ -1806,6 +1896,7 @@ impl LlvmBackend {
         ir.push_str(QUANTUM_RUNTIME_LLVM);
         ir.push_str(STRING_RUNTIME_LLVM);
         ir.push_str(STRING_KERNELS_DECL_LLVM);
+        ir.push_str("declare i64 @lo_box(i32, i64)\n");
         ir.push_str(DB_RUNTIME_LLVM);
         ir.push('\n');
 
@@ -2067,6 +2158,8 @@ fn parse_ll_type(raw: &str) -> LlTy {
         "v4i32" => LlTy::Vec(4, Box::new(LlTy::I32)),
         "v8i32" => LlTy::Vec(8, Box::new(LlTy::I32)),
         "v2i64" => LlTy::Vec(2, Box::new(LlTy::I64)),
+        t if t.starts_with("option<") => LlTy::I64,
+        t if t.starts_with("result<") => LlTy::I64,
         _ => LlTy::Opaque,
     }
 }
@@ -2315,10 +2408,18 @@ impl Backend for LlvmBackend {
         let td = TempDir::new("loc-llvm")?;
         let ll_path = td.path().join("loc-out.ll");
         let bin_path = td.path().join("loc-out-llvm");
-        // Extended std.string kernels: the same C file the C backend embeds.
+        // Extended std.string kernels and option/result runtime: the same C
+        // files the C backend embeds.
         let kernels_path = td.path().join("string_kernels.c");
-        fs::write(&kernels_path, crate::backend::c::STRING_KERNELS_C)
-            .map_err(BackendError::IoError)?;
+        fs::write(
+            &kernels_path,
+            format!(
+                "{}{}",
+                crate::backend::c::STRING_KERNELS_C,
+                crate::backend::c::OPTION_RUNTIME_C
+            ),
+        )
+        .map_err(BackendError::IoError)?;
         fs::write(&ll_path, &ir).map_err(BackendError::IoError)?;
         let mut compiled = false;
         for compiler in crate::backend::compiler_candidates() {

@@ -19,18 +19,9 @@ use std::process::Command;
 /// compiles and links the same C file next to its IR.
 pub const STRING_KERNELS_C: &str = include_str!("../../../../stdlib/string/string_kernels.c");
 
-/// option<T>/result<T, E> representation: 0 = None, otherwise a pointer to
-/// { int32_t tag; int32_t pad; int64_t payload } (tag 0 = None/Err, 1 = Some/Ok).
-const OPTION_RUNTIME_C: &str = r#"
-static int64_t lo_box(int32_t tag, int64_t payload) {
-    int64_t* p = (int64_t*)malloc(16);
-    if (!p) return 0;
-    ((int32_t*)p)[0] = tag;
-    ((int32_t*)p)[1] = 0;
-    p[1] = payload;
-    return (int64_t)(intptr_t)p;
-}
-"#;
+/// option<T>/result<T, E> runtime: shared C source (lo_box), linked by both
+/// the C and LLVM backends.
+pub const OPTION_RUNTIME_C: &str = include_str!("../../../../stdlib/core/option_kernels.c");
 
 /// Embedded string kernels for `std.string`. Returned strings are freshly
 /// allocated (never freed in spec-0.1; process-lifetime allocations).

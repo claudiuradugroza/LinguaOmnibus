@@ -43,7 +43,7 @@ check requires `clang` as the assembler/linker driver.
 | Conformance + negative tests | `lotest` | **142 / 142 pass** (115 conformance, 27 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **22 / 22** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **22 / 22** groups |
-| C vs LLVM behavior | `verify-backend-equivalence.py` | **113 agree**, 13 skipped |
+| C vs LLVM behavior | `verify-backend-equivalence.py` | **115 agree**, 11 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **97 agree**, 23 skipped |
 | `loc check` over examples | `loc check` loop | **126 / 126** files |
 | UTF-8 validity | `verify-utf8.py` | **728 files valid**, no BOM/mojibake |

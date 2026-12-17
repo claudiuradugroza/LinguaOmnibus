@@ -32,7 +32,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 | Cross-language AST parity (27 programs × 7 languages) | **189 variants, 27/27 groups identical** |
 | Cross-language AST/LIR parity over examples | **22 / 22 groups** (hello-world: 9 languages) |
 | Language packs exercised end-to-end | **9** (en, ro, de, ja, es, ru, fr, ar, zh) of 30 |
-| Backend equivalence C ↔ LLVM | **113 examples agree**, 13 outside the subset, 0 disagreements |
+| Backend equivalence C ↔ LLVM | **115 examples agree**, 11 outside the subset, 0 disagreements |
 | Backend equivalence C ↔ native x86_64 | **97 examples agree**, 23 outside the subset, 0 disagreements |
 | WASM backend (`WebAssembly.validate` + WASI run) | **12 / 12 checks** |
 | UTF-8 validity | **728 files**, no BOM/mojibake |
@@ -77,7 +77,7 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 
 - **142 tests** — 115 conformance + 27 negative, all passing (`lotest`)
 - **Cross-language parity** — 22 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
-- **Backend equivalence** — C and LLVM agree on stdout and exit code for 113 supported-core examples; C and native x86_64 agree on 97 scalar-core examples
+- **Backend equivalence** — C and LLVM agree on stdout and exit code for 115 supported-core examples; C and native x86_64 agree on 97 scalar-core examples
 - **30 language packs** — English, Romanian, French, Arabic, Chinese, Russian, German, Japanese, and Spanish are exercised by examples; 21 packs have translated keywords only
 - **Arabic and Chinese** — parse, type-check, run, and print correct output; both are in the backend-equivalence set
 - **FFI** — `extern function` declarations are parsed and emitted; linking depends on the external symbols
@@ -234,7 +234,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 
 | Backend | Status | Notes |
 |---|---|---|
-| C → x86_64 | ✅ Functional | Reference backend; 111-example C/LLVM equivalence subset |
+| C → x86_64 | ✅ Functional | Reference backend; 115-example C/LLVM equivalence subset |
 | LLVM | ✅ Functional (core) | Same 41-example subset as C |
 | x86_64 native | ✅ Functional (scalar core) | 41-example equivalence; scalars, strings, functions (≤4 params), recursion, loops, branches |
 | OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build` |
@@ -320,7 +320,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | arrays | EN, RO, DE, JA, ES, RU | `alloca [elem; len]`, per-element `store`, typed `index`; C/LLVM/x86_64 agree |
 | structs | EN, RO, DE, JA, ES, RU | Struct declarations |
 | enums | EN, RO, DE, JA, ES, RU | Enum declarations |
-| option-result | EN, RO, DE, JA, ES, RU | Option and Result types; `option-try-en`/`result-try-en` prove `?` early-return on the C backend |
+| option-result | EN, RO, DE, JA, ES, RU | Option and Result types; `option-try-en`/`result-try-en` prove `?` early-return on C and LLVM |
 | quantum | EN, RO, DE, JA, ES, RU | Deterministic state-vector simulator; effect.enter/exit quantum, alloc_qubit, H, CNOT, measure |
 | bell-circuit | EN, RO, DE, JA, ES, RU | Bell state; verified with the QASM emitter |
 | database | EN, RO, DE, JA, ES, RU | Database query syntax |

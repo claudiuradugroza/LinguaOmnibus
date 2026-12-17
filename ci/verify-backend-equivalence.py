@@ -46,6 +46,8 @@ SUPPORTED_STEMS = {
     "match",
     "strings",
     "generics",
+    "option-try",
+    "result-try",
     "quantum",
     "bell",
 }
