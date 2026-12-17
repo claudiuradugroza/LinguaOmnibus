@@ -1,0 +1,15 @@
+#lingua: RO
+importă std.string
+
+funcție main() returnează Unit:
+    variabilă s: string = "  Lingua Omnibus  "
+    variabilă curat: string = trim(s)
+    print(curat)
+    print(len(curat))
+    print(index_of(curat, "Omnibus"))
+    print(substring(curat, 0, 6))
+    print(repeat("ab", 3))
+    print(char_at(curat, 0))
+    print(to_string(12345))
+    print(parse_int("678"))
+    returnează ()

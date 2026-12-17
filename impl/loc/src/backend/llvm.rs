@@ -10,6 +10,18 @@ use std::fs;
 use std::process::Command;
 
 /// Embedded string kernels for `std.string` (mirrors `STRING_RUNTIME_C`).
+/// Extended std.string kernels (stdlib/string/string_kernels.c) are compiled
+/// and linked next to the IR; these are their declarations.
+const STRING_KERNELS_DECL_LLVM: &str = r#"
+declare i8* @lo_str_trim(i8*)
+declare i32 @lo_str_index_of(i8*, i8*)
+declare i8* @lo_str_substring(i8*, i32, i32)
+declare i8* @lo_str_repeat(i8*, i32)
+declare i32 @lo_str_char_at(i8*, i32)
+declare i8* @lo_i64_to_str(i64)
+declare i32 @lo_str_parse_int(i8*)
+"#;
+
 /// `lo_str_contains` returns i1 for LLVM (`bool` in LIR); C uses int.
 const STRING_RUNTIME_LLVM: &str = r#"
 declare i64 @strlen(i8*)
@@ -1598,6 +1610,13 @@ impl<'a> FnGen<'a> {
             "contains" => "lo_str_contains",
             "to_upper" => "lo_str_to_upper",
             "to_lower" => "lo_str_to_lower",
+            "trim" => "lo_str_trim",
+            "index_of" => "lo_str_index_of",
+            "substring" => "lo_str_substring",
+            "repeat" => "lo_str_repeat",
+            "char_at" => "lo_str_char_at",
+            "to_string" => "lo_i64_to_str",
+            "parse_int" => "lo_str_parse_int",
             // std.db
             "db_create_table" => "lo_db_create_table",
             "db_insert" => "lo_db_insert",
@@ -1703,6 +1722,7 @@ impl<'a> FnGen<'a> {
             let target = sig
                 .as_ref()
                 .and_then(|s| s.params.get(i).map(|(ty, _)| ty.clone()))
+                .or_else(|| stdlib_kernel_param(raw_name, i))
                 .unwrap_or(actual.clone());
             let expr = self.convert(out, arg, &actual, &target)?;
             call_args.push(format!("{} {}", target.ir(), expr));
@@ -1710,7 +1730,9 @@ impl<'a> FnGen<'a> {
 
         let ret = sig.as_ref().map(|s| s.ret.clone()).unwrap_or_else(|| match raw_name {
             "len" => LlTy::I32,
-            "concat" | "to_upper" | "to_lower" => LlTy::Str,
+            "concat" | "to_upper" | "to_lower" | "trim" | "substring" | "repeat"
+            | "to_string" => LlTy::Str,
+            "index_of" | "parse_int" | "char_at" => LlTy::I32,
             "contains" => LlTy::I1,
             // std.db
             "db_create_table" | "db_insert" | "db_update" | "db_delete" => LlTy::I1,
@@ -1721,6 +1743,13 @@ impl<'a> FnGen<'a> {
         if let Some(lhs) = lhs {
             if ret == LlTy::Void {
                 out.push_str(&format!("  {}\n", call));
+            } else if raw_name == "char_at" {
+                // The kernel returns i32; track the result as a char (i8) so
+                // printing matches the C backend (%c).
+                let tmp = self.fresh();
+                out.push_str(&format!("  %{} = {}\n", tmp, call));
+                out.push_str(&format!("  %{} = trunc i32 %{} to i8\n", lhs, tmp));
+                self.values.insert(lhs.to_string(), LlTy::I8);
             } else {
                 out.push_str(&format!("  %{} = {}\n", lhs, call));
                 self.values.insert(lhs.to_string(), ret);
@@ -1765,6 +1794,7 @@ impl LlvmBackend {
         ir.push_str("declare void @llvm.memcpy.p0i8.p0i8.i64(i8*, i8*, i64, i1)\n");
         ir.push_str(QUANTUM_RUNTIME_LLVM);
         ir.push_str(STRING_RUNTIME_LLVM);
+        ir.push_str(STRING_KERNELS_DECL_LLVM);
         ir.push_str(DB_RUNTIME_LLVM);
         ir.push('\n');
 
@@ -2077,11 +2107,24 @@ fn split_args(s: &str) -> Vec<&str> {
         .collect()
 }
 
+/// Expected parameter type for the shared std.string kernels, by position.
+fn stdlib_kernel_param(name: &str, i: usize) -> Option<LlTy> {
+    let tys: &[LlTy] = match name {
+        "trim" => &[LlTy::Str],
+        "index_of" => &[LlTy::Str, LlTy::Str],
+        "substring" => &[LlTy::Str, LlTy::I32, LlTy::I32],
+        "repeat" | "char_at" => &[LlTy::Str, LlTy::I32],
+        "to_string" => &[LlTy::I64],
+        "parse_int" => &[LlTy::Str],
+        _ => return None,
+    };
+    tys.get(i).cloned()
+}
+
 fn sanitize_ident(name: &str) -> String {
     name.trim()
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
-        .collect()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })        .collect()
 }
 
 fn sanitize_reg(r: &str) -> String {
@@ -2261,6 +2304,10 @@ impl Backend for LlvmBackend {
         let td = TempDir::new("loc-llvm")?;
         let ll_path = td.path().join("loc-out.ll");
         let bin_path = td.path().join("loc-out-llvm");
+        // Extended std.string kernels: the same C file the C backend embeds.
+        let kernels_path = td.path().join("string_kernels.c");
+        fs::write(&kernels_path, crate::backend::c::STRING_KERNELS_C)
+            .map_err(BackendError::IoError)?;
         fs::write(&ll_path, &ir).map_err(BackendError::IoError)?;
         let mut compiled = false;
         for compiler in crate::backend::compiler_candidates() {
@@ -2268,6 +2315,9 @@ impl Backend for LlvmBackend {
                 "-x",
                 "ir",
                 ll_path.to_str().unwrap(),
+                "-x",
+                "c",
+                kernels_path.to_str().unwrap(),
                 "-o",
                 bin_path.to_str().unwrap(),
                 "-O3",
@@ -2280,7 +2330,10 @@ impl Backend for LlvmBackend {
             #[cfg(target_os = "windows")]
             {
                 args.push("-fuse-ld=lld");
-                args.push("-Wl,--subsystem:console");
+                args.push("-Wl,/SUBSYSTEM:CONSOLE");
+                // The explicit host triple is intentional; clang adds its
+                // MSVC toolchain version and overrides it.
+                args.push("-Wno-override-module");
             }
             let result = Command::new(compiler).args(&args).status();
             match result {

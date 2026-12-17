@@ -84,6 +84,13 @@ Table — std.string API:
 | contains | (s: string, sub: string) -> bool | substring |
 | to_upper | (s: string) -> string | ASCII letters upcased, UTF-8 preserved |
 | to_lower | (s: string) -> string | ASCII letters lowered, UTF-8 preserved |
+| trim | (s: string) -> string | strip leading/trailing ASCII whitespace (extension) |
+| index_of | (s: string, sub: string) -> int32 | code-point index of first occurrence, -1 if absent (extension) |
+| substring | (s: string, start: int32, len: int32) -> string | len code points from start (extension) |
+| repeat | (s: string, n: int32) -> string | s repeated n times (extension) |
+| char_at | (s: string, i: int32) -> char | i-th Unicode code point (extension) |
+| to_string | (n: int32) -> string | decimal representation (extension) |
+| parse_int | (s: string) -> int32 | parse decimal, 0 when no digits (extension) |
 
 Table — std.db API:
 

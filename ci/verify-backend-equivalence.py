@@ -44,6 +44,7 @@ SUPPORTED_STEMS = {
     "borrow",
     "closure",
     "match",
+    "strings",
     "quantum",
     "bell",
 }

@@ -15,6 +15,10 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::process::Command;
 
+/// Extended std.string kernels shared with the LLVM backend; the LLVM backend
+/// compiles and links the same C file next to its IR.
+pub const STRING_KERNELS_C: &str = include_str!("../../../../stdlib/string/string_kernels.c");
+
 /// Embedded string kernels for `std.string`. Returned strings are freshly
 /// allocated (never freed in spec-0.1; process-lifetime allocations).
 const STRING_RUNTIME_C: &str = r#"
@@ -57,26 +61,8 @@ static char* lo_char_to_str(int32_t cp) {
     return out;
 }
 
-/* i-th Unicode code point of a UTF-8 string (TYPE-004: char is a code point). */
-static int32_t lo_str_char_at(const char* s, int32_t idx) {
-    const unsigned char* p;
-    int32_t n = 0;
-    if (!s || idx < 0) return 0;
-    p = (const unsigned char*)s;
-    while (*p) {
-        int32_t cp;
-        int32_t bytes;
-        if (*p < 0x80) { cp = *p; bytes = 1; }
-        else if ((*p >> 5) == 0x6) { cp = ((*p & 0x1F) << 6) | (p[1] & 0x3F); bytes = 2; }
-        else if ((*p >> 4) == 0xE) { cp = ((*p & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F); bytes = 3; }
-        else if ((*p >> 3) == 0x1E) { cp = ((*p & 0x07) << 18) | ((p[1] & 0x3F) << 12) | ((p[2] & 0x3F) << 6) | (p[3] & 0x3F); bytes = 4; }
-        else { cp = *p; bytes = 1; }
-        if (n == idx) return cp;
-        p += bytes;
-        n++;
-    }
-    return 0;
-}
+/* i-th Unicode code point of a UTF-8 string: lo_str_char_at is provided by
+   the shared std.string kernels (stdlib/string/string_kernels.c). */
 
 static int lo_str_contains(const char* s, const char* sub) {
     if (!s || !sub) return 0;
@@ -356,6 +342,7 @@ impl CBackend {
         );
         header.push_str(QUANTUM_RUNTIME_C);
         header.push_str(STRING_RUNTIME_C);
+        header.push_str(STRING_KERNELS_C);
         header.push_str(DB_RUNTIME_C);
         header
     }
@@ -1200,6 +1187,13 @@ impl CBackend {
             "contains" => "lo_str_contains",
             "to_upper" => "lo_str_to_upper",
             "to_lower" => "lo_str_to_lower",
+            "trim" => "lo_str_trim",
+            "index_of" => "lo_str_index_of",
+            "substring" => "lo_str_substring",
+            "repeat" => "lo_str_repeat",
+            "char_at" => "lo_str_char_at",
+            "to_string" => "lo_i64_to_str",
+            "parse_int" => "lo_str_parse_int",
             // std.db
             "db_create_table" => "lo_db_create_table",
             "db_insert" => "lo_db_insert",
@@ -1263,8 +1257,10 @@ impl CBackend {
             .get(raw_name)
             .map(|s| s.ret.clone())
             .unwrap_or_else(|| match raw_name {
-                "len" => CType::I32,
-                "concat" | "to_upper" | "to_lower" => CType::Str,
+                "len" | "index_of" | "parse_int" => CType::I32,
+                "concat" | "to_upper" | "to_lower" | "trim" | "substring" | "repeat"
+                | "to_string" => CType::Str,
+                "char_at" => CType::Char,
                 "contains" => CType::Bool,
                 // std.db
                 "db_create_table" | "db_insert" | "db_update" | "db_delete" => CType::Bool,

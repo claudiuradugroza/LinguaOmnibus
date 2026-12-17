@@ -1,0 +1,15 @@
+#lingua: EN
+import std.string
+
+function main() returns Unit:
+    var s: string = "  Lingua Omnibus  "
+    var trimmed: string = trim(s)
+    print(trimmed)
+    print(len(trimmed))
+    print(index_of(trimmed, "Omnibus"))
+    print(substring(trimmed, 0, 6))
+    print(repeat("ab", 3))
+    print(char_at(trimmed, 0))
+    print(to_string(12345))
+    print(parse_int("678"))
+    return ()

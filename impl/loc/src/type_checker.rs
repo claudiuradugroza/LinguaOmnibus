@@ -1267,9 +1267,10 @@ impl TypeChecker {
                     "write_file" | "c_write_file" => Type::Unit,
                     "file_size" | "file_exists" => Type::Int32,
                     // std.string
-                    "len" => Type::Int32,
-                    "concat" => Type::String,
+                    "len" | "index_of" | "parse_int" => Type::Int32,
+                    "concat" | "trim" | "substring" | "repeat" | "to_string" => Type::String,
                     "contains" => Type::Bool,
+                    "char_at" => Type::Char,
                     "to_upper" | "to_lower" => Type::String,
                     // std.db
                     "db_create_table" | "db_insert" | "db_update" | "db_delete" => Type::Bool,

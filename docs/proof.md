@@ -44,12 +44,12 @@ reproduced here for convenience; `docs/STATUS.md` is the source of truth.
 | Check | Command | Result (2026-12-16) |
 |---|---|---|
 | Conformance + negative tests | `lotest` | **142 / 142 pass** (115 conformance, 27 negative) |
-| Cross-language LIR parity | `verify-lir-parity.py` | **20 / 20** multi-language groups |
-| Cross-language AST/LIR parity | `verify-semantic-parity.py` | **20 / 20** groups |
-| C vs LLVM behavior | `verify-backend-equivalence.py` | **109 agree**, 11 skipped |
+| Cross-language LIR parity | `verify-lir-parity.py` | **21 / 21** multi-language groups |
+| Cross-language AST/LIR parity | `verify-semantic-parity.py` | **21 / 21** groups |
+| C vs LLVM behavior | `verify-backend-equivalence.py` | **111 agree**, 11 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **97 agree**, 23 skipped |
-| `loc check` over examples | `loc check` loop | **120 / 120** files |
-| UTF-8 validity | `verify-utf8.py` | **716 files valid**, no BOM/mojibake |
+| `loc check` over examples | `loc check` loop | **122 / 122** files |
+| UTF-8 validity | `verify-utf8.py` | **724 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | PowerPC64 scalar emission | `verify-powerpc.py` + `cargo test` + `backend-powerpc.yml` | scalar emission; not runnable |
 | ARM64 + RISC-V scalar emission | `verify-arm64-riscv.py` + `cargo test` + `backend-arm64.yml` + `backend-riscv.yml` | scalar emission; not runnable |
@@ -78,11 +78,11 @@ operators, control flow, calls, and register numbering. Registers are allocated
 deterministically as `%r1`, `%r2`, … per function, so LIR is byte-identical
 after string normalization.
 
-**Result:** all 20 multi-language example groups pass. This includes:
+**Result:** all 21 multi-language example groups pass. This includes:
 
 - `hello-world`: **9 variants** — English, Romanian, French, Arabic, Chinese, Russian, German, Japanese, Spanish.
 - `fibonacci`: **8 variants** — English, Romanian, Arabic, Chinese, Russian, German, Japanese, Spanish.
-- 17 further groups (arrays, bell, borrow, cli-tool, closure, database, enums,
+- 18 further groups (arrays, bell, borrow, cli-tool, closure, database, enums,
   functions, http-server, if-else, json-parser, option, quantum, structs,
   variables, visitor, while-loop).
 
