@@ -1,0 +1,10 @@
+#lingua: RO
+funcție combine<T>(a: T, b: T) returnează T:
+    returnează a + b
+
+funcție main() returnează Unit:
+    variabilă s: string = combine("lin", "gua")
+    print(s)
+    variabilă n: int32 = combine(3, 4)
+    print(n)
+    returnează ()

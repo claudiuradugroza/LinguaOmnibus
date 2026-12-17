@@ -1,0 +1,10 @@
+#lingua: EN
+function combine<T>(a: T, b: T) returns T:
+    return a + b
+
+function main() returns Unit:
+    var s: string = combine("lin", "gua")
+    print(s)
+    var n: int32 = combine(3, 4)
+    print(n)
+    return ()

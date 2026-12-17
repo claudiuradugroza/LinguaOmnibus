@@ -28,14 +28,14 @@ A working multilingual programming language — compiler, backends, and toolchai
 | Evidence | Result |
 |---|---|
 | Conformance + negative tests (`lotest`) | **142 / 142** (115 conformance + 27 negative) |
-| Examples passing `loc check` | **124 / 124** |
+| Examples passing `loc check` | **126 / 126** |
 | Cross-language AST parity (27 programs × 7 languages) | **189 variants, 27/27 groups identical** |
-| Cross-language AST/LIR parity over examples | **21 / 21 groups** (hello-world: 9 languages) |
+| Cross-language AST/LIR parity over examples | **22 / 22 groups** (hello-world: 9 languages) |
 | Language packs exercised end-to-end | **9** (en, ro, de, ja, es, ru, fr, ar, zh) of 30 |
-| Backend equivalence C ↔ LLVM | **111 examples agree**, 11 outside the subset, 0 disagreements |
+| Backend equivalence C ↔ LLVM | **113 examples agree**, 13 outside the subset, 0 disagreements |
 | Backend equivalence C ↔ native x86_64 | **97 examples agree**, 23 outside the subset, 0 disagreements |
 | WASM backend (`WebAssembly.validate` + WASI run) | **12 / 12 checks** |
-| UTF-8 validity | **726 files**, no BOM/mojibake |
+| UTF-8 validity | **728 files**, no BOM/mojibake |
 
 Every number is reproducible from the commands in [docs/proof.md](docs/proof.md); limitations are listed there and in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
@@ -76,8 +76,8 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 ### Verified capabilities
 
 - **142 tests** — 115 conformance + 27 negative, all passing (`lotest`)
-- **Cross-language parity** — 21 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
-- **Backend equivalence** — C and LLVM agree on stdout and exit code for 111 supported-core examples; C and native x86_64 agree on 97 scalar-core examples
+- **Cross-language parity** — 22 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
+- **Backend equivalence** — C and LLVM agree on stdout and exit code for 113 supported-core examples; C and native x86_64 agree on 97 scalar-core examples
 - **30 language packs** — English, Romanian, French, Arabic, Chinese, Russian, German, Japanese, and Spanish are exercised by examples; 21 packs have translated keywords only
 - **Arabic and Chinese** — parse, type-check, run, and print correct output; both are in the backend-equivalence set
 - **FFI** — `extern function` declarations are parsed and emitted; linking depends on the external symbols
@@ -306,7 +306,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 
 ## Examples
 
-124 `.lo` files across 23 example programs, in English, Romanian, French, Arabic, Chinese, German, Japanese, Spanish, and Russian. All 124 pass `loc check`.
+126 `.lo` files across 24 example programs, in English, Romanian, French, Arabic, Chinese, German, Japanese, Spanish, and Russian. All 126 pass `loc check`.
 
 | Example | Languages | Description |
 |---|---|---|
@@ -331,6 +331,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | json-parser | EN, RO, FR | Parser demo; outside the supported core |
 | closure | EN, RO, FR, DE, JA, ES, RU | Non-escaping closures lowered to `__closure_N` direct calls; C/LLVM/x86_64 agree |
 | strings | EN, RO | std.string kernels: trim, index_of, substring, repeat, char_at, to_string, parse_int; C/LLVM agree |
+| generics | EN, RO | Monomorphisation: one generic `combine<T>(a + b)` specializes to `combine$string` (concat) and `combine$i32` (add); C/LLVM agree |
 | ffi-demo | EN | FFI declaration demo; requires external symbols to link |
 | raport-exemplu | RO | Aplicație de analiză text în limba română: citește `input.txt`, numără linii/cuvinte/propoziții, cel mai lung cuvânt, histogramă lungimi; efect `[FILESYSTEM]`; rulează end-to-end pe backend-ul C |
 
@@ -449,7 +450,7 @@ LinguaOmnibus/
 ├── tests/
 │   ├── conformance/         115 conformance tests
 │   └── negative/            27 negative tests
-├── examples/                23 programs, 124 .lo files (EN/RO/FR/AR/ZH/DE/JA/ES/RU)
+├── examples/                24 programs, 126 .lo files (EN/RO/FR/AR/ZH/DE/JA/ES/RU)
 ├── docs/                    Quick start, proof, book, tutorials
 ├── governance/              CHARTER, CONTRIBUTING, MAINTAINERS
 └── ci/                      Parity, backend, UTF-8, and keyword checks

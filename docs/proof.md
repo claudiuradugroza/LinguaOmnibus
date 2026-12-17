@@ -44,12 +44,12 @@ reproduced here for convenience; `docs/STATUS.md` is the source of truth.
 | Check | Command | Result (2026-12-16) |
 |---|---|---|
 | Conformance + negative tests | `lotest` | **142 / 142 pass** (115 conformance, 27 negative) |
-| Cross-language LIR parity | `verify-lir-parity.py` | **21 / 21** multi-language groups |
-| Cross-language AST/LIR parity | `verify-semantic-parity.py` | **21 / 21** groups |
-| C vs LLVM behavior | `verify-backend-equivalence.py` | **111 agree**, 11 skipped |
+| Cross-language LIR parity | `verify-lir-parity.py` | **22 / 22** multi-language groups |
+| Cross-language AST/LIR parity | `verify-semantic-parity.py` | **22 / 22** groups |
+| C vs LLVM behavior | `verify-backend-equivalence.py` | **113 agree**, 13 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **97 agree**, 23 skipped |
-| `loc check` over examples | `loc check` loop | **124 / 124** files |
-| UTF-8 validity | `verify-utf8.py` | **726 files valid**, no BOM/mojibake |
+| `loc check` over examples | `loc check` loop | **126 / 126** files |
+| UTF-8 validity | `verify-utf8.py` | **728 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | PowerPC64 scalar emission | `verify-powerpc.py` + `cargo test` + `backend-powerpc.yml` | scalar emission; not runnable |
 | ARM64 + RISC-V scalar emission | `verify-arm64-riscv.py` + `cargo test` + `backend-arm64.yml` + `backend-riscv.yml` | scalar emission; not runnable |
@@ -78,11 +78,11 @@ operators, control flow, calls, and register numbering. Registers are allocated
 deterministically as `%r1`, `%r2`, … per function, so LIR is byte-identical
 after string normalization.
 
-**Result:** all 21 multi-language example groups pass. This includes:
+**Result:** all 22 multi-language example groups pass. This includes:
 
 - `hello-world`: **9 variants** — English, Romanian, French, Arabic, Chinese, Russian, German, Japanese, Spanish.
 - `fibonacci`: **8 variants** — English, Romanian, Arabic, Chinese, Russian, German, Japanese, Spanish.
-- 18 further groups (arrays, bell, borrow, cli-tool, closure, database, enums,
+- 19 further groups (arrays, bell, borrow, cli-tool, closure, database, enums,
   functions, http-server, if-else, json-parser, option, quantum, structs,
   variables, visitor, while-loop).
 
@@ -369,10 +369,11 @@ The following are explicitly **not** guaranteed today:
 12. **Full SPEC-03 type system.** Generic parameters with bounds
     (`<T: Bound>`) are parsed, inferred from argument types at call sites,
     and checked against `impl` declarations (T0202); uninferable parameters
-    are rejected (T0201). Monomorphisation (TYPE-021) is not a separate pass:
-    type parameters are resolved by the type checker and have no runtime
-    representation (uniform i64/pointer values), so generated code carries no
-    runtime type information. The `?` operator has TYPE-035 typing,
+    are rejected (T0201). Monomorphisation (TYPE-021) is performed by the LIR emitter: every
+    instantiation of a generic function is emitted as its own specialized
+    function (`combine$string`, `combine$i32`) with the type parameters
+    substituted, so type-directed operations (string concatenation vs integer
+    addition) are chosen per instantiation. The `?` operator has TYPE-035 typing,
     GRAM-024 statement-tail checking, and runnable propagation on the C
     backend (boxed Option/Result; early return on None/Err, verified by
     `ci/verify-option-try.py`). LLVM/x86_64/WASM reject `try` explicitly.

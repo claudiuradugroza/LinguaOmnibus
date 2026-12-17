@@ -10,12 +10,12 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | Check | Result (2026-12-16) |
 |---|---|
 | `lotest` | **142 / 142 pass** (115 conformance, 27 negative) |
-| Cross-language LIR parity | **21 / 21** groups |
-| Cross-language AST/LIR parity | **21 / 21** groups |
-| C vs LLVM backend equivalence | **111 agree**, 11 skipped |
+| Cross-language LIR parity | **22 / 22** groups |
+| Cross-language AST/LIR parity | **22 / 22** groups |
+| C vs LLVM backend equivalence | **113 agree**, 13 skipped |
 | C vs native x86_64 equivalence | **97 agree**, 23 skipped |
-| `loc check` over examples | **124 / 124** files |
-| UTF-8 validity | **726 files valid, no BOM/mojibake** |
+| `loc check` over examples | **126 / 126** files |
+| UTF-8 validity | **728 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components

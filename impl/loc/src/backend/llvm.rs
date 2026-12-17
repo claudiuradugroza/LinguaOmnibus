@@ -1313,6 +1313,17 @@ impl<'a> FnGen<'a> {
         let b = sanitize_reg(args[1]);
         let a_ty = self.value_type(&a)?;
         let b_ty = self.value_type(&b)?;
+        // String concatenation (mirrors the C backend).
+        if op == "add" && (a_ty == LlTy::Str || b_ty == LlTy::Str) {
+            let a_expr = self.convert(out, &a, &a_ty, &LlTy::Str)?;
+            let b_expr = self.convert(out, &b, &b_ty, &LlTy::Str)?;
+            out.push_str(&format!(
+                "  %{} = call i8* @lo_str_concat(i8* {}, i8* {})\n",
+                lhs, a_expr, b_expr
+            ));
+            self.values.insert(lhs.to_string(), LlTy::Str);
+            return Ok(());
+        }
         let common = common_type(&a_ty, &b_ty);
         let a_expr = self.convert(out, &a, &a_ty, &common)?;
         let b_expr = self.convert(out, &b, &b_ty, &common)?;

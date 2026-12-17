@@ -45,6 +45,7 @@ SUPPORTED_STEMS = {
     "closure",
     "match",
     "strings",
+    "generics",
     "quantum",
     "bell",
 }

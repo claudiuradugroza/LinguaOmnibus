@@ -88,6 +88,14 @@ pub struct LirEmitter {
     closure_fns: Vec<String>,
     closure_vars: std::collections::HashMap<String, ClosureInfo>,
     closure_counter: usize,
+    /// Generic function declarations (TYPE-018), by source name.
+    generic_fns: std::collections::HashMap<String, FunctionDecl>,
+    /// Instantiations to emit: (mangled name, declaration, substitution).
+    pending_instantiations: Vec<(String, FunctionDecl, std::collections::HashMap<String, Type>)>,
+    /// Mangled names already queued or emitted (dedupe + recursion guard).
+    queued_instantiations: std::collections::HashSet<String>,
+    /// Active type substitution while an instantiated body is emitted.
+    type_subst: std::collections::HashMap<String, Type>,
 }
 
 impl LirEmitter {
@@ -131,6 +139,10 @@ impl LirEmitter {
             closure_fns: Vec::new(),
             closure_vars: std::collections::HashMap::new(),
             closure_counter: 0,
+            generic_fns: std::collections::HashMap::new(),
+            pending_instantiations: Vec::new(),
+            queued_instantiations: std::collections::HashSet::new(),
+            type_subst: std::collections::HashMap::new(),
         }
     }
 
@@ -174,6 +186,11 @@ impl LirEmitter {
         for item in &file.items {
             self.emit_item(item);
         }
+        // TYPE-021: emit every discovered instantiation of generic functions,
+        // including ones discovered while emitting other instantiations.
+        while let Some((mangled, decl, subst)) = self.pending_instantiations.pop() {
+            self.emit_instantiation(&mangled, &decl, &subst);
+        }
         for closure_fn in &self.closure_fns {
             self.output.push_str(closure_fn);
         }
@@ -183,7 +200,15 @@ impl LirEmitter {
 
     fn emit_item(&mut self, item: &Item) {
         match item {
-            Item::FunctionDecl(f) => self.emit_function(f),
+            Item::FunctionDecl(f) => {
+                // Generic functions are not emitted directly: only their
+                // monomorphised instantiations are (TYPE-021).
+                if f.type_params.is_empty() {
+                    self.emit_function(f);
+                } else {
+                    self.generic_fns.insert(f.name.clone(), f.clone());
+                }
+            }
             Item::InterfaceDecl(_i) => {
                 // Interface is a declaration only; no codegen
             }
@@ -261,12 +286,97 @@ impl LirEmitter {
         self.output.push_str("  }\n");
     }
 
+    /// Emit one monomorphised instantiation (TYPE-021): the generic body with
+    /// its type parameters replaced by concrete types.
+    fn emit_instantiation(
+        &mut self,
+        mangled: &str,
+        f: &FunctionDecl,
+        subst: &std::collections::HashMap<String, Type>,
+    ) {
+        let saved_var_map = std::mem::take(&mut self.var_map);
+        let saved_var_types = std::mem::take(&mut self.var_types);
+        let saved_subst = std::mem::replace(&mut self.type_subst, subst.clone());
+
+        let params_str = f
+            .params
+            .iter()
+            .map(|p| {
+                format!(
+                    "{} {}",
+                    subst_type(&p.ty, subst).lir_name(),
+                    self.canonical(&p.name)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let ret_str = f
+            .return_type
+            .as_ref()
+            .map(|t| subst_type(t, subst).lir_name())
+            .unwrap_or_else(|| "unit".into());
+
+        self.output
+            .push_str(&format!("  fn {} : ({}) -> {}\n", mangled, params_str, ret_str));
+        self.output.push_str("  entry:\n");
+        self.reg_counter = 0;
+        // Parameter types (concrete after substitution) are needed for
+        // type-directed lowering inside the body.
+        for p in &f.params {
+            self.var_types.insert(p.name.clone(), subst_type(&p.ty, subst));
+        }
+        let has_return = self.block_has_return(&f.body);
+        self.emit_block(&f.body);
+        if !has_return {
+            self.output.push_str("    ret unit\n");
+        }
+        self.output.push_str("  }\n");
+
+        self.var_map = saved_var_map;
+        self.var_types = saved_var_types;
+        self.type_subst = saved_subst;
+    }
+
+    /// Specialize a call to a generic function for its argument types and
+    /// return the mangled callee name (queueing the instantiation if new).
+    fn specialize_call(&mut self, name: &str, args: &[Expr]) -> String {
+        let Some(decl) = self.generic_fns.get(name).cloned() else {
+            return name.to_string();
+        };
+        let mut subst: std::collections::HashMap<String, Type> = std::collections::HashMap::new();
+        for (i, arg) in args.iter().enumerate() {
+            if let Some(p) = decl.params.get(i) {
+                let arg_ty = self.infer_expr_type(arg);
+                unify_type(&p.ty, &arg_ty, &mut subst);
+            }
+        }
+        let mut type_names: Vec<String> = Vec::new();
+        for tp in &decl.type_params {
+            let ty = subst
+                .get(&tp.name)
+                .cloned()
+                .unwrap_or_else(|| Type::Generic(tp.name.clone()));
+            type_names.push(mangle_type(&ty));
+        }
+        let mangled = format!("{}${}", name, type_names.join("$"));
+        if self.queued_instantiations.insert(mangled.clone()) {
+            let ret = decl
+                .return_type
+                .as_ref()
+                .map(|r| subst_type(r, &subst))
+                .unwrap_or(Type::Unit);
+            self.fn_returns.insert(mangled.clone(), ret.lir_name());
+            self.pending_instantiations
+                .push((mangled.clone(), decl, subst));
+        }
+        mangled
+    }
+
     fn emit_block(&mut self, block: &Block) {
         for stmt in &block.statements {
             self.emit_statement(stmt);
         }
     }
-
     fn block_has_return(&self, block: &Block) -> bool {
         // A block is considered to "return" only if its LAST statement
         // unconditionally returns on all paths. This avoids emitting a
@@ -706,7 +816,7 @@ impl LirEmitter {
     }
 
     fn infer_expr_type(&self, e: &Expr) -> Type {
-        match e {
+        let ty = match e {
             Expr::Literal(Literal::Int(_), _) => Type::Int32,
             Expr::Literal(Literal::Float(_), _) => Type::F64,
             Expr::Literal(Literal::Bool(_), _) => Type::Bool,
@@ -729,7 +839,9 @@ impl LirEmitter {
                     | BinaryOp::And
                     | BinaryOp::Or => Type::Bool,
                     _ => {
-                        if lt == Type::F64 || rt == Type::F64 {
+                        if lt == Type::String || rt == Type::String {
+                            Type::String
+                        } else if lt == Type::F64 || rt == Type::F64 {
                             Type::F64
                         } else if lt == Type::F32 || rt == Type::F32 {
                             Type::F32
@@ -820,6 +932,12 @@ impl LirEmitter {
             },
             Expr::SpawnExpr { .. } => Type::Int64,
             _ => Type::Int32,
+        };
+        // Generic parameters are resolved to their instantiation (TYPE-021).
+        if self.type_subst.is_empty() {
+            ty
+        } else {
+            subst_type(&ty, &self.type_subst)
         }
     }
 
@@ -1075,6 +1193,12 @@ impl LirEmitter {
                 }
                 let callee_name = if let Expr::Ident(n, _) = callee.as_ref() { n.clone() } else { String::new() };
                 let arg_strs: Vec<String> = args.iter().map(|a| self.emit_expr(a)).collect();
+                // TYPE-021: generic callees are monomorphised per argument types.
+                let callee_name = if self.generic_fns.contains_key(&callee_name) {
+                    self.specialize_call(&callee_name, args)
+                } else {
+                    callee_name
+                };
                 let is_void = self.fn_returns.get(&callee_name).map(|r| r == "unit").unwrap_or(false)
                     || matches!(callee_name.as_str(), "train_model" | "train_from_file" | "write_file" | "c_write_file" | "stdout" | "c_puts" | "reset_model");
                 // Direct function calls use the function name as-is (function names
@@ -1466,4 +1590,65 @@ fn collect_expr_idents(expr: &Expr, out: &mut Vec<String>) {
         Expr::AwaitExpr { operand, .. } => collect_expr_idents(operand, out),
         Expr::SpawnExpr { closure, .. } => collect_expr_idents(closure, out),
     }
+}
+
+/// Substitute generic type parameters in a type (TYPE-021).
+fn subst_type(ty: &Type, subst: &std::collections::HashMap<String, Type>) -> Type {
+    match ty {
+        Type::Generic(n) => subst.get(n).cloned().unwrap_or_else(|| ty.clone()),
+        Type::Option(inner) => Type::Option(Box::new(subst_type(inner, subst))),
+        Type::Result(ok, err) => Type::Result(
+            Box::new(subst_type(ok, subst)),
+            Box::new(subst_type(err, subst)),
+        ),
+        Type::Array(inner) => Type::Array(Box::new(subst_type(inner, subst))),
+        Type::Map(k, v) => Type::Map(
+            Box::new(subst_type(k, subst)),
+            Box::new(subst_type(v, subst)),
+        ),
+        Type::Ref(inner) => Type::Ref(Box::new(subst_type(inner, subst))),
+        Type::MutRef(inner) => Type::MutRef(Box::new(subst_type(inner, subst))),
+        other => other.clone(),
+    }
+}
+
+/// Unify a declared parameter type with an argument type to infer generic
+/// arguments (TYPE-019). First binding wins.
+fn unify_type(param: &Type, arg: &Type, subst: &mut std::collections::HashMap<String, Type>) {
+    match param {
+        Type::Generic(n) => {
+            subst.entry(n.clone()).or_insert_with(|| arg.clone());
+        }
+        Type::Option(inner) => {
+            if let Type::Option(arg_inner) = arg {
+                unify_type(inner, arg_inner, subst);
+            }
+        }
+        Type::Result(ok, err) => {
+            if let Type::Result(arg_ok, arg_err) = arg {
+                unify_type(ok, arg_ok, subst);
+                unify_type(err, arg_err, subst);
+            }
+        }
+        Type::Array(inner) => {
+            if let Type::Array(arg_inner) = arg {
+                unify_type(inner, arg_inner, subst);
+            }
+        }
+        Type::Map(k, v) => {
+            if let Type::Map(arg_k, arg_v) = arg {
+                unify_type(k, arg_k, subst);
+                unify_type(v, arg_v, subst);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A type name usable inside a mangled function name (ASCII only).
+fn mangle_type(ty: &Type) -> String {
+    ty.lir_name()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect()
 }
