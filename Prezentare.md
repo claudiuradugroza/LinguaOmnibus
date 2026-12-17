@@ -49,7 +49,7 @@ If we separate:
 A programming language where:
 
 - **The same program** in Romanian, Japanese, Arabic, or Swahili
-- **Produces byte-identical machine code**
+- **Produces the same canonical AST and LIR structure**
 - **Compiles natively** to x86_64, ARM64, RISC-V, PowerPC, WASM, QPUs
 - **Ships with** an ACID database, a package manager, an LSP, a formatter, and a test runner
 - **Governed by a foundation** — no BDFL, no vendor lock-in, Apache 2.0
@@ -284,7 +284,7 @@ Native backend milestone:
 - `loc run hello.lo --backend=x86_64` executes natively
 - Hello World: produces "Hello, world!"
 - Fibonacci(10): produces 55
-- LIR byte-identical between EN and RO (Principle 2 verified)
+- LIR byte-identical between EN and RO after string-data normalization (verified)
 
 Language packs: 30 (9 exercised end-to-end: en, ro, de, ja, es, ru, fr, ar, zh; 21 translated only)
 Examples: 14 programs × EN + RO = 28 files
@@ -301,7 +301,7 @@ M4  Quantum + ARM64 + 30 packs              ✅ Complete (OpenQASM 3.0 backend)
 
 MVP acceptance criteria are testable, not aspirational:
 
-    hello-en.lo and hello-ro.lo produce byte-identical LIR
+    hello-en.lo and hello-ro.lo produce identical LIR structure (string data normalized)
 
     lopm install works offline from vendor/
 
@@ -392,7 +392,7 @@ Thank you.
 By the end of this tutorial, you will have:
 
 - Written **three working programs** in **two natural languages**
-- Seen that they produce **byte-identical** compiled output
+- Seen that they produce **identical LIR structure**
 - Queried an embedded database from Lingua Omnibus
 - Written and run a test
 - Understood how to add a new natural language as a **data file**
@@ -517,7 +517,7 @@ loc build src/main.lo --target=x86_64 -o hello-en
 loc build src/main-ro.lo --target=x86_64 -o hello-ro
 cmp hello-en hello-ro
 
-No output. Binaries are byte-identical (CONV-042).
+No output. LIR is byte-identical for the same source (CONV-042); across languages the structure is identical after string-data normalization.
 
 That is the promise of Lingua Omnibus, verified end-to-end.
 
@@ -597,7 +597,7 @@ Japanese:
 関数 メイン() 返す Unit:
     表示(合計まで(10))
 	
-All three produce 55 and compile to byte-identical binaries.
+All three produce 55 with identical LIR structure.
 
 
 ---
@@ -687,7 +687,7 @@ funcție factorial(n: Întreg) returnează Întreg:
     altfel:
         returnează n * factorial(n - 1)
 		
-Both compile to identical machine code. factorial(5) returns 120 in both.
+Both produce identical LIR structure. factorial(5) returns 120 in both.
 
 
 ---

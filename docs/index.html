@@ -843,11 +843,11 @@ h2.section-title{
   </div>
   <h1 class="hero-title">
     Program in <em>any human language.</em><br>
-    Get byte-identical machine code.
+    Get the same canonical AST and LIR.
   </h1>
   <p class="hero-sub">
     A spec-driven programming language where the same program in Romanian, English, or Japanese
-    compiles to <strong>byte-identical native binaries</strong>. Working compiler.
+    compiles to <strong>the same canonical AST and LIR structure</strong>. Working compiler.
     Real tests. Free forever.
   </p>
   <div class="hero-actions">
@@ -924,8 +924,8 @@ h2.section-title{
 <span class="ok">✓</span> <span class="dim">LIR compilation complete · 0 errors</span>
 <span class="ok">✓</span> <span class="dim">Backend: native x86_64</span>
 
-<span class="prompt">$</span> <span class="cmd">cmp fib-en fib-ro</span>
-<span class="ok">✓ Binaries are byte-identical.</span>
+<span class="prompt">$</span> <span class="cmd">loc emit-lir fib-en.lo</span>
+<span class="ok">✓ LIR is structurally identical (string data normalized).</span>
 
 <span class="prompt">$</span> <span class="cmd">./fib-en</span>
 <span class="output">55</span>
@@ -936,7 +936,7 @@ h2.section-title{
       <div class="proof-card">
         <div class="proof-icon">✓</div>
         <div class="proof-text">
-          <strong>Byte-identical</strong>
+          <strong>Identical LIR</strong>
           <span>per CONV-042</span>
         </div>
       </div>
@@ -1040,8 +1040,7 @@ h2.section-title{
       <div class="how-layer-num">LAYER 03</div>
       <div class="how-layer-title">Multi-Target Backend</div>
       <div class="how-layer-desc">
-        Native code for every architecture. Same LIR in, byte-identical
-        binaries out — regardless of which natural language the source was
+        Native code for every architecture. Same LIR in, the same program out — regardless of which natural language the source was
         written in.
       </div>
       <div class="how-pills">
