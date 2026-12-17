@@ -863,7 +863,19 @@ impl LirEmitter {
             }
             Expr::Literal(Literal::Char(c), _) => {
                 let reg = self.new_reg();
-                self.output.push_str(&format!("    {} = const.char '{}'\n", reg, c));
+                // Escape the char: a raw newline (or quote) would break the
+                // one-instruction-per-line LIR format.
+                let escaped = match *c {
+                    '\n' => "\\n".to_string(),
+                    '\t' => "\\t".to_string(),
+                    '\r' => "\\r".to_string(),
+                    '\\' => "\\\\".to_string(),
+                    '\'' => "\\'".to_string(),
+                    '\0' => "\\0".to_string(),
+                    c if c.is_control() => format!("\\u{{{:x}}}", c as u32),
+                    c => c.to_string(),
+                };
+                self.output.push_str(&format!("    {} = const.char '{}'\n", reg, escaped));
                 reg
             }
             Expr::Literal(Literal::Byte(b), _) => {
@@ -944,9 +956,10 @@ impl LirEmitter {
                     Expr::Index { object, index, .. } => {
                         let obj_reg = self.emit_expr(object);
                         let idx_reg = self.emit_expr(index);
-                        let reg = self.new_reg();
-                        self.output.push_str(&format!("    {} = store {}, {}, {}\n", reg, obj_reg, idx_reg, val_reg));
-                        reg
+                        // Bare store: every backend handles the element store
+                        // as a statement; the expression value is the stored value.
+                        self.output.push_str(&format!("    store {}, {}, {}\n", obj_reg, idx_reg, val_reg));
+                        val_reg
                     }
                     _ => {
                         let _ = self.emit_expr(target);

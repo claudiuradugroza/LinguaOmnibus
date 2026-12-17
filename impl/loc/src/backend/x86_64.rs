@@ -159,7 +159,7 @@ impl X86_64Backend {
 
     fn sanitize(&self, name: &str) -> String {
         name.chars()
-            .map(|c| if c.is_alphanumeric() || c == '_' { c } else { '_' })
+            .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
             .collect()
     }
 

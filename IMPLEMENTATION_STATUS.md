@@ -12,8 +12,8 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | `lotest` | **142 / 142 pass** (115 conformance, 27 negative) |
 | Cross-language LIR parity | **20 / 20** groups |
 | Cross-language AST/LIR parity | **20 / 20** groups |
-| C vs LLVM backend equivalence | run in CI; last recorded **45 agree**, 10 skipped (before DE/JA examples) |
-| C vs native x86_64 equivalence | run in CI; last recorded **41 agree**, 14 skipped |
+| C vs LLVM backend equivalence | **109 agree**, 11 skipped |
+| C vs native x86_64 equivalence | **97 agree**, 23 skipped |
 | `loc check` over examples | **120 / 120** files |
 | UTF-8 validity | **716 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |

@@ -45,6 +45,39 @@ static char* lo_str_concat(const char* a, const char* b) {
     return out;
 }
 
+static char* lo_char_to_str(int32_t cp) {
+    char* out = (char*)malloc(5);
+    int n = 0;
+    if (!out) return (char*)"";
+    if (cp < 0x80) { out[n++] = (char)cp; }
+    else if (cp < 0x800) { out[n++] = (char)(0xC0 | (cp >> 6)); out[n++] = (char)(0x80 | (cp & 0x3F)); }
+    else if (cp < 0x10000) { out[n++] = (char)(0xE0 | (cp >> 12)); out[n++] = (char)(0x80 | ((cp >> 6) & 0x3F)); out[n++] = (char)(0x80 | (cp & 0x3F)); }
+    else { out[n++] = (char)(0xF0 | (cp >> 18)); out[n++] = (char)(0x80 | ((cp >> 12) & 0x3F)); out[n++] = (char)(0x80 | ((cp >> 6) & 0x3F)); out[n++] = (char)(0x80 | (cp & 0x3F)); }
+    out[n] = '\0';
+    return out;
+}
+
+/* i-th Unicode code point of a UTF-8 string (TYPE-004: char is a code point). */
+static int32_t lo_str_char_at(const char* s, int32_t idx) {
+    const unsigned char* p;
+    int32_t n = 0;
+    if (!s || idx < 0) return 0;
+    p = (const unsigned char*)s;
+    while (*p) {
+        int32_t cp;
+        int32_t bytes;
+        if (*p < 0x80) { cp = *p; bytes = 1; }
+        else if ((*p >> 5) == 0x6) { cp = ((*p & 0x1F) << 6) | (p[1] & 0x3F); bytes = 2; }
+        else if ((*p >> 4) == 0xE) { cp = ((*p & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F); bytes = 3; }
+        else if ((*p >> 3) == 0x1E) { cp = ((*p & 0x07) << 18) | ((p[1] & 0x3F) << 12) | ((p[2] & 0x3F) << 6) | (p[3] & 0x3F); bytes = 4; }
+        else { cp = *p; bytes = 1; }
+        if (n == idx) return cp;
+        p += bytes;
+        n++;
+    }
+    return 0;
+}
+
 static int lo_str_contains(const char* s, const char* sub) {
     if (!s || !sub) return 0;
     return strstr(s, sub) != NULL ? 1 : 0;
@@ -302,10 +335,12 @@ impl CBackend {
         Self
     }
 
-    /// Sanitize an identifier for C (alphanumeric + underscore only).
+    /// Sanitize an identifier for C (ASCII alphanumeric + underscore only).
+    /// C identifiers are ASCII; non-ASCII letters (e.g. Romanian ă/ț or
+    /// Japanese) are replaced with `_`.
     fn sanitize_ident(&self, name: &str) -> String {
         name.chars()
-            .map(|c| if c.is_alphanumeric() || c == '_' { c } else { '_' })
+            .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
             .collect()
     }
 
@@ -549,9 +584,12 @@ impl CBackend {
                     return Ok(format!("    int {} = {};", lhs, val));
                 }
                 "const.char" => {
-                    let val = rhs["const.char".len()..].trim();
+                    let raw = rhs["const.char".len()..].trim();
+                    let cp = parse_lir_char(raw).ok_or_else(|| {
+                        BackendError::ParseError(format!("bad char literal: {}", instr))
+                    })?;
                     ctx.values.insert(lhs.clone(), CType::Char);
-                    return Ok(format!("    char {} = {};", lhs, val));
+                    return Ok(format!("    int32_t {} = {};", lhs, cp));
                 }
                 "const.byte" => {
                     let val = rhs["const.byte".len()..].trim();
@@ -591,10 +629,18 @@ impl CBackend {
                     }
                     let obj = self.sanitize_reg(args[0]);
                     let idx = self.sanitize_reg(args[1]);
+                    // Strings are UTF-8: index yields the i-th code point
+                    // (TYPE-004), matching len() which counts code points.
+                    if matches!(ctx.values.get(&obj), Some(CType::Str)) {
+                        ctx.values.insert(lhs.clone(), CType::Char);
+                        return Ok(format!(
+                            "    int32_t {} = lo_str_char_at({}, {});",
+                            lhs, obj, idx
+                        ));
+                    }
                     let elem_ty = match ctx.values.get(&obj).cloned() {
                         Some(CType::Array(elem, _)) => (*elem).clone(),
                         Some(CType::Ptr(elem)) => (*elem).clone(),
-                        Some(CType::Str) => CType::Char,
                         _ => CType::I32,
                     };
                     ctx.values.insert(lhs.clone(), elem_ty.clone());
@@ -629,6 +675,31 @@ impl CBackend {
                         ))
                     })?;
                     let res_ty = c_promote(&a_ty, &b_ty);
+                    // String concatenation: string + string, string + char,
+                    // char + string.
+                    if op == "add"
+                        && matches!(a_ty, CType::Str | CType::Char)
+                        && matches!(b_ty, CType::Str | CType::Char)
+                        && (a_ty == CType::Str || b_ty == CType::Str)
+                    {
+                        let a_expr = if a_ty == CType::Char {
+                            format!("lo_char_to_str({})", a)
+                        } else {
+                            a.clone()
+                        };
+                        let b_expr = if b_ty == CType::Char {
+                            format!("lo_char_to_str({})", b)
+                        } else {
+                            b.clone()
+                        };
+                        ctx.values.insert(lhs.clone(), CType::Str);
+                        return Ok(format!(
+                            "    {} = lo_str_concat({}, {});",
+                            c_decl(&lhs, &CType::Str),
+                            a_expr,
+                            b_expr
+                        ));
+                    }
                     let c_op = match op {
                         "add" => "+",
                         "sub" => "-",
@@ -1301,7 +1372,7 @@ fn c_type_name(ty: &CType) -> String {
         CType::U64 => "uint64_t".into(),
         CType::F32 => "float".into(),
         CType::F64 => "double".into(),
-        CType::Char => "char".into(),
+        CType::Char => "int32_t".into(),
         CType::Str => "const char*".into(),
         CType::Ptr(inner) => format!("{}*", c_type_name(inner)),
         CType::Array(elem, len) => format!("{}[{}]", c_type_name(elem), len.max(&1)),
@@ -1348,7 +1419,7 @@ fn c_return_type(ty: &CType) -> &'static str {
         CType::U64 => "uint64_t",
         CType::F32 => "float",
         CType::F64 => "double",
-        CType::Char => "char",
+        CType::Char => "int32_t",
         CType::Str => "const char*",
         CType::Ptr(_) => "void*",
         CType::Array(_, _) => "void*",
@@ -1366,7 +1437,7 @@ fn c_param_list(params: &[(CType, String)]) -> String {
         .map(|(ty, name)| {
             let safe: String = name
                 .chars()
-                .map(|c| if c.is_alphanumeric() || c == '_' { c } else { '_' })
+                .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
                 .collect();
             match ty {
                 CType::Array(elem, len) => format!("{} {}[{}]", c_type_name(elem), safe, len.max(&1)),
@@ -1393,8 +1464,32 @@ fn c_promote(a: &CType, b: &CType) -> CType {
     CType::I32
 }
 
-fn c_print_format(ty: &CType, name: &str) -> (String, String) {
-    match ty {
+/// Decode a LIR char literal (`'\n'`, `'\u{103}'`, `'a'`) to a code point.
+fn parse_lir_char(raw: &str) -> Option<u32> {
+    let inner = raw.trim().trim_start_matches('\'').trim_end_matches('\'');
+    let mut chars = inner.chars();
+    let c = chars.next()?;
+    if c != '\\' {
+        return Some(c as u32);
+    }
+    match chars.next()? {
+        'n' => Some('\n' as u32),
+        't' => Some('\t' as u32),
+        'r' => Some('\r' as u32),
+        '0' => Some(0),
+        '\\' => Some('\\' as u32),
+        '\'' => Some('\'' as u32),
+        '"' => Some('"' as u32),
+        'u' => {
+            let rest: String = chars.collect();
+            let hex = rest.trim_start_matches('{').trim_end_matches('}');
+            u32::from_str_radix(hex, 16).ok()
+        }
+        other => Some(other as u32),
+    }
+}
+
+fn c_print_format(ty: &CType, name: &str) -> (String, String) {    match ty {
         CType::Str => ("%s\\n".into(), name.into()),
         CType::F32 => ("%g\\n".into(), format!("(double){}", name)),
         CType::F64 => ("%g\\n".into(), name.into()),

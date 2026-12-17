@@ -1739,7 +1739,7 @@ impl LlvmBackend {
 
     fn sanitize_ident(&self, name: &str) -> String {
         name.chars()
-            .map(|c| if c.is_alphanumeric() || c == '_' { c } else { '_' })
+            .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
             .collect()
     }
 
@@ -2080,7 +2080,7 @@ fn split_args(s: &str) -> Vec<&str> {
 fn sanitize_ident(name: &str) -> String {
     name.trim()
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '_' { c } else { '_' })
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
         .collect()
 }
 

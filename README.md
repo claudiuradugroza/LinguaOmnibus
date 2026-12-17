@@ -59,7 +59,7 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 
 - **142 tests** — 115 conformance + 27 negative, all passing (`lotest`)
 - **Cross-language parity** — 20 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
-- **Backend equivalence** — C and LLVM agree on stdout and exit code for 41 supported-core examples; C and native x86_64 agree on 41 scalar-core examples
+- **Backend equivalence** — C and LLVM agree on stdout and exit code for 109 supported-core examples; C and native x86_64 agree on 97 scalar-core examples
 - **30 language packs** — English, Romanian, French, Arabic, Chinese, Russian, German, Japanese, and Spanish are exercised by examples; 21 packs have translated keywords only
 - **Arabic and Chinese** — parse, type-check, run, and print correct output; both are in the backend-equivalence set
 - **FFI** — `extern function` declarations are parsed and emitted; linking depends on the external symbols
@@ -313,7 +313,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | json-parser | EN, RO, FR | Parser demo; outside the supported core |
 | closure | EN, RO, FR, DE, JA, ES, RU | Non-escaping closures lowered to `__closure_N` direct calls; C/LLVM/x86_64 agree |
 | ffi-demo | EN | FFI declaration demo; requires external symbols to link |
-| raport-exemplu | RO | Aplicație de analiză text în limba română: citește `input.txt`, numără linii/cuvinte/propoziții, cel mai lung cuvânt, histogramă lungimi; efect `[FILESYSTEM]` |
+| raport-exemplu | RO | Aplicație de analiză text în limba română: citește `input.txt`, numără linii/cuvinte/propoziții, cel mai lung cuvânt, histogramă lungimi; efect `[FILESYSTEM]`; rulează end-to-end pe backend-ul C |
 
 The supported-core subset used by the backend-equivalence check is listed in
 [`docs/proof.md`](docs/proof.md).

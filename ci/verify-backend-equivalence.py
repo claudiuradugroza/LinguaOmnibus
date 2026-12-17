@@ -10,9 +10,8 @@ Validates BACK-001 through BACK-007 for the supported core subset: both
 backends must produce the same behavior for the same source program.
 
 Examples that are interactive or long-running (HTTP servers, FFI demos)
-are skipped. So are features not yet implemented by both backends:
-dynamic array indexing and known backend type-inference gaps. `docs/proof.md`
-records these gaps explicitly.
+are skipped. So are examples whose features are not implemented by both
+backends. `docs/proof.md` records these gaps explicitly.
 """
 import shutil
 import subprocess
