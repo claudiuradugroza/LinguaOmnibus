@@ -12,7 +12,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 
 [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-2c5282?style=flat-square)](LICENSE)
 [![spec-0.1](https://img.shields.io/badge/spec-0.1-2c5282?style=flat-square)](spec/00-conventions.md)
-[![tests](https://img.shields.io/badge/tests-134%20passing-2d6a4f?style=flat-square)](tests/)
+[![tests](https://img.shields.io/badge/tests-142%20passing-2d6a4f?style=flat-square)](tests/)
 [![backends](https://img.shields.io/badge/backends-7-2d6a4f?style=flat-square)](#backends)
 [![langpacks](https://img.shields.io/badge/langpacks-30-c9a961?style=flat-square)](langpacks/)
 [![Rust](https://img.shields.io/badge/Rust-1.75%2B-a8482a?style=flat-square)](impl/loc/)
@@ -20,6 +20,24 @@ A working multilingual programming language — compiler, backends, and toolchai
 [Quick start](#quick-start) · [What works](#what-works-today) · [How it works](#how-it-works) · [Proof](docs/proof.md) · [Status](IMPLEMENTATION_STATUS.md) · [Contributing](#contributing)
 
 </div>
+
+---
+
+## Status at a glance (2026-12-17)
+
+| Evidence | Result |
+|---|---|
+| Conformance + negative tests (`lotest`) | **142 / 142** (115 conformance + 27 negative) |
+| Examples passing `loc check` | **120 / 120** |
+| Cross-language AST parity (27 programs × 7 languages) | **189 variants, 27/27 groups identical** |
+| Cross-language AST/LIR parity over examples | **20 / 20 groups** (hello-world: 9 languages) |
+| Language packs exercised end-to-end | **9** (en, ro, de, ja, es, ru, fr, ar, zh) of 30 |
+| Backend equivalence C ↔ LLVM | **109 examples agree**, 11 outside the subset, 0 disagreements |
+| Backend equivalence C ↔ native x86_64 | **97 examples agree**, 23 outside the subset, 0 disagreements |
+| WASM backend (`WebAssembly.validate` + WASI run) | **12 / 12 checks** |
+| UTF-8 validity | **722 files**, no BOM/mojibake |
+
+Every number is reproducible from the commands in [docs/proof.md](docs/proof.md); limitations are listed there and in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ---
 
