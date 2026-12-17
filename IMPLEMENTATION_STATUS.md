@@ -9,7 +9,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Check | Result (2026-12-16) |
 |---|---|
-| `lotest` | **142 / 142 pass** (115 conformance, 27 negative) |
+| `lotest` | **145 / 145 pass** (115 conformance + 28 negative) |
 | Cross-language LIR parity | **22 / 22** groups |
 | Cross-language AST/LIR parity | **22 / 22** groups |
 | C vs LLVM backend equivalence | **115 agree**, 11 skipped |
@@ -94,14 +94,14 @@ Notes:
   `023_negate_unsigned`, `024_invalid_cast`, `025_misplaced_try`,
   `026_try_without_option`, `027_bound_not_satisfied`,
   `028_cannot_infer_generic`.
-- **Total: 142 / 142.**
+- **Total: 145 / 145.**
 
 ## Toolchain
 
 | Component | Status |
 |---|---|
 | loc (compiler) | ✅ Functional (check, run, build, emit-lir, dump-ast) |
-| lotest (test runner) | ✅ Functional (142 tests) |
+| lotest (test runner) | ✅ Functional (145 tests) |
 | lofmt (formatter) | ⚠️ Safe formatting + `--check` + `--ast` (re-parse verify); leading indentation preserved |
 | lodoc (doc generator) | ✅ Implemented (LEX-084 + LEX-085; `///` + `/** */`; fn/struct/enum/interface/impl; Markdown; `--output`; `--preserve-bidi`; BOM-free UTF-8; e2e tested) |
 | lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install/keygen/verify; local packaging + vendor + Ed25519 signing; HTTP registry client; end-to-end tested) |
