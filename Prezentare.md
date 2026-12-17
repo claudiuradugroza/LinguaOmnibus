@@ -205,7 +205,7 @@ SPEC-11            Security	                          ✅ Draft	SEC-001...008 (8
 SPEC-12            Compatibility & Versioning	          ✅ Draft	COMP-001...008 (8 rules)
 SPEC-13            Governance	                          ✅ Draft	GOV-001...008 (8 rules)
 
-400+ normative rules written. 107 conformance tests defined.
+368 normative rules written. 115 conformance tests defined.
 Every rule testable. Every test referenced by a rule.
 
 Repository structure (monorepo)
@@ -217,7 +217,7 @@ lingua-omnibus/
 ├── langpacks/     30 language packs (en, ro, fr, de, es, ja, pt, it, nl, pl, ru, zh, ko, ar, hi, tr, sv, da, no, fi, cs, hu, el, he, th, vi, id, uk, bg, hr)
 ├── stdlib/        core · io · string
 ├── packages/pons/ Pons web framework (RFC-0002)
-├── tests/         107 conformance tests
+├── tests/         115 conformance + 27 negative
 ├── examples/      14 demo programs (EN + RO = 28 files)
 ├── docs/          book · tutorials · guides · pitch · Tutorial.html
 ├── governance/    CHARTER · CONTRIBUTING · CODE_OF_CONDUCT · MAINTAINERS · TRADEMARK
@@ -245,7 +245,7 @@ Every implementation MUST publish:
   }
 }
 
-107 conformance tests defined. All passing.
+115 conformance + 27 negative defined. All passing.
 A second implementation of loc can be certified without our permission.
 That is what "spec-driven" means.
 
@@ -268,7 +268,7 @@ Toolchain (all binaries compiled and functional):
 | Tool | Status | Notes |
 |------|--------|-------|
 | loc (compiler) | ✅ Functional | Lexer, parser, type checker, LIR emitter, C backend, x86_64 backend |
-| lotest (test runner) | ✅ Functional | 107/107 conformance tests pass |
+| lotest (test runner) | ✅ Functional | 142/142 tests pass (115 conformance + 27 negative) |
 | lofmt (formatter) | ✅ Functional | Basic + --check + --ast |
 | lodoc (doc generator) | ✅ Functional | From doc-comments |
 | lopm (package manager) | ✅ Functional | init, install, publish, list, check, version |
@@ -286,9 +286,9 @@ Native backend milestone:
 - Fibonacci(10): produces 55
 - LIR byte-identical between EN and RO (Principle 2 verified)
 
-Language packs: 30 (en, ro tested; 28 stubs)
+Language packs: 30 (9 exercised end-to-end: en, ro, de, ja, es, ru, fr, ar, zh; 21 translated only)
 Examples: 14 programs × EN + RO = 28 files
-Conformance tests: 107 (all passing)
+Conformance tests: 115 + 27 negative = 142 (all passing)
 
 ---
 
