@@ -28,14 +28,14 @@ A working multilingual programming language — compiler, backends, and toolchai
 | Evidence | Result |
 |---|---|
 | Conformance + negative tests (`lotest`) | **142 / 142** (115 conformance + 27 negative) |
-| Examples passing `loc check` | **126 / 126** |
+| Examples passing `loc check` | **127 / 127** |
 | Cross-language AST parity (27 programs × 7 languages) | **189 variants, 27/27 groups identical** |
 | Cross-language AST/LIR parity over examples | **22 / 22 groups** (hello-world: 9 languages) |
 | Language packs exercised end-to-end | **9** (en, ro, de, ja, es, ru, fr, ar, zh) of 30 |
 | Backend equivalence C ↔ LLVM | **115 examples agree**, 11 outside the subset, 0 disagreements |
 | Backend equivalence C ↔ native x86_64 | **99 examples agree**, 27 outside the subset, 0 disagreements |
-| WASM backend (`WebAssembly.validate` + WASI run) | **12 / 12 checks** |
-| UTF-8 validity | **728 files**, no BOM/mojibake |
+| WASM backend (`WebAssembly.validate` + WASI run) | **16 / 16 checks** |
+| UTF-8 validity | **729 files**, no BOM/mojibake |
 
 Every number is reproducible from the commands in [docs/proof.md](docs/proof.md); limitations are listed there and in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
@@ -238,7 +238,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | LLVM | ✅ Functional (core) | Same 41-example subset as C |
 | x86_64 native | ✅ Functional (scalar core) | 99-example equivalence; scalars, strings, option/result with `?`, functions (≤4 params), recursion, loops, branches |
 | OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build` |
-| WASM | ✅ Functional (core, wasm32-wasi) | Direct wasm32 binary encoding (no external assembler); validated with `WebAssembly.validate` and run under WASI for scalars, loops, branches, calls, print, option/result with `?`; arrays/closures/quantum rejected explicitly |
+| WASM | ✅ Functional (core, wasm32-wasi) | Direct wasm32 binary encoding (no external assembler); validated with `WebAssembly.validate` and run under WASI for scalars, arrays, `len`, loops, branches, calls, print, option/result with `?`; closures/quantum rejected explicitly |
 | ARM64 | ✅ Scalar emission (not runnable) | AArch64 AAPCS64; `clang -c` where target available; no QEMU/cross-linker |
 | RISC-V | ✅ Scalar emission (not runnable) | RV64 LP64; `clang -c` where target available; no QEMU/cross-linker |
 | PowerPC | ✅ Scalar emission (not runnable) | PowerPC64 ELFv2; instruction patterns verified; no toolchain/QEMU |
@@ -306,7 +306,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 
 ## Examples
 
-126 `.lo` files across 24 example programs, in English, Romanian, French, Arabic, Chinese, German, Japanese, Spanish, and Russian. All 126 pass `loc check`.
+127 `.lo` files across 24 example programs, in English, Romanian, French, Arabic, Chinese, German, Japanese, Spanish, and Russian. All 127 pass `loc check`.
 
 | Example | Languages | Description |
 |---|---|---|
@@ -450,7 +450,7 @@ LinguaOmnibus/
 ├── tests/
 │   ├── conformance/         115 conformance tests
 │   └── negative/            27 negative tests
-├── examples/                24 programs, 126 .lo files (EN/RO/FR/AR/ZH/DE/JA/ES/RU)
+├── examples/                24 programs, 127 .lo files (EN/RO/FR/AR/ZH/DE/JA/ES/RU)
 ├── docs/                    Quick start, proof, book, tutorials
 ├── governance/              CHARTER, CONTRIBUTING, MAINTAINERS
 └── ci/                      Parity, backend, UTF-8, and keyword checks

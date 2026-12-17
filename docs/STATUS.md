@@ -45,8 +45,8 @@ check requires `clang` as the assembler/linker driver.
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **22 / 22** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **115 agree**, 11 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **99 agree**, 27 skipped |
-| `loc check` over examples | `loc check` loop | **126 / 126** files |
-| UTF-8 validity | `verify-utf8.py` | **728 files valid**, no BOM/mojibake |
+| `loc check` over examples | `loc check` loop | **127 / 127** files |
+| UTF-8 validity | `verify-utf8.py` | **729 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | Capability checking (SPEC-11) | `verify-capabilities.py` | sandbox + grants, lopm.toml, CLI, effect↔capability map, E0401 |
 | lofmt / lopm / lolsp | `verify-tools.py` | formatting + `--check` + `--ast`; package init/check/publish/install/keygen/verify (Ed25519 signing); LSP diagnostics/completion/hover/definition/formatting/rename; 63 checks |
@@ -69,7 +69,7 @@ check requires `clang` as the assembler/linker driver.
 | LLVM backend | ✅ Functional (core) | Same supported core as C |
 | x86_64 native backend | ✅ Functional (scalar core) | 99-example equivalence; scalars, strings, option/result with `?`, functions (≤4 params), recursion, loops, branches; rejects arrays/aggregates/quantum explicitly |
 | OpenQASM 3.0 emitter | ✅ Functional (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build` |
-| WASM | ✅ Functional (core, wasm32-wasi) | Direct wasm32 binary encoding (no external assembler); `WebAssembly.validate` + WASI run verified by `verify-wasm.py`; arrays/closures/quantum rejected explicitly |
+| WASM | ✅ Functional (core, wasm32-wasi) | Direct wasm32 binary encoding (no external assembler); `WebAssembly.validate` + WASI run verified by `verify-wasm.py`; scalars, arrays, `len`, option/result with `?`; closures/quantum rejected explicitly |
 | ARM64 scalar emission | ✅ Implemented (not runnable) | AArch64 AAPCS64; `clang -c` syntax checks where target available; no QEMU/cross-linker |
 | RISC-V scalar emission | ✅ Implemented (not runnable) | RV64 LP64; `clang -c` syntax checks where target available; no QEMU/cross-linker |
 | PowerPC64 scalar emission | ✅ Implemented (not runnable) | ELFv2; instruction patterns verified; no PowerPC toolchain/QEMU |

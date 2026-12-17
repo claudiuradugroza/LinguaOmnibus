@@ -48,8 +48,8 @@ reproduced here for convenience; `docs/STATUS.md` is the source of truth.
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **22 / 22** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **115 agree**, 11 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **99 agree**, 27 skipped |
-| `loc check` over examples | `loc check` loop | **126 / 126** files |
-| UTF-8 validity | `verify-utf8.py` | **728 files valid**, no BOM/mojibake |
+| `loc check` over examples | `loc check` loop | **127 / 127** files |
+| UTF-8 validity | `verify-utf8.py` | **729 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | PowerPC64 scalar emission | `verify-powerpc.py` + `cargo test` + `backend-powerpc.yml` | scalar emission; not runnable |
 | ARM64 + RISC-V scalar emission | `verify-arm64-riscv.py` + `cargo test` + `backend-arm64.yml` + `backend-riscv.yml` | scalar emission; not runnable |

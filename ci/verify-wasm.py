@@ -39,11 +39,13 @@ RUN_CASES = [
     ("match", "match-en.lo", "two"),
     ("option-result", "option-try-en.lo", "7"),
     ("option-result", "result-try-en.lo", "5"),
+    ("arrays", "arrays-en.lo", "1"),
+    ("strings", "strings-utf8-en.lo", "5\n6"),
 ]
 
-# Files the backend must REJECT (BACK-006): they use array indexing.
+# Files the backend must REJECT (BACK-006): they use unsupported calls.
 REJECT_CASES = [
-    ("arrays", "arrays-en.lo"),
+    ("raport-exemplu", "raport.lo"),
 ]
 
 

@@ -47,8 +47,10 @@ enum Op {
     I32Add,
     I32Sub,
     I32Mul,
+    I32And,
     I32Eq,
     I32LtS,
+    I32LtU,
     I64Add,
     I64Sub,
     I64Mul,
@@ -84,8 +86,10 @@ impl Op {
             Op::I32Add => 0x6A,
             Op::I32Sub => 0x6B,
             Op::I32Mul => 0x6C,
+            Op::I32And => 0x71,
             Op::I32Eq => 0x46,
             Op::I32LtS => 0x48,
+            Op::I32LtU => 0x49,
             Op::I64Add => 0x7C,
             Op::I64Sub => 0x7D,
             Op::I64Mul => 0x7E,
@@ -120,8 +124,10 @@ impl Op {
             Op::I32Add => "i32.add",
             Op::I32Sub => "i32.sub",
             Op::I32Mul => "i32.mul",
+            Op::I32And => "i32.and",
             Op::I32Eq => "i32.eq",
             Op::I32LtS => "i32.lt_s",
+            Op::I32LtU => "i32.lt_u",
             Op::I64Add => "i64.add",
             Op::I64Sub => "i64.sub",
             Op::I64Mul => "i64.mul",
@@ -719,6 +725,8 @@ struct FnCtx {
     reg_types: HashMap<String, ValType>,
     /// Byte length of string-valued registers.
     str_len: HashMap<String, i32>,
+    /// Array pointer registers: name -> (element type, length).
+    array_info: HashMap<String, (ValType, usize)>,
 }
 
 impl FnCtx {
@@ -730,6 +738,7 @@ impl FnCtx {
             body: Vec::new(),
             reg_types: HashMap::new(),
             str_len: HashMap::new(),
+            array_info: HashMap::new(),
         };
         for (ty, name) in params {
             ctx.declare(name, *ty).expect("unique param names");
@@ -819,11 +828,15 @@ const PRINT_STR_IDX: u32 = 1;
 const PRINT_I64_IDX: u32 = 2;
 const PRINT_F64_IDX: u32 = 3;
 const LO_BOX_IDX: u32 = 4;
+const STR_LEN_IDX: u32 = 5;
+const UTF8_SEQ_LEN_IDX: u32 = 6;
 /// First index available for user functions.
-const FIRST_USER_FN_IDX: u32 = 5;
+const FIRST_USER_FN_IDX: u32 = 7;
 /// Bump-allocator cell: heap pointer stored as 4 LE bytes in linear memory.
 const HEAP_PTR_ADDR: i32 = 63000;
 const HEAP_START: u32 = 80000;
+/// A single "\n" byte, used to terminate printed lines.
+const NEWLINE_ADDR: i32 = 62100;
 
 /// Where an instruction sits while a labelled body is being lowered.
 struct BodyCtx<'a> {
@@ -959,9 +972,43 @@ impl<'a> Lowerer<'a> {
         if let Some(rest) = lt.strip_prefix("store ") {
             let args = split_args(rest);
             if args.len() == 3 {
-                return Err(WasmError::Unsupported(
-                    "array element store (wasm backend has no arrays yet)".into(),
-                ));
+                // Array element store: store %obj, %idx, %val
+                let obj = norm(&args[0]);
+                let idx = norm(&args[1]);
+                let val = norm(&args[2]);
+                let (elem_ty, _len) = ctx.array_info.get(&obj).cloned().ok_or_else(|| {
+                    WasmError::Unsupported(format!("store to non-array: {}", lt))
+                })?;
+                let (obj_idx, _) = ctx.get_reg(&obj)?;
+                let (idx_idx, _) = ctx.get_reg(&idx)?;
+                let (val_idx, val_ty) = ctx.get_reg(&val)?;
+                // addr = obj + idx * 8
+                ctx.push(Instr::LocalGet(obj_idx));
+                ctx.push(Instr::LocalGet(idx_idx));
+                ctx.push(Instr::Un(UnOp::I32WrapI64));
+                ctx.push(Instr::I32Const(8));
+                ctx.push(Instr::Op(Op::I32Mul));
+                ctx.push(Instr::Op(Op::I32Add));
+                ctx.push(Instr::LocalGet(val_idx));
+                match (val_ty, elem_ty) {
+                    (a, b) if a == b => {}
+                    (ValType::I32, ValType::I64) => ctx.push(Instr::Un(UnOp::I64ExtendI32U)),
+                    (ValType::I64, ValType::I32) => ctx.push(Instr::Un(UnOp::I32WrapI64)),
+                    _ => {
+                        return Err(WasmError::Unsupported(
+                            "array element type mismatch".into(),
+                        ))
+                    }
+                }
+                let mem = match elem_ty {
+                    ValType::I64 => MemOp::I64Store,
+                    ValType::I32 => MemOp::I32Store,
+                    ValType::F64 => {
+                        return Err(WasmError::Unsupported("float array elements".into()))
+                    }
+                };
+                ctx.push(Instr::Mem(mem, 0));
+                return Ok(());
             }
             if args.len() != 2 {
                 return Err(WasmError::Parse(format!("malformed store: {}", lt)));
@@ -974,6 +1021,9 @@ impl<'a> Lowerer<'a> {
             ctx.push(Instr::LocalSet(dst_idx));
             if let Some(&len) = ctx.str_len.get(&src) {
                 ctx.str_len.insert(dst.clone(), len);
+            }
+            if let Some(info) = ctx.array_info.get(&src).cloned() {
+                ctx.array_info.insert(dst.clone(), info);
             }
             return Ok(());
         }
@@ -1186,11 +1236,42 @@ impl<'a> Lowerer<'a> {
                 ctx.push(Instr::LocalSet(idx));
             }
             "alloca" => {
-                let ty_raw = parts.get(1).copied().unwrap_or("i32");
+                // The type may contain spaces (`[i32; 5]`): take the full rest.
+                let ty_raw = lt
+                    .split_once("alloca")
+                    .map(|(_, rest)| rest.trim())
+                    .unwrap_or("i32");
                 if ty_raw.starts_with('[') {
-                    return Err(WasmError::Unsupported(
-                        "array allocation (wasm backend has no arrays yet)".into(),
-                    ));
+                    // Array: allocate len * 8 bytes from the bump heap; the
+                    // local holds the base pointer.
+                    let inner = ty_raw.trim_start_matches('[').trim_end_matches(']');
+                    let (elem_raw, len_raw) = inner.split_once(';').ok_or_else(|| {
+                        WasmError::Parse(format!("malformed array type: {}", ty_raw))
+                    })?;
+                    let len: usize = len_raw
+                        .trim()
+                        .parse()
+                        .map_err(|_| WasmError::Parse(format!("bad array length: {}", ty_raw)))?;
+                    if len == 0 {
+                        return Err(WasmError::Parse(format!("zero-length array: {}", ty_raw)));
+                    }
+                    let elem_ty = slot_type(elem_raw.trim());
+                    if elem_ty == ValType::F64 {
+                        return Err(WasmError::Unsupported("float array elements".into()));
+                    }
+                    let idx = ctx.reg(lhs, ValType::I32)?;
+                    // ptr = heap
+                    ctx.push(Instr::I32Const(HEAP_PTR_ADDR));
+                    ctx.push(Instr::Mem(MemOp::I32Load, 0));
+                    ctx.push(Instr::LocalSet(idx));
+                    // heap = ptr + len * 8
+                    ctx.push(Instr::I32Const(HEAP_PTR_ADDR));
+                    ctx.push(Instr::LocalGet(idx));
+                    ctx.push(Instr::I32Const((len * 8) as i32));
+                    ctx.push(Instr::Op(Op::I32Add));
+                    ctx.push(Instr::Mem(MemOp::I32Store, 0));
+                    ctx.array_info.insert(lhs.to_string(), (elem_ty, len));
+                    return Ok(());
                 }
                 let ty = slot_type(ty_raw);
                 let idx = ctx.reg(lhs, ty)?;
@@ -1206,6 +1287,9 @@ impl<'a> Lowerer<'a> {
                 ctx.push(Instr::LocalSet(idx));
                 if let Some(&len) = ctx.str_len.get(&src) {
                     ctx.str_len.insert(lhs.to_string(), len);
+                }
+                if let Some(info) = ctx.array_info.get(&src).cloned() {
+                    ctx.array_info.insert(lhs.to_string(), info);
                 }
             }
             "add" | "sub" | "mul" | "div" | "rem" => {
@@ -1323,9 +1407,33 @@ impl<'a> Lowerer<'a> {
             }
             "call" => self.emit_call(ctx, Some(lhs), rhs)?,
             "index" => {
-                return Err(WasmError::Unsupported(
-                    "index (wasm backend has no arrays yet)".into(),
-                ))
+                let obj = norm(parts.get(1).copied().unwrap_or(""));
+                let idx = norm(parts.get(2).copied().unwrap_or(""));
+                let (elem_ty, _len) = ctx.array_info.get(&obj).cloned().ok_or_else(|| {
+                    WasmError::Unsupported(format!(
+                        "index on a non-array (string indexing is not supported by the wasm backend): {}",
+                        lt
+                    ))
+                })?;
+                let (obj_idx, _) = ctx.get_reg(&obj)?;
+                let (idx_idx, _) = ctx.get_reg(&idx)?;
+                let ty = if elem_ty == ValType::I32 { ValType::I32 } else { ValType::I64 };
+                let dst = ctx.reg(lhs, ty)?;
+                ctx.push(Instr::LocalGet(obj_idx));
+                ctx.push(Instr::LocalGet(idx_idx));
+                ctx.push(Instr::Un(UnOp::I32WrapI64));
+                ctx.push(Instr::I32Const(8));
+                ctx.push(Instr::Op(Op::I32Mul));
+                ctx.push(Instr::Op(Op::I32Add));
+                let mem = match elem_ty {
+                    ValType::I64 => MemOp::I64Load,
+                    ValType::I32 => MemOp::I32Load,
+                    ValType::F64 => {
+                        return Err(WasmError::Unsupported("float array elements".into()))
+                    }
+                };
+                ctx.push(Instr::Mem(mem, 0));
+                ctx.push(Instr::LocalSet(dst));
             }
             other => {
                 return Err(WasmError::Unsupported(format!(
@@ -1393,10 +1501,44 @@ impl<'a> Lowerer<'a> {
             } else {
                 ctx.push(Instr::Call(PRINT_I64_IDX));
             }
+            // print always terminates the line (matches printf("...\n")).
+            ctx.push(Instr::I32Const(NEWLINE_ADDR));
+            ctx.push(Instr::I32Const(1));
+            ctx.push(Instr::Call(PRINT_STR_IDX));
             if let Some(lhs) = lhs {
                 let idx = ctx.reg(lhs, ValType::I64)?;
                 ctx.push(Instr::I64Const(0));
                 ctx.push(Instr::LocalSet(idx));
+            }
+            return Ok(());
+        }
+
+        if fname == "len" {
+            let arg = arg_regs
+                .first()
+                .cloned()
+                .ok_or_else(|| WasmError::Unsupported("len requires an argument".into()))?;
+            if let Some(&(_, len)) = ctx.array_info.get(&arg) {
+                // Array length is static.
+                if let Some(lhs) = lhs {
+                    let idx = ctx.reg(lhs, ValType::I64)?;
+                    ctx.push(Instr::I64Const(len as i64));
+                    ctx.push(Instr::LocalSet(idx));
+                }
+                return Ok(());
+            }
+            let (a_idx, a_ty) = ctx.get_reg(&arg)?;
+            if a_ty != ValType::I32 {
+                return Err(WasmError::Unsupported("len on a non-string value".into()));
+            }
+            ctx.push(Instr::LocalGet(a_idx));
+            ctx.push(Instr::Call(STR_LEN_IDX));
+            ctx.push(Instr::Un(UnOp::I64ExtendI32U));
+            if let Some(lhs) = lhs {
+                let idx = ctx.reg(lhs, ValType::I64)?;
+                ctx.push(Instr::LocalSet(idx));
+            } else {
+                ctx.push(Instr::Drop);
             }
             return Ok(());
         }
@@ -1616,6 +1758,61 @@ impl<'a> Lowerer<'a> {
         ])]));
 
         Ok(ctx.into_func("print_i64", None, 1, vec![]))
+    }
+
+    /// UTF-8 sequence length of a byte (1..4); mirrors the C runtime.
+    fn helper_utf8_seq_len(&self) -> Result<Func, WasmError> {
+        let mut ctx = FnCtx::new(&[(ValType::I32, "b".to_string())]);
+        let b = ctx.idx("b")?;
+        // if b < 0x80 -> 1
+        ctx.push(Instr::LocalGet(b));
+        ctx.push(Instr::I32Const(0x80));
+        ctx.push(Instr::Op(Op::I32LtU));
+        ctx.push(Instr::If(vec![Instr::I32Const(1), Instr::Return], vec![]));
+        for (mask, tag, len) in [(0xE0, 0xC0, 2), (0xF0, 0xE0, 3), (0xF8, 0xF0, 4)] {
+            ctx.push(Instr::LocalGet(b));
+            ctx.push(Instr::I32Const(mask));
+            ctx.push(Instr::Op(Op::I32And));
+            ctx.push(Instr::I32Const(tag));
+            ctx.push(Instr::Op(Op::I32Eq));
+            ctx.push(Instr::If(
+                vec![Instr::I32Const(len), Instr::Return],
+                vec![],
+            ));
+        }
+        ctx.push(Instr::I32Const(1));
+        Ok(ctx.into_func("lo_utf8_seq_len", None, 1, vec![ValType::I32]))
+    }
+
+    /// Code-point length of a UTF-8 string (STD-004: Unicode scalar count).
+    fn helper_str_len(&self) -> Result<Func, WasmError> {
+        let mut ctx = FnCtx::new(&[(ValType::I32, "s".to_string())]);
+        let s = ctx.idx("s")?;
+        let p = ctx.declare("p", ValType::I32)?;
+        let n = ctx.declare("n", ValType::I32)?;
+        ctx.push(Instr::LocalGet(s));
+        ctx.push(Instr::LocalSet(p));
+        ctx.push(Instr::I32Const(0));
+        ctx.push(Instr::LocalSet(n));
+        ctx.push(Instr::Block(vec![Instr::Loop(vec![
+            Instr::LocalGet(p),
+            Instr::Mem(MemOp::I32Load8U, 0),
+            Instr::Un(UnOp::I32Eqz),
+            Instr::BrIf(1),
+            Instr::LocalGet(p),
+            Instr::LocalGet(p),
+            Instr::Mem(MemOp::I32Load8U, 0),
+            Instr::Call(UTF8_SEQ_LEN_IDX),
+            Instr::Op(Op::I32Add),
+            Instr::LocalSet(p),
+            Instr::LocalGet(n),
+            Instr::I32Const(1),
+            Instr::Op(Op::I32Add),
+            Instr::LocalSet(n),
+            Instr::Br(0),
+        ])]));
+        ctx.push(Instr::LocalGet(n));
+        Ok(ctx.into_func("lo_str_len", None, 1, vec![ValType::I32]))
     }
 
     /// Box a payload: returns a pointer to { i32 tag; i32 pad; i64 payload }
@@ -1899,6 +2096,8 @@ fn build_module(lir_source: &str) -> Result<Module, WasmError> {
         lowerer.helper_print_i64()?,
         lowerer.helper_print_f64()?,
         lowerer.helper_lo_box()?,
+        lowerer.helper_str_len()?,
+        lowerer.helper_utf8_seq_len()?,
     ];
     for d in &decls {
         funcs.push(lowerer.lower_function(
@@ -1936,6 +2135,8 @@ fn build_module(lir_source: &str) -> Result<Module, WasmError> {
         .collect();
     // Initial heap pointer for the lo_box bump allocator.
     data.push((HEAP_PTR_ADDR, HEAP_START.to_le_bytes().to_vec()));
+    // Newline used by print.
+    data.push((NEWLINE_ADDR, b"\n".to_vec()));
 
     Ok(Module { funcs, data })
 }

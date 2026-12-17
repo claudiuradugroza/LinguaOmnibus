@@ -14,8 +14,8 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | Cross-language AST/LIR parity | **22 / 22** groups |
 | C vs LLVM backend equivalence | **115 agree**, 11 skipped |
 | C vs native x86_64 equivalence | **99 agree**, 27 skipped |
-| `loc check` over examples | **126 / 126** files |
-| UTF-8 validity | **728 files valid, no BOM/mojibake** |
+| `loc check` over examples | **127 / 127** files |
+| UTF-8 validity | **729 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
