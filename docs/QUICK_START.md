@@ -135,8 +135,9 @@ impl/target/release/loc.exe build scratch/hello-en.lo --backend x86_64
 ```
 
 The C and LLVM backends are verified for the supported core. The `x86_64`
-native backend is **experimental**: hello-world works, but recursion and loops
-are not yet correct.
+native backend covers the scalar core: 99 examples agree with the C backend,
+including recursion, loops, and option/result with `?`; arrays, aggregates and
+quantum are rejected there explicitly.
 
 ## 6. Run the test suite and proof checks
 
@@ -153,7 +154,7 @@ python ci/keyword_collision_check.py
 Expected results:
 
 ```text
-lotest:                        115 passed, 0 failed
+lotest:                        142 passed, 0 failed
 LIR parity:                    19 / 19 groups
 Semantic parity:               19 / 19 groups
 Backend equivalence:           25 examples agree, 24 skipped

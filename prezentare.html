@@ -828,7 +828,7 @@ h2.section-title{
       <li><a href="#roadmap">Roadmap</a></li>
     </ul>
     <div class="nav-right">
-      <span class="nav-badge">107 tests passing</span>
+      <span class="nav-badge">142 tests passing</span>
       <a class="nav-cta" href="https://github.com/claudiuradugroza/LinguaOmnibus">GitHub →</a>
     </div>
   </div>
@@ -856,7 +856,7 @@ h2.section-title{
   </div>
   <div class="hero-stats">
     <div class="hero-stat">
-      <div class="hero-stat-num green">107</div>
+      <div class="hero-stat-num green">142</div>
       <div class="hero-stat-label">Tests passing</div>
     </div>
     <div class="hero-stat">
@@ -1108,7 +1108,7 @@ h2.section-title{
       <div class="status-icon">✓</div>
       <div class="status-content">
         <div class="status-name">lotest (test framework)</div>
-        <div class="status-detail">107 conformance tests · all passing · CI-integrated</div>
+        <div class="status-detail">115 conformance + 27 negative tests · all passing · CI-integrated</div>
       </div>
       <span class="status-tag">PRODUCTION</span>
     </div>
@@ -1126,7 +1126,7 @@ h2.section-title{
       <div class="status-icon">◆</div>
       <div class="status-content">
         <div class="status-name">WASM backend</div>
-        <div class="status-detail">WAT emitter + <code style="font-family:'JetBrains Mono',monospace;font-size:.88em">wat2wasm</code> integration · wasmtime compatible</div>
+        <div class="status-detail">Direct wasm32 binary encoding · validated with WebAssembly.validate + WASI run · arrays, len, ? supported</div>
       </div>
       <span class="status-tag">EXPERIMENTAL</span>
     </div>
@@ -1144,18 +1144,18 @@ h2.section-title{
       <div class="status-icon">○</div>
       <div class="status-content">
         <div class="status-name">LLVM backend</div>
-        <div class="status-detail">Full optimization pipeline · Phase 2 · unlocks 8+ targets</div>
+        <div class="status-detail">LIR → LLVM IR → clang · 115 examples agree with the C backend</div>
       </div>
-      <span class="status-tag">PLANNED</span>
+      <span class="status-tag">PRODUCTION</span>
     </div>
 
     <div class="status-item planned reveal reveal-delay-1">
       <div class="status-icon">○</div>
       <div class="status-content">
         <div class="status-name">ARM64 · RISC-V · PowerPC</div>
-        <div class="status-detail">QEMU CI infrastructure ready · native codegen in Phase 2</div>
+        <div class="status-detail">Scalar assembly emission implemented · verified instruction patterns · not runnable (no QEMU/cross-linker)</div>
       </div>
-      <span class="status-tag">PLANNED</span>
+      <span class="status-tag">EMISSION ONLY</span>
     </div>
   </div>
 </section>
@@ -1212,7 +1212,7 @@ h2.section-title{
         <div class="eco-icon">🔬</div>
         <div class="eco-name">lotest</div>
         <div class="eco-title">Test framework</div>
-        <div class="eco-desc">Unit · integration · property-based. 107 tests currently passing.</div>
+        <div class="eco-desc">Unit · integration · property-based. 142 tests currently passing.</div>
       </div>
     </div>
 
@@ -1251,7 +1251,7 @@ h2.section-title{
     <div class="rm-item done">
       <div class="rm-label">M0 · Complete</div>
       <div class="rm-title">Spec foundation</div>
-      <div class="rm-status">SPEC-00, 01, 02 · 92 normative rules · 107 conformance tests</div>
+      <div class="rm-status">SPEC-00, 01, 02 · 135 normative rules · 115 conformance tests</div>
     </div>
     <div class="rm-item done">
       <div class="rm-label">M1 · Complete</div>
@@ -1266,7 +1266,7 @@ h2.section-title{
     <div class="rm-item">
       <div class="rm-label">M3 · Planned</div>
       <div class="rm-title">Ecosystem ready</div>
-      <div class="rm-status">LLVM backend, ARM64, WASM binary, 30 tested language packs</div>
+      <div class="rm-status">LLVM ✓ · ARM64/RISC-V/PowerPC scalar emission ✓ · WASM binary ✓ · 9 language packs end-to-end (30 total) · registry + ecosystem next</div>
     </div>
   </div>
 </section>
