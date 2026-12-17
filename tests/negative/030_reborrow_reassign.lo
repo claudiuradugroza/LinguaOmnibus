@@ -1,0 +1,10 @@
+#lingua: EN
+# Negative: reassigning a reborrowed variable should fail
+# r2 = &mut r1 freezes r1; assigning to r1 should fail with M0205_reborrow_conflict
+
+function main() returns Unit:
+    var x: int32 = 42
+    var r1 = &mut x
+    var r2 = &mut r1   # r1 frozen
+    x = 5              # ERROR: r1 is mutably borrowed by r2
+    return ()

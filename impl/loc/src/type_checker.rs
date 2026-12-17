@@ -551,6 +551,51 @@ impl TypeChecker {
         Ok(())
     }
 
+    /// Release borrows whose last use has passed (NLL). A borrow entry is
+    /// expired when the statement index of its last use is <= current stmt_idx.
+    /// After releasing, we restore ownership of variables that are no longer
+    /// borrowed by anyone.
+    fn release_expired_borrows(&mut self) {
+        let current_idx = self.stmt_idx;
+        let last_use = match self.last_use_stack.last() {
+            Some(l) => l,
+            None => return,
+        };
+        let borrow_stack = match self.borrow_stack.last_mut() {
+            Some(s) => s,
+            None => return,
+        };
+
+        // Collect borrowers whose last use has passed
+        let expired: Vec<String> = borrow_stack
+            .iter()
+            .filter(|(_, entry)| {
+                last_use.get(&entry.borrowed_var).map_or(false, |&lu| current_idx >= lu)
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+
+        for borrower in &expired {
+            borrow_stack.remove(borrower);
+        }
+
+        // Restore ownership for variables that are no longer borrowed by anyone
+        if let Some(env) = self.env.last_mut() {
+            for entry in borrow_stack.values() {
+                let borrowed_var = &entry.borrowed_var;
+                let still_borrowed =
+                    borrow_stack.values().any(|e| &e.borrowed_var == borrowed_var);
+                if !still_borrowed {
+                    if let Some((_, own)) = env.get_mut(borrowed_var) {
+                        if matches!(own, Ownership::Borrowed(_) | Ownership::MutBorrowed) {
+                            *own = Ownership::Owned;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn check_statement(&mut self, stmt: &Statement) -> LocResult<()> {
         match stmt {
             Statement::VarDecl(v) => self.check_var(v),

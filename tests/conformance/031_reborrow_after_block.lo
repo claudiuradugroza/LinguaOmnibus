@@ -1,0 +1,11 @@
+#lingua: EN
+# Positive: after a borrow's last use, the variable can be reused
+# r1 borrows x mutably; after last use of r1, x can be used again
+
+function main() returns Unit:
+    var x: int32 = 42
+    var r1 = &mut x   # x mutably borrowed
+    print(r1)         # last use of r1
+    var x2 = x        # OK: borrow expired after last use
+    print(x2)
+    return ()
