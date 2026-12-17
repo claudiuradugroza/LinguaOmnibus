@@ -19,6 +19,19 @@ use std::process::Command;
 /// compiles and links the same C file next to its IR.
 pub const STRING_KERNELS_C: &str = include_str!("../../../../stdlib/string/string_kernels.c");
 
+/// option<T>/result<T, E> representation: 0 = None, otherwise a pointer to
+/// { int32_t tag; int32_t pad; int64_t payload } (tag 0 = None/Err, 1 = Some/Ok).
+const OPTION_RUNTIME_C: &str = r#"
+static int64_t lo_box(int32_t tag, int64_t payload) {
+    int64_t* p = (int64_t*)malloc(16);
+    if (!p) return 0;
+    ((int32_t*)p)[0] = tag;
+    ((int32_t*)p)[1] = 0;
+    p[1] = payload;
+    return (int64_t)(intptr_t)p;
+}
+"#;
+
 /// Embedded string kernels for `std.string`. Returned strings are freshly
 /// allocated (never freed in spec-0.1; process-lifetime allocations).
 const STRING_RUNTIME_C: &str = r#"
@@ -299,6 +312,10 @@ enum CType {
     /// (intrinsic type name, element kind: "f32", "f64", "i32", "i64")
     Simd(String, String),
     Opaque,
+    /// option<T>: int64_t; 0 = None, else pointer to {i32 tag, i32 pad, i64 payload}.
+    Option(Box<CType>),
+    /// result<T, E>: same representation as option (tag 0 = Err, 1 = Ok).
+    Result(Box<CType>, Box<CType>),
 }
 
 #[derive(Clone, Debug)]
@@ -343,6 +360,7 @@ impl CBackend {
         header.push_str(QUANTUM_RUNTIME_C);
         header.push_str(STRING_RUNTIME_C);
         header.push_str(STRING_KERNELS_C);
+        header.push_str(OPTION_RUNTIME_C);
         header.push_str(DB_RUNTIME_C);
         header
     }
@@ -588,8 +606,66 @@ impl CBackend {
                     return Ok(format!("    int32_t {} = 0; /* unit */", lhs));
                 }
                 "const.null" => {
-                    ctx.values.insert(lhs.clone(), CType::Ptr(Box::new(CType::Opaque)));
-                    return Ok(format!("    void* {} = 0;", lhs));
+                    // None: the option/result representation uses 0.
+                    ctx.values.insert(lhs.clone(), CType::I64);
+                    return Ok(format!("    int64_t {} = 0;", lhs));
+                }
+                "cast" => {
+                    // `%r = cast %x as option<i32>` boxes the value (tag 1).
+                    let rest = rhs["cast".len()..].trim();
+                    let parts: Vec<&str> = rest.splitn(3, ' ').collect();
+                    if parts.len() < 3 || parts[1] != "as" {
+                        return Err(BackendError::ParseError(format!(
+                            "malformed cast: {}",
+                            instr
+                        )));
+                    }
+                    let src = self.sanitize_reg(parts[0]);
+                    let target = parse_lir_type(parts[2].trim());
+                    let src_ty = ctx.values.get(&src).cloned().unwrap_or(CType::I64);
+                    match target {
+                        CType::Option(_) | CType::Result(_, _) => {
+                            if src_ty == CType::F64 {
+                                return Err(BackendError::UnsupportedInstruction(format!(
+                                    "cast of a float into option/result (payload is i64): {}",
+                                    instr
+                                )));
+                            }
+                            ctx.values.insert(lhs.clone(), target);
+                            return Ok(format!("    int64_t {} = lo_box(1, {});", lhs, src));
+                        }
+                        _ => {
+                            return Err(BackendError::UnsupportedInstruction(format!(
+                                "cast to a non-option/result type: {}",
+                                instr
+                            )))
+                        }
+                    }
+                }
+                "try" => {
+                    // TYPE-035 propagation: if None/Err, return the same
+                    // representation; otherwise extract the payload.
+                    let src = self.sanitize_reg(rhs["try".len()..].trim());
+                    let src_ty = ctx.values.get(&src).cloned().unwrap_or(CType::I64);
+                    let inner = match &src_ty {
+                        CType::Option(t) => (**t).clone(),
+                        CType::Result(ok, _) => (**ok).clone(),
+                        _ => CType::I64,
+                    };
+                    ctx.values.insert(lhs.clone(), inner.clone());
+                    if inner == CType::Str {
+                        return Ok(format!(
+                            "    if ({} == 0 || ((int32_t*)(intptr_t){})[0] == 0) {{ return {}; }} \
+                             const char* {} = (const char*)(intptr_t)((int64_t*)(intptr_t){})[1];",
+                            src, src, src, lhs, src
+                        ));
+                    }
+                    let cty = c_type_name(&inner);
+                    return Ok(format!(
+                        "    if ({} == 0 || ((int32_t*)(intptr_t){})[0] == 0) {{ return {}; }} \
+                         {} {} = ({}) ((int64_t*)(intptr_t){})[1];",
+                        src, src, src, cty, lhs, cty, src
+                    ));
                 }
                 "load" => {
                     let slot = self.sanitize_reg(rhs["load".len()..].trim());
@@ -662,6 +738,14 @@ impl CBackend {
                         ))
                     })?;
                     let res_ty = c_promote(&a_ty, &b_ty);
+                    if matches!(a_ty, CType::Option(_) | CType::Result(_, _))
+                        || matches!(b_ty, CType::Option(_) | CType::Result(_, _))
+                    {
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "arithmetic on option/result values: {}",
+                            instr
+                        )));
+                    }
                     // String concatenation: string + string, string + char,
                     // char + string.
                     if op == "add"
@@ -747,6 +831,19 @@ impl CBackend {
                     })?;
                     let a_str = matches!(a_ty, CType::Str);
                     let b_str = matches!(b_ty, CType::Str);
+                    // Option/Result have no structural comparison: only
+                    // identity against a non-option value (e.g. `o == null`)
+                    // is meaningful.
+                    let a_opt = matches!(a_ty, CType::Option(_) | CType::Result(_, _));
+                    let b_opt = matches!(b_ty, CType::Option(_) | CType::Result(_, _));
+                    if (a_opt && b_opt)
+                        || (op != "eq" && op != "ne" && (a_opt || b_opt))
+                    {
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "comparison on option/result values (no structural equality): {}",
+                            instr
+                        )));
+                    }
                     ctx.values.insert(lhs.clone(), CType::Bool);
                     if a_str && b_str && (op == "eq" || op == "ne") {
                         let cmp_op = if op == "eq" { "==" } else { "!=" };
@@ -1245,6 +1342,25 @@ impl CBackend {
             return Ok(format!("    printf(\"{}\", {});", fmt, expr));
         }
 
+        if matches!(raw_name, "Some" | "Ok" | "Err") {
+            // Option/Result constructors: box the payload.
+            let tag = if raw_name == "Err" { 0 } else { 1 };
+            let payload = args.first().cloned().unwrap_or_else(|| "0".to_string());
+            let ty = if raw_name == "Some" {
+                CType::Option(Box::new(CType::I64))
+            } else {
+                CType::Result(Box::new(CType::I64), Box::new(CType::I64))
+            };
+            if let Some(lhs) = lhs {
+                ctx.values.insert(lhs.to_string(), ty);
+                return Ok(format!(
+                    "    int64_t {} = lo_box({}, (int64_t)(intptr_t){});",
+                    lhs, tag, payload
+                ));
+            }
+            return Ok(format!("    lo_box({}, (int64_t)(intptr_t){});", tag, payload));
+        }
+
         let sanitized = self.sanitize_ident(call_name);
         let c_func = if ctx.externs.contains(raw_name) || ctx.externs.contains(call_name) || !ctx.defined.contains(call_name) {
             sanitized.clone()
@@ -1349,6 +1465,18 @@ fn parse_lir_type(raw: &str) -> CType {
         "v4i32" => CType::Simd("__m128i".into(), "i32".into()),
         "v8i32" => CType::Simd("__m256i".into(), "i32".into()),
         "v2i64" => CType::Simd("__m128i".into(), "i64".into()),
+        t if t.starts_with("option<") => {
+            let inner = t.trim_start_matches("option<").trim_end_matches('>');
+            CType::Option(Box::new(parse_lir_type(inner)))
+        }
+        t if t.starts_with("result<") => {
+            let inner = t.trim_start_matches("result<").trim_end_matches('>');
+            let (ok, err) = inner.split_once(',').unwrap_or((inner, "unit"));
+            CType::Result(
+                Box::new(parse_lir_type(ok)),
+                Box::new(parse_lir_type(err)),
+            )
+        }
         _ => CType::Opaque,
     }
 }
@@ -1374,6 +1502,7 @@ fn c_type_name(ty: &CType) -> String {
         CType::Array(elem, len) => format!("{}[{}]", c_type_name(elem), len.max(&1)),
         CType::Simd(name, _) => name.clone(),
         CType::Opaque => "int64_t".into(),
+        CType::Option(_) | CType::Result(_, _) => "int64_t".into(),
     }
 }
 
@@ -1421,6 +1550,7 @@ fn c_return_type(ty: &CType) -> &'static str {
         CType::Array(_, _) => "void*",
         CType::Simd(_, _) => "void*",
         CType::Opaque => "int64_t",
+        CType::Option(_) | CType::Result(_, _) => "int64_t",
     }
 }
 
@@ -1498,6 +1628,9 @@ fn c_print_format(ty: &CType, name: &str) -> (String, String) {    match ty {
         CType::Void => ("%d\\n".into(), "0".into()),
         CType::Simd(_, _) => ("%d\\n".into(), "0".into()),
         CType::Opaque => ("%lld\\n".into(), format!("(long long){}", name)),
+        CType::Option(_) | CType::Result(_, _) => {
+            ("%lld\\n".into(), format!("(long long){}", name))
+        }
     }
 }
 

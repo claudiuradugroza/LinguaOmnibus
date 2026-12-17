@@ -45,8 +45,8 @@ check requires `clang` as the assembler/linker driver.
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **21 / 21** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **111 agree**, 11 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **97 agree**, 23 skipped |
-| `loc check` over examples | `loc check` loop | **122 / 122** files |
-| UTF-8 validity | `verify-utf8.py` | **724 files valid**, no BOM/mojibake |
+| `loc check` over examples | `loc check` loop | **124 / 124** files |
+| UTF-8 validity | `verify-utf8.py` | **726 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | Capability checking (SPEC-11) | `verify-capabilities.py` | sandbox + grants, lopm.toml, CLI, effect↔capability map, E0401 |
 | lofmt / lopm / lolsp | `verify-tools.py` | formatting + `--check` + `--ast`; package init/check/publish/install/keygen/verify (Ed25519 signing); LSP diagnostics/completion/hover/definition/formatting/rename; 63 checks |

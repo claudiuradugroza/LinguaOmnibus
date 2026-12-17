@@ -28,14 +28,14 @@ A working multilingual programming language — compiler, backends, and toolchai
 | Evidence | Result |
 |---|---|
 | Conformance + negative tests (`lotest`) | **142 / 142** (115 conformance + 27 negative) |
-| Examples passing `loc check` | **122 / 122** |
+| Examples passing `loc check` | **124 / 124** |
 | Cross-language AST parity (27 programs × 7 languages) | **189 variants, 27/27 groups identical** |
 | Cross-language AST/LIR parity over examples | **21 / 21 groups** (hello-world: 9 languages) |
 | Language packs exercised end-to-end | **9** (en, ro, de, ja, es, ru, fr, ar, zh) of 30 |
 | Backend equivalence C ↔ LLVM | **111 examples agree**, 11 outside the subset, 0 disagreements |
 | Backend equivalence C ↔ native x86_64 | **97 examples agree**, 23 outside the subset, 0 disagreements |
 | WASM backend (`WebAssembly.validate` + WASI run) | **12 / 12 checks** |
-| UTF-8 validity | **724 files**, no BOM/mojibake |
+| UTF-8 validity | **726 files**, no BOM/mojibake |
 
 Every number is reproducible from the commands in [docs/proof.md](docs/proof.md); limitations are listed there and in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
@@ -234,7 +234,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 
 | Backend | Status | Notes |
 |---|---|---|
-| C → x86_64 | ✅ Functional | Reference backend; 41-example C/LLVM equivalence subset |
+| C → x86_64 | ✅ Functional | Reference backend; 111-example C/LLVM equivalence subset |
 | LLVM | ✅ Functional (core) | Same 41-example subset as C |
 | x86_64 native | ✅ Functional (scalar core) | 41-example equivalence; scalars, strings, functions (≤4 params), recursion, loops, branches |
 | OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build` |
@@ -306,7 +306,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 
 ## Examples
 
-122 `.lo` files across 23 example programs, in English, Romanian, French, Arabic, Chinese, German, Japanese, Spanish, and Russian. All 122 pass `loc check`.
+124 `.lo` files across 23 example programs, in English, Romanian, French, Arabic, Chinese, German, Japanese, Spanish, and Russian. All 124 pass `loc check`.
 
 | Example | Languages | Description |
 |---|---|---|
@@ -320,7 +320,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | arrays | EN, RO, DE, JA, ES, RU | `alloca [elem; len]`, per-element `store`, typed `index`; C/LLVM/x86_64 agree |
 | structs | EN, RO, DE, JA, ES, RU | Struct declarations |
 | enums | EN, RO, DE, JA, ES, RU | Enum declarations |
-| option-result | EN, RO, DE, JA, ES, RU | Option and Result types |
+| option-result | EN, RO, DE, JA, ES, RU | Option and Result types; `option-try-en`/`result-try-en` prove `?` early-return on the C backend |
 | quantum | EN, RO, DE, JA, ES, RU | Deterministic state-vector simulator; effect.enter/exit quantum, alloc_qubit, H, CNOT, measure |
 | bell-circuit | EN, RO, DE, JA, ES, RU | Bell state; verified with the QASM emitter |
 | database | EN, RO, DE, JA, ES, RU | Database query syntax |
@@ -449,7 +449,7 @@ LinguaOmnibus/
 ├── tests/
 │   ├── conformance/         115 conformance tests
 │   └── negative/            27 negative tests
-├── examples/                23 programs, 122 .lo files (EN/RO/FR/AR/ZH/DE/JA/ES/RU)
+├── examples/                23 programs, 124 .lo files (EN/RO/FR/AR/ZH/DE/JA/ES/RU)
 ├── docs/                    Quick start, proof, book, tutorials
 ├── governance/              CHARTER, CONTRIBUTING, MAINTAINERS
 └── ci/                      Parity, backend, UTF-8, and keyword checks

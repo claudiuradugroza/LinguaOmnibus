@@ -48,8 +48,8 @@ reproduced here for convenience; `docs/STATUS.md` is the source of truth.
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **21 / 21** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **111 agree**, 11 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **97 agree**, 23 skipped |
-| `loc check` over examples | `loc check` loop | **122 / 122** files |
-| UTF-8 validity | `verify-utf8.py` | **724 files valid**, no BOM/mojibake |
+| `loc check` over examples | `loc check` loop | **124 / 124** files |
+| UTF-8 validity | `verify-utf8.py` | **726 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | PowerPC64 scalar emission | `verify-powerpc.py` + `cargo test` + `backend-powerpc.yml` | scalar emission; not runnable |
 | ARM64 + RISC-V scalar emission | `verify-arm64-riscv.py` + `cargo test` + `backend-arm64.yml` + `backend-riscv.yml` | scalar emission; not runnable |
@@ -372,9 +372,10 @@ The following are explicitly **not** guaranteed today:
     are rejected (T0201). Monomorphisation (TYPE-021) is not a separate pass:
     type parameters are resolved by the type checker and have no runtime
     representation (uniform i64/pointer values), so generated code carries no
-    runtime type information. The `?` operator has TYPE-035 typing and
-    GRAM-024 statement-tail checking, but early propagation is not lowered to
-    runnable code: LIR emits `try`, which every backend rejects explicitly.
+    runtime type information. The `?` operator has TYPE-035 typing,
+    GRAM-024 statement-tail checking, and runnable propagation on the C
+    backend (boxed Option/Result; early return on None/Err, verified by
+    `ci/verify-option-try.py`). LLVM/x86_64/WASM reject `try` explicitly.
     Error codes for ownership, lifetime and effect errors use the M/E prefixes
     of SPEC-04/05 (e.g. M0101_use_after_move); SPEC-03 was aligned to the same
     codes on 2026-12-16.

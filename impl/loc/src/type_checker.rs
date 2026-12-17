@@ -324,7 +324,10 @@ impl TypeChecker {
             let ok = declared == val_ty
                 || (matches!(declared, Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64 | Type::Int128 | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128) && matches!(val_ty, Type::Int32))
                 || (matches!(declared, Type::F32 | Type::F64) && matches!(val_ty, Type::F64))
-                || (matches!(declared, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2) && matches!(val_ty, Type::Int32));
+                || (matches!(declared, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2) && matches!(val_ty, Type::Int32))
+                // Ok(v)/Err(e) carry only one known parameter; the other is
+                // inferred from the declaration (TYPE-016).
+                || matches!((&declared, &val_ty), (Type::Result(d_ok, _), Type::Result(v_ok, _)) if d_ok == v_ok);
             if !ok && v.ty.is_some() {
                 self.errors.push(LocError::ReturnTypeMismatch);
             } else {
@@ -1021,6 +1024,10 @@ impl TypeChecker {
                 if self.functions.contains_key(name) {
                     return Type::Path(name.clone());
                 }
+                // Option constructor without a payload (STD-007).
+                if name == "None" {
+                    return Type::Option(Box::new(Type::Int32));
+                }
                 // Unknown identifier - report error
                 self.errors.push(LocError::InferenceFailed);
                 Type::Int32
@@ -1226,9 +1233,7 @@ impl TypeChecker {
                     return substitute_type(&ret, &subst);
                 }
                 // Extern/builtin/stdlib known functions
-                for arg in args {
-                    let _ = self.infer_expr(arg);
-                }
+                let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr(a)).collect();
                 // Effect checking for builtins with known effects
                 match name.as_str() {
                     "print" | "stdout" | "c_puts" => {
@@ -1272,6 +1277,18 @@ impl TypeChecker {
                     "contains" => Type::Bool,
                     "char_at" => Type::Char,
                     "to_upper" | "to_lower" => Type::String,
+                    // Option/Result constructors (STD-007)
+                    "Some" => Type::Option(Box::new(
+                        arg_types.first().cloned().unwrap_or(Type::Int32),
+                    )),
+                    "Ok" => Type::Result(
+                        Box::new(arg_types.first().cloned().unwrap_or(Type::Int32)),
+                        Box::new(Type::Int32),
+                    ),
+                    "Err" => Type::Result(
+                        Box::new(Type::Int32),
+                        Box::new(arg_types.first().cloned().unwrap_or(Type::Int32)),
+                    ),
                     // std.db
                     "db_create_table" | "db_insert" | "db_update" | "db_delete" => Type::Bool,
                     "db_select" => Type::String,

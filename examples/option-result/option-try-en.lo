@@ -1,0 +1,25 @@
+#lingua: EN
+function get(x: int32) returns Option<int32>:
+    var o: Option<int32> = x as Option<int32>
+    return o
+
+function fail() returns Option<int32>:
+    var n: Option<int32> = null
+    return n
+
+function show(x: int32) returns Option<int32>:
+    var v: int32 = get(x)?
+    print(v)
+    var o: Option<int32> = v as Option<int32>
+    return o
+
+function show_fail() returns Option<int32>:
+    var v: int32 = fail()?
+    print(999)
+    var o: Option<int32> = v as Option<int32>
+    return o
+
+function main() returns Unit:
+    var r1: Option<int32> = show(7)
+    var r2: Option<int32> = show_fail()
+    return ()

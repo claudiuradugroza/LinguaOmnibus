@@ -1,0 +1,25 @@
+#lingua: EN
+function get_res(x: int32) returns Result<int32, string>:
+    var r: Result<int32, string> = Ok(x)
+    return r
+
+function bad() returns Result<int32, string>:
+    var e: Result<int32, string> = Err("bad")
+    return e
+
+function show_res(x: int32) returns Result<int32, string>:
+    var v: int32 = get_res(x)?
+    print(v)
+    var r: Result<int32, string> = Ok(v)
+    return r
+
+function show_err() returns Result<int32, string>:
+    var v: int32 = bad()?
+    print(999)
+    var r: Result<int32, string> = Ok(v)
+    return r
+
+function main() returns Unit:
+    var a: Result<int32, string> = show_res(5)
+    var b: Result<int32, string> = show_err()
+    return ()
