@@ -3,6 +3,7 @@
 Status: Draft
 Author: Claudiu Groza (Vemeth)
 Created: 2026-11-23
+Updated: 2026-12-17 (aligned with the implemented backend)
 Target spec version: spec-0.1
 Depends on: SPEC-00, SPEC-15 (LIR), SPEC-07 (Backends)
 Supersedes: none
@@ -25,7 +26,7 @@ The C backend is a **bootstrap backend** — it exists to validate the LIR and t
 
 ### 2.2 When to transition to LLVM
 
-After the C backend produces correct binaries for all 107 conformance tests, Fibonacci, and pons hello-world. Then LLVM provides codegen quality, not correctness.
+After the C backend produces correct binaries for all conformance tests, Fibonacci, and pons hello-world. Then LLVM provides codegen quality, not correctness.
 
 ## 3. Architecture
 
@@ -42,9 +43,12 @@ impl/loc/src/backend/
 ```rust
 pub trait Backend {
     fn name(&self) -> &'static str;
-    fn emit(&self, module: &LirModule) -> Result<Vec<u8>, BackendError>;
+    fn emit(&self, lir_source: &str) -> Result<Vec<u8>, BackendError>;
 }
 ```
+
+Note (2026-12-17): the implementation takes the LIR as text (`&str`),
+not a `LirModule` struct; each backend parses the text it consumes.
 
 ### 3.2 C backend approach
 
@@ -57,10 +61,10 @@ pub trait Backend {
 
 | LIR instruction | C equivalent |
 |---|---|
-| const.int N | int64_t N |
+| const.int N | int32_t N |
 | const.float F | double F |
 | const.str "S" | "S" |
-| const.bool true/false | 1 / 0 |
+| const.bool true/false | int32_t 1 / 0 |
 | const.unit | (void) |
 | add a, b | (a + b) |
 | sub a, b | (a - b) |
@@ -77,10 +81,15 @@ pub trait Backend {
 | ret v | return v; |
 | ret unit | return; |
 | br L | goto L; |
-| condbr c, T, F | if (c) goto T; else goto F; |
+| br.cond c, T, F | if (c) goto T; else goto F; |
 | label L: | L: |
 | spawn_thread f, a | spawn_thread(f, a) |
 | join_thread h | join_thread(h) |
+
+Note (2026-12-17): `const.int` emits `int32_t` (LIR integers are i32),
+`condbr` is spelled `br.cond`, and the supported instruction set is now
+much larger than this MVP table (arrays, closures, quantum gates,
+option/result, and the `try` propagation instruction).
 
 ## 4. Generated C conventions
 
@@ -104,12 +113,13 @@ loc run <file>.lo
 
 - Integration test: compile hello-world LIR, run binary, check output
 - Integration test: compile fibonacci LIR, run binary, check output
-- All 107 conformance tests must produce valid C
+- All conformance tests (115 conformance + 27 negative as of 2026-12-17) must produce valid C
 
 ## 7. Change log
 
 | Version | Date | Summary |
 |---------|------|---------|
 | 0.1 | 2026-11-23 | Initial draft. C-transpiler as Phase 1 backend. |
+| 0.2 | 2026-12-17 | Aligned with the implementation: Backend trait takes LIR text; `const.int` is int32_t; `condbr` is `br.cond`; current test counts. The backend is implemented and is the reference backend; RFC status (Draft/Accepted) is left to the maintainer. |
 
 End of RFC-0003 (Draft).
