@@ -4,6 +4,8 @@
 
 **Program in any human language. Compile to the same program.**
 
+**142/142 tests · 189 AST-parity variants in 7 languages · 9 packs end-to-end · 115 C↔LLVM equivalent examples**
+
 ## Paradigm
 
 Lingua Omnibus is a **general-purpose, statically-typed, compiled systems language** with effect tracking and ownership-based memory safety. It targets the same problem space as Rust/Go/C++, but removes the requirement that the programmer know English to express intent.
