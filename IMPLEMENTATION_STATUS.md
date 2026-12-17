@@ -105,8 +105,8 @@ Notes:
 | lofmt (formatter) | ⚠️ Safe formatting + `--check` + `--ast` (re-parse verify); leading indentation preserved |
 | lodoc (doc generator) | ✅ Implemented (LEX-084 + LEX-085; `///` + `/** */`; fn/struct/enum/interface/impl; Markdown; `--output`; `--preserve-bidi`; BOM-free UTF-8; e2e tested) |
 | lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install; local packaging + vendor; no remote registry or signing; end-to-end tested) |
-| lolsp (language server) | ⚠️ Implemented subset (diagnostics; completion; hover; definition; formatting; end-to-end tested) |
-| runtime | ⚠️ Partial (panic handler, GC, alloc tracker, threading via FFI) |
+| lolsp (language server) | ⚠️ Implemented subset (diagnostics; completion; hover; definition; formatting; rename + prepareRename; end-to-end tested) |
+| runtime | ⚠️ Partial (panic handler, alloc/dealloc, alloc tracker stub, threading via FFI; no GC) |
 | C backend | ✅ Functional for supported core (x86_64 via clang) |
 | LLVM backend | ✅ Functional for supported core (via clang) |
 | x86_64 native backend | ✅ Functional for scalar subset (hello, fib, while, functions, variables, closure, borrow); rejects arrays/quantum with explicit error |
@@ -144,9 +144,9 @@ Notes:
    public Markdown/HTML documents.
 5. **Effects enforced** at type-check time: undeclared effects rejected (E0501), effect mismatch on assignment rejected (E0101). Quantum blocks require [QUANTUM]; `read_file`/`write_file` require [FILESYSTEM] (SPEC-05 EFF-007, SPEC-06 STD-003); `print` requires [IO] but is capability-gated only in `--sandbox` mode (E0401_missing_capability).
 6. **Async/await/spawn use real OS threads.** `spawn(closure)` creates an OS thread running the closure concurrently (via `spawn_thread`); `await`/`join()` waits via `join_thread` and returns its result. `async` auto-carries `[IO]`; `await` requires async (E0201). No scheduling, `'static`/Send checks, or async I/O suspension in spec-0.1.
-7. **23 language packs** have translated keywords only.
+7. **21 language packs** have translated keywords only.
 8. **Type checker, canonical AST, and LIR** remain partial.
-9. **lopm remote registry, signing, `lopm test`, lolsp rename/refactor** are not implemented.
+9. **lopm signing, `lopm test`, lolsp code-action refactors** are not implemented (lopm has an HTTP registry client; no hosted registry server).
 10. **QASM is not integrated into `loc build`.** `--backend qasm3` currently
     selects the C backend; use the `qasm3` tool on `emit-lir` output.
 11. **No byte-identical machine-code guarantee.** Only normalized LIR structure

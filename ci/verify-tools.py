@@ -189,6 +189,7 @@ def test_lolsp():
         expect(caps.get("definitionProvider"), "definitionProvider advertised")
         expect(caps.get("completionProvider"), "completionProvider advertised")
         expect(caps.get("diagnosticProvider"), "diagnosticProvider advertised")
+        expect(caps.get("renameProvider"), "renameProvider advertised")
 
         send(proc, {"jsonrpc": "2.0", "method": "initialized", "params": {}})
         send(proc, {"jsonrpc": "2.0", "method": "textDocument/didOpen",
@@ -226,6 +227,39 @@ def test_lolsp():
         m = query("textDocument/definition", {"position": {"line": 5, "character": 18}})
         loc = m["result"]
         expect(loc and loc["range"]["start"]["line"] == 1, "definition finds function", json.dumps(loc))
+
+        m = query("textDocument/prepareRename", {"position": {"line": 5, "character": 10}})
+        prep = m["result"]
+        expect(prep and prep.get("placeholder") == "total", "prepareRename returns placeholder", json.dumps(prep))
+
+        m = query("textDocument/rename", {"position": {"line": 5, "character": 10}, "newName": "suma"})
+        edit = m["result"]
+        changes = edit["changes"][uri]
+        expect(len(changes) == 2, "rename edits both occurrences of total", json.dumps(edit))
+        expect(all(e["newText"] == "suma" for e in changes), "rename edits use the new name")
+
+        m = query("textDocument/rename", {"position": {"line": 0, "character": 0}, "newName": "x"})
+        expect(m["result"] is None, "rename outside a word returns null")
+
+        # Unicode-aware rename: Romanian identifier with diacritics.
+        uri2 = "file:///test-ro.lo"
+        ro_text = (
+            "#lingua: RO\n"
+            "funcție main() returnează Unit:\n"
+            "    variabilă numără = 1\n"
+            "    print(numără)\n"
+            "    returnează ()\n"
+        )
+        send(proc, {"jsonrpc": "2.0", "method": "textDocument/didOpen",
+                    "params": {"textDocument": {"uri": uri2, "text": ro_text}}})
+        read_msg(proc)  # diagnostics notification
+        send(proc, {"jsonrpc": "2.0", "id": 99, "method": "textDocument/rename",
+                    "params": {"textDocument": {"uri": uri2},
+                               "position": {"line": 2, "character": 16},
+                               "newName": "contor"}})
+        m = read_msg(proc)
+        changes = m["result"]["changes"][uri2]
+        expect(len(changes) == 2, "rename handles non-ASCII identifiers", json.dumps(m))
 
         m = query("textDocument/formatting", {"options": {}})
         edits = m["result"]

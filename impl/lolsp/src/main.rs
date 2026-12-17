@@ -67,6 +67,7 @@ fn main() {
                         "definitionProvider": true,
                         "diagnosticProvider": true,
                         "documentFormattingProvider": true,
+                        "renameProvider": { "prepareProvider": true },
                     }
                 });
                 send_response(&mut stdout, id, result);
@@ -160,6 +161,53 @@ fn main() {
                     },
                     "newText": formatted
                 }]);
+                send_response(&mut stdout, id, result);
+            }
+            "textDocument/prepareRename" => {
+                let params = msg.get("params").cloned().unwrap_or(json!({}));
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(|u| u.as_str()).unwrap_or("").to_string();
+                let line = params.get("position").and_then(|p| p.get("line")).and_then(|l| l.as_u64()).unwrap_or(0) as usize;
+                let character = params.get("position").and_then(|p| p.get("character")).and_then(|c| c.as_u64()).unwrap_or(0) as usize;
+                let source = documents.get(&uri).cloned().unwrap_or_default();
+                let result = match word_span_at(&source, line, character) {
+                    Some((word, start, end)) => json!({
+                        "range": {
+                            "start": {"line": line, "character": start},
+                            "end": {"line": line, "character": end}
+                        },
+                        "placeholder": word
+                    }),
+                    None => json!(null),
+                };
+                send_response(&mut stdout, id, result);
+            }
+            "textDocument/rename" => {
+                let params = msg.get("params").cloned().unwrap_or(json!({}));
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(|u| u.as_str()).unwrap_or("").to_string();
+                let line = params.get("position").and_then(|p| p.get("line")).and_then(|l| l.as_u64()).unwrap_or(0) as usize;
+                let character = params.get("position").and_then(|p| p.get("character")).and_then(|c| c.as_u64()).unwrap_or(0) as usize;
+                let new_name = params.get("newName").and_then(|n| n.as_str()).unwrap_or("").to_string();
+                let source = documents.get(&uri).cloned().unwrap_or_default();
+                let result = match word_at(&source, line, character) {
+                    Some(word) if !new_name.is_empty() => {
+                        let edits: Vec<Value> = find_occurrences(&source, &word)
+                            .into_iter()
+                            .map(|(l, s, e)| {
+                                json!({
+                                    "range": {
+                                        "start": {"line": l, "character": s},
+                                        "end": {"line": l, "character": e}
+                                    },
+                                    "newText": new_name
+                                })
+                            })
+                            .collect();
+                        let mut changes = serde_json::Map::new();
+                        changes.insert(uri.clone(), Value::Array(edits));
+                        json!({ "changes": Value::Object(changes) })
+                    }
+                    _ => json!(null),
+                };
                 send_response(&mut stdout, id, result);
             }
             "shutdown" => {
@@ -319,22 +367,56 @@ fn end_position(source: &str) -> (usize, usize) {
     }
 }
 
-fn is_ident_char(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || c == b'_'
+fn is_ident_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
 }
 
-fn word_at(source: &str, line: usize, character: usize) -> Option<String> {
+/// Word at a position: (word, start_char, end_char), char offsets.
+fn word_span_at(source: &str, line: usize, character: usize) -> Option<(String, usize, usize)> {
     let line_text = source.lines().nth(line)?;
-    let bytes = line_text.as_bytes();
-    let mut start = character.min(bytes.len());
+    let chars: Vec<char> = line_text.chars().collect();
+    let mut start = character.min(chars.len());
     let mut end = start;
-    while start > 0 && is_ident_char(bytes[start - 1]) { start -= 1; }
-    while end < bytes.len() && is_ident_char(bytes[end]) { end += 1; }
+    while start > 0 && is_ident_char(chars[start - 1]) {
+        start -= 1;
+    }
+    while end < chars.len() && is_ident_char(chars[end]) {
+        end += 1;
+    }
     if start < end {
-        Some(line_text[start..end].to_string())
+        Some((chars[start..end].iter().collect(), start, end))
     } else {
         None
     }
+}
+
+fn word_at(source: &str, line: usize, character: usize) -> Option<String> {
+    word_span_at(source, line, character).map(|(w, _, _)| w)
+}
+
+/// All whole-word occurrences of `word`: (line, start_char, end_char).
+fn find_occurrences(source: &str, word: &str) -> Vec<(usize, usize, usize)> {
+    let w: Vec<char> = word.chars().collect();
+    let mut out = Vec::new();
+    if w.is_empty() {
+        return out;
+    }
+    for (i, line) in source.lines().enumerate() {
+        let chars: Vec<char> = line.chars().collect();
+        let mut j = 0;
+        while j + w.len() <= chars.len() {
+            if chars[j..j + w.len()] == w[..]
+                && (j == 0 || !is_ident_char(chars[j - 1]))
+                && (j + w.len() == chars.len() || !is_ident_char(chars[j + w.len()]))
+            {
+                out.push((i, j, j + w.len()));
+                j += w.len();
+            } else {
+                j += 1;
+            }
+        }
+    }
+    out
 }
 
 fn hover_doc(word: &str, source: &str) -> String {
