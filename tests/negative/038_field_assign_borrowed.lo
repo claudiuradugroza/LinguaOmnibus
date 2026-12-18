@@ -1,0 +1,12 @@
+# negative: field assignment through a borrowed variable - M0201/M0202_borrow_conflict
+#lingua: EN
+
+struct Point:
+    x: int32
+
+function main() returns Unit:
+    var p: Point = Point { x: 1 }
+    var f = |a: int32| a + p.x
+    p.x = 5
+    print(f(1))
+    return ()

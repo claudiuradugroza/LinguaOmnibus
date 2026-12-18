@@ -1,0 +1,11 @@
+# negative: `move` applies to every capture (partial move not supported) - M0101_use_after_move
+# contract: flip to accepted when per-capture modes land in Faza 2
+#lingua: EN
+
+function main() returns Unit:
+    var x = 1
+    var y = 2
+    var f = move |a: int32| x + a + y
+    print(y)
+    print(f(1))
+    return ()

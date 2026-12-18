@@ -1,0 +1,10 @@
+# negative: assigning to one of several shared captures of a live closure - M0201/M0202_borrow_conflict
+#lingua: EN
+
+function main() returns Unit:
+    var a = 1
+    var b = 2
+    var f = |x: int32| x + a + b
+    a = 5
+    print(f(1))
+    return ()

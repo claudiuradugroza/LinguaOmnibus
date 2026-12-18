@@ -1198,23 +1198,45 @@ impl TypeChecker {
             Expr::Assign { target, value, .. } => {
                 let _ = self.infer_expr(target);
                 let val_ty = self.infer_expr(value);
-                // Check if target variable is actively borrowed (can't assign through borrow)
-                if let Expr::Ident(name, _) = &**target {
+                // Check if target variable is actively borrowed (can't assign through borrow).
+                // Field/element assignment roots at the base variable: p.x = 5
+                // writes p, so it conflicts with any borrow of p.
+                if let Some(name) = root_ident(target) {
+                    let mut conflict = false;
                     for borrow_scope in self.borrow_stack.iter() {
                         for entry in borrow_scope.values() {
-                            if entry.borrowed_var == *name {
-                                self.errors.push(LocError::BorrowConflict);
+                            if entry.borrowed_var == name {
+                                conflict = true;
                                 break;
                             }
                         }
                     }
-                }
-                // Ownership: if assigning a non-Copy value, mark target as owned
-                if let Expr::Ident(name, _) = &**target {
-                    if let Some(scope) = self.env.last_mut() {
-                        if let Some((ty, _)) = scope.get(name) {
-                            let ty = ty.clone();
-                            scope.insert(name.clone(), (ty, Ownership::Owned));
+                    // borrow_stack keeps a single entry per closure (keyed by
+                    // the closure name), so a closure with several captures
+                    // only exposes its last one there. The environment records
+                    // ownership for every capture, so consult it too.
+                    if let Some((_, own)) = self
+                        .env
+                        .iter()
+                        .rev()
+                        .find_map(|scope| scope.get(&name))
+                    {
+                        if matches!(own, Ownership::Borrowed(_) | Ownership::MutBorrowed) {
+                            conflict = true;
+                        }
+                    }
+                    if conflict {
+                        self.errors.push(LocError::BorrowConflict);
+                    }
+                    // Ownership: if assigning a non-Copy value, mark target as owned.
+                    // Keep the borrow state when the assignment is illegal, so
+                    // later statements still see the outstanding borrow.
+                    if !conflict {
+                        if let Some(scope) = self.env.last_mut() {
+                            if let Some((ty, _)) = scope.get(&name) {
+                                let ty = ty.clone();
+                                scope.insert(name.clone(), (ty, Ownership::Owned));
+                            }
                         }
                     }
                 }
