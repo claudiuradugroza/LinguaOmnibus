@@ -5,7 +5,7 @@
 //! See SPEC-04 (Memory Model) and SPEC-05 (Effects & Concurrency).
 
 use std::alloc::{self, Layout};
-use std::ptr;
+use std::sync::{Mutex, OnceLock};
 
 /// Panic handler — aborts the program with an error message.
 #[no_mangle]
@@ -39,7 +39,15 @@ pub fn check_stack_depth(depth: usize) -> bool {
     depth < 1024 * 1024 // 1 MiB default stack limit
 }
 
-/// Heap allocation (Box<T> backend).
+/// Global GC heap (mark-and-sweep). Lazily initialized on first use.
+static GC_HEAP: OnceLock<Mutex<GcHeap>> = OnceLock::new();
+
+fn gc_heap() -> &'static Mutex<GcHeap> {
+    GC_HEAP.get_or_init(|| Mutex::new(GcHeap::new()))
+}
+
+/// Heap allocation (Box<T> backend). Every allocation is tracked by the GC
+/// heap so `lo_gc_collect` can sweep unreachable objects.
 pub unsafe fn lo_alloc(size: usize, align: usize) -> *mut u8 {
     let layout = Layout::from_size_align(size, align).unwrap_or_else(|_| {
         eprintln!("PANIC: invalid allocation layout");
@@ -50,16 +58,52 @@ pub unsafe fn lo_alloc(size: usize, align: usize) -> *mut u8 {
         eprintln!("PANIC: out of memory");
         std::process::abort();
     }
+    let mut heap = gc_heap().lock().unwrap();
+    heap.objects.push(ptr);
+    heap.sizes.push(size);
+    heap.aligns.push(align);
+    heap.marked.push(false);
     ptr
 }
 
-/// Heap deallocation.
+/// Heap deallocation. Untracks the pointer, then frees it.
 pub unsafe fn lo_dealloc(ptr: *mut u8, size: usize, align: usize) {
     let layout = Layout::from_size_align(size, align).unwrap_or_else(|_| {
         eprintln!("PANIC: invalid deallocation layout");
         std::process::abort();
     });
+    {
+        let mut heap = gc_heap().lock().unwrap();
+        if let Some(pos) = heap.objects.iter().position(|&p| p == ptr) {
+            heap.objects.remove(pos);
+            heap.sizes.remove(pos);
+            heap.aligns.remove(pos);
+            heap.marked.remove(pos);
+        }
+    }
     alloc::dealloc(ptr, layout);
+}
+
+/// Run one mark-and-sweep GC cycle: free every tracked object that is not
+/// marked, then clear marks for the next cycle.
+#[no_mangle]
+pub extern "C" fn lo_gc_collect() {
+    let mut heap = gc_heap().lock().unwrap();
+    heap.sweep();
+}
+
+/// Mark a tracked object (by index) as reachable for the next GC cycle.
+#[no_mangle]
+pub extern "C" fn lo_gc_mark(idx: usize) {
+    let mut heap = gc_heap().lock().unwrap();
+    heap.mark(idx);
+}
+
+/// Number of objects currently tracked by the GC heap.
+#[no_mangle]
+pub extern "C" fn lo_gc_len() -> usize {
+    let heap = gc_heap().lock().unwrap();
+    heap.objects.len()
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -236,13 +280,28 @@ pub struct GcHeap {
     pub marked: Vec<bool>,
 }
 
+// SAFETY: the heap is only ever accessed while holding the GC_HEAP mutex,
+// so its raw pointers are never touched concurrently. The pointed-to memory
+// is owned and freed by the runtime itself.
+unsafe impl Send for GcHeap {}
+
 impl GcHeap {
     pub fn new() -> Self {
         GcHeap { objects: Vec::new(), sizes: Vec::new(), aligns: Vec::new(), marked: Vec::new() }
     }
 
+    /// Raw allocation tracked by this heap. Equivalent to a tracked
+    /// `lo_alloc` on the global heap; kept for direct use of a local heap.
     pub fn alloc(&mut self, size: usize, align: usize) -> *mut u8 {
-        let ptr = unsafe { lo_alloc(size, align) };
+        let layout = Layout::from_size_align(size, align).unwrap_or_else(|_| {
+            eprintln!("PANIC: invalid allocation layout");
+            std::process::abort();
+        });
+        let ptr = unsafe { alloc::alloc(layout) };
+        if ptr.is_null() {
+            eprintln!("PANIC: out of memory");
+            std::process::abort();
+        }
         self.objects.push(ptr);
         self.sizes.push(size);
         self.aligns.push(align);
@@ -256,11 +315,16 @@ impl GcHeap {
         }
     }
 
+    /// Free every unmarked object and clear marks. Frees memory directly:
+    /// callers hold the global heap lock, so re-entering `lo_dealloc` would
+    /// deadlock.
     pub fn sweep(&mut self) {
         let mut i = 0;
         while i < self.objects.len() {
             if !self.marked[i] {
-                unsafe { lo_dealloc(self.objects[i], self.sizes[i], self.aligns[i]) };
+                let layout = Layout::from_size_align(self.sizes[i], self.aligns[i])
+                    .expect("tracked allocation has a valid layout");
+                unsafe { alloc::dealloc(self.objects[i], layout) };
                 self.objects.remove(i);
                 self.sizes.remove(i);
                 self.aligns.remove(i);
@@ -270,5 +334,56 @@ impl GcHeap {
                 i += 1;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alloc_dealloc_roundtrip() {
+        unsafe {
+            let ptr = lo_alloc(16, 8);
+            assert!(!ptr.is_null());
+            assert_eq!(lo_gc_len(), 1);
+            lo_dealloc(ptr, 16, 8);
+            assert_eq!(lo_gc_len(), 0);
+        }
+    }
+
+    #[test]
+    fn gc_collect_frees_unmarked() {
+        unsafe {
+            let p1 = lo_alloc(16, 8);
+            let _p2 = lo_alloc(32, 8);
+            assert_eq!(lo_gc_len(), 2);
+            lo_gc_mark(0); // keep p1
+            lo_gc_collect(); // frees p2
+            assert_eq!(lo_gc_len(), 1);
+            lo_dealloc(p1, 16, 8);
+            assert_eq!(lo_gc_len(), 0);
+        }
+    }
+
+    #[test]
+    fn gc_collect_preserves_marked() {
+        unsafe {
+            let p1 = lo_alloc(16, 8);
+            let p2 = lo_alloc(32, 8);
+            lo_gc_mark(0);
+            lo_gc_mark(1);
+            lo_gc_collect();
+            assert_eq!(lo_gc_len(), 2);
+            lo_dealloc(p1, 16, 8);
+            lo_dealloc(p2, 32, 8);
+            assert_eq!(lo_gc_len(), 0);
+        }
+    }
+
+    #[test]
+    fn gc_collect_empty_is_noop() {
+        lo_gc_collect();
+        assert_eq!(lo_gc_len(), 0);
     }
 }

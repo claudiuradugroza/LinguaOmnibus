@@ -1,0 +1,9 @@
+# negative: mutating a variable implicitly captured by a live closure - M0201/M0202_borrow_conflict
+#lingua: EN
+
+function main() returns Unit:
+    var n = 1
+    var f = |x: int32| x + n
+    n = 2
+    print(f(10))
+    return ()

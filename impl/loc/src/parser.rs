@@ -1578,15 +1578,16 @@ impl Parser {
             }
         }
 
-        // Determine capture mode based on 'move' keyword
-        let mut capture_mode = if is_move {
+        // Determine capture mode based on 'move' keyword. Explicit
+        // `capture(... by ...)` entries carry their own mode per variable.
+        let capture_mode = if is_move {
             CaptureMode::Move
         } else {
             CaptureMode::Shared
         };
 
         // Parse optional capture spec: capture(s by ref) or capture(s by mut)
-        let mut captured_vars: Vec<String> = Vec::new();
+        let mut captured_vars: Vec<(String, CaptureMode)> = Vec::new();
         if matches!(self.peek(), Token::Ident(s) if s == "capture") {
             self.advance(); // consume 'capture'
             self.expect(&Token::LParen)?; // consume '('
@@ -1610,9 +1611,7 @@ impl Parser {
                     Token::Ident(s) if s == "mut" => CaptureMode::Mutable,
                     t => return Err(LocError::Internal(format!("expected 'ref' or 'mut' after 'by', got {:?}", t))),
                 };
-                captured_vars.push(var_name.clone());
-                // Override capture mode based on what was specified
-                capture_mode = cap_mode;
+                captured_vars.push((var_name.clone(), cap_mode.clone()));
                 if matches!(self.peek(), Token::Comma) {
                     self.advance(); // consume ','
                 } else {
@@ -1622,8 +1621,19 @@ impl Parser {
             self.expect(&Token::RParen)?; // consume ')'
         }
 
-        // Parse body: block
-        let body = self.parse_block()?;
+        // Parse body: braced/indented block, or a single inline expression.
+        // A bare expression body must NOT run parse_block: without an INDENT
+        // it would swallow the following sibling statements of the enclosing
+        // function into the closure.
+        let body = if matches!(self.peek(), Token::LBrace | Token::Newline | Token::Indent) {
+            self.parse_block()?
+        } else {
+            let expr = self.parse_expr()?;
+            Block {
+                statements: vec![Statement::ExprStmt(expr, Span::default())],
+                span: Span::default(),
+            }
+        };
 
         Ok(Expr::Closure {
             capture_mode,

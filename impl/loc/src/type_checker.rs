@@ -37,6 +37,10 @@ pub struct TypeChecker {
     generic_params: std::collections::HashMap<String, Vec<crate::ast::TypeParam>>,
     /// Type name -> interfaces it implements (TYPE-020).
     implemented: std::collections::HashMap<String, Vec<String>>,
+    /// Variable name -> variables captured by the closure it holds.
+    /// Used to detect escaping closures (closures that outlive their captured
+    /// variables by reference).
+    closure_vars: std::collections::HashMap<String, Vec<String>>,
 }
 
 /// Kind of an active borrow on a variable.
@@ -88,6 +92,7 @@ impl TypeChecker {
             current_params: Vec::new(),
             generic_params: std::collections::HashMap::new(),
             implemented: std::collections::HashMap::new(),
+            closure_vars: std::collections::HashMap::new(),
         }
     }
 
@@ -472,14 +477,34 @@ impl TypeChecker {
                 // NLL: Register closure captures in borrow_stack.
                 // When a closure captures variables by ref/mut, those variables
                 // are borrowed for the lifetime of the closure variable.
-                if let Expr::Closure { captured_vars, capture_mode, .. } = val {
+                if let Expr::Closure { params, captured_vars, capture_mode, body, .. } = val {
+                    // Explicit captures carry their own mode; implicit ones
+                    // are derived from the body by scope-aware free-var
+                    // analysis (same analysis as the LIR emitter) and a
+                    // mutation scan: assigned or `&mut`-borrowed variables
+                    // capture mutably, the rest shared; a `move` closure
+                    // captures everything by move.
+                    let mut captures: Vec<(String, CaptureMode)> = captured_vars.clone();
+                    for name in self.closure_free_vars(params, body) {
+                        if captures.iter().any(|(n, _)| *n == name) {
+                            continue;
+                        }
+                        let mode = if *capture_mode == CaptureMode::Move {
+                            CaptureMode::Move
+                        } else if closure_mutates_var(body, &name) {
+                            CaptureMode::Mutable
+                        } else {
+                            CaptureMode::Shared
+                        };
+                        captures.push((name, mode));
+                    }
                     if let Some(current) = self.borrow_stack.last_mut() {
-                        for var_name in captured_vars {
+                        for (var_name, mode) in &captures {
                             current.insert(
                                 v.name.clone(),
                                 BorrowEntry {
                                     borrowed_var: var_name.clone(),
-                                    kind: match capture_mode {
+                                    kind: match mode {
                                         CaptureMode::Move => BorrowKind::Mutable,
                                         CaptureMode::Shared => BorrowKind::Shared,
                                         CaptureMode::Mutable => BorrowKind::Mutable,
@@ -489,10 +514,10 @@ impl TypeChecker {
                         }
                         // Mark captured variables as borrowed in env
                         if let Some(scope) = self.env.last_mut() {
-                            for var_name in captured_vars {
+                            for (var_name, mode) in &captures {
                                 if let Some((ty, _)) = scope.get(var_name) {
                                     let ty = ty.clone();
-                                    match capture_mode {
+                                    match mode {
                                         CaptureMode::Mutable => {
                                             scope.insert(var_name.clone(), (ty, Ownership::MutBorrowed));
                                         }
@@ -514,6 +539,18 @@ impl TypeChecker {
                                 }
                             }
                         }
+                    }
+                    // Register closure variable for escape checking:
+                    // if a closure captures variables by reference and the
+                    // closure variable escapes its scope, it's a dangling
+                    // reference error.
+                    let borrowed: Vec<String> = captures
+                        .iter()
+                        .filter(|(_, mode)| *mode != CaptureMode::Move)
+                        .map(|(name, _)| name.clone())
+                        .collect();
+                    if !borrowed.is_empty() {
+                        self.closure_vars.insert(v.name.clone(), borrowed);
                     }
                 }
             }
@@ -549,51 +586,6 @@ impl TypeChecker {
         self.borrow_stack.pop();
         self.last_use_stack.pop();
         Ok(())
-    }
-
-    /// Release borrows whose last use has passed (NLL). A borrow entry is
-    /// expired when the statement index of its last use is <= current stmt_idx.
-    /// After releasing, we restore ownership of variables that are no longer
-    /// borrowed by anyone.
-    fn release_expired_borrows(&mut self) {
-        let current_idx = self.stmt_idx;
-        let last_use = match self.last_use_stack.last() {
-            Some(l) => l,
-            None => return,
-        };
-        let borrow_stack = match self.borrow_stack.last_mut() {
-            Some(s) => s,
-            None => return,
-        };
-
-        // Collect borrowers whose last use has passed
-        let expired: Vec<String> = borrow_stack
-            .iter()
-            .filter(|(_, entry)| {
-                last_use.get(&entry.borrowed_var).map_or(false, |&lu| current_idx >= lu)
-            })
-            .map(|(name, _)| name.clone())
-            .collect();
-
-        for borrower in &expired {
-            borrow_stack.remove(borrower);
-        }
-
-        // Restore ownership for variables that are no longer borrowed by anyone
-        if let Some(env) = self.env.last_mut() {
-            for entry in borrow_stack.values() {
-                let borrowed_var = &entry.borrowed_var;
-                let still_borrowed =
-                    borrow_stack.values().any(|e| &e.borrowed_var == borrowed_var);
-                if !still_borrowed {
-                    if let Some((_, own)) = env.get_mut(borrowed_var) {
-                        if matches!(own, Ownership::Borrowed(_) | Ownership::MutBorrowed) {
-                            *own = Ownership::Owned;
-                        }
-                    }
-                }
-            }
-        }
     }
 
     fn check_statement(&mut self, stmt: &Statement) -> LocResult<()> {
@@ -641,6 +633,18 @@ impl TypeChecker {
                         Pattern::Struct { name, .. } => {
                             self.errors.push(LocError::UnsupportedPattern {
                                 kind: format!("struct {}", name),
+                            });
+                            false
+                        }
+                        Pattern::Or(left, right)
+                            if pattern_has_bindings(left) || pattern_has_bindings(right) =>
+                        {
+                            // Bindings inside or-patterns would need
+                            // same-names-on-both-sides checks and per-branch
+                            // binding assignment; LIR cannot lower them
+                            // correctly, so reject instead of matching false.
+                            self.errors.push(LocError::UnsupportedPattern {
+                                kind: "or-pattern with bindings".into(),
                             });
                             false
                         }
@@ -700,7 +704,7 @@ impl TypeChecker {
                     }
                     // Case 3: return closure that captures local borrows
                     if let Expr::Closure { captured_vars, .. } = v {
-                        for var_name in captured_vars {
+                        for (var_name, _) in captured_vars {
                             if !self.current_params.iter().any(|p| p == var_name) {
                                 // Check if var_name is borrowed (has Ref/MutRef type)
                                 for scope in self.env.iter().rev() {
@@ -711,6 +715,21 @@ impl TypeChecker {
                                             }
                                             _ => {}
                                         }
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Case 4: return closure variable that captures local borrows
+                    // (e.g., `var r = |x| x + y; return r;` where y is local)
+                    if let Expr::Ident(name, _) = v {
+                        if let Some(captured_vars) = self.closure_vars.get(name) {
+                            for var_name in captured_vars {
+                                if !self.current_params.iter().any(|p| p == var_name) {
+                                    // Check if var_name is still in scope (declared in current function)
+                                    if self.env.iter().rev().any(|scope| scope.contains_key(var_name.as_str())) {
+                                        self.errors.push(LocError::EscapingClosure { binding: name.clone() });
                                         break;
                                     }
                                 }
@@ -744,6 +763,30 @@ impl TypeChecker {
                 Ok(())
             }
         }
+    }
+
+    /// Free variables of a closure body: names used in the body that are
+    /// not parameters or locally bound and that resolve to a binding in an
+    /// enclosing scope. These are the values the closure captures implicitly.
+    /// Scope-aware: a shadowing declaration inside a nested block hides an
+    /// outer name only after the declaration point (same analysis as LIR).
+    /// Sorted for determinism (matches the LIR capture order).
+    fn closure_free_vars(&self, params: &[Param], body: &Block) -> Vec<String> {
+        let param_names: Vec<String> = params.iter().map(|p| p.name.clone()).collect();
+        let mut free: Vec<String> = Vec::new();
+        crate::lir::collect_free_vars_block(body, &param_names, &mut free);
+        let mut seen = std::collections::HashSet::new();
+        let mut captured: Vec<String> = Vec::new();
+        for name in free {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            if self.env.iter().rev().any(|s| s.contains_key(&name)) {
+                captured.push(name);
+            }
+        }
+        captured.sort();
+        captured
     }
 
     /// Find the ultimate source variable of a borrow chain.
@@ -1502,7 +1545,7 @@ impl TypeChecker {
             Expr::Closure { params: _, captured_vars, .. } => {
                 // Closure type inference:
                 // - Check that captured variables exist and are not moved
-                for var_name in captured_vars {
+                for (var_name, _) in captured_vars {
                     let mut found = false;
                     for scope in self.env.iter().rev() {
                         if let Some((_, own)) = scope.get(var_name) {
@@ -1561,6 +1604,143 @@ fn insert_pattern_bindings(
             insert_pattern_bindings(left, scrutinee_ty, scope);
             insert_pattern_bindings(right, scrutinee_ty, scope);
         }
+    }
+}
+
+/// Does a pattern introduce any binding (Ident, incl. nested)?
+fn pattern_has_bindings(pattern: &Pattern) -> bool {
+    match pattern {
+        Pattern::Ident(_) => true,
+        Pattern::Wildcard | Pattern::Literal(_) => false,
+        Pattern::Tuple(items) => items.iter().any(pattern_has_bindings),
+        Pattern::Struct { fields, .. } => fields.iter().any(|(_, p)| pattern_has_bindings(p)),
+        Pattern::Or(left, right) => pattern_has_bindings(left) || pattern_has_bindings(right),
+    }
+}
+
+/// Is `name` mutated inside a block? A variable is mutated when it is
+/// assigned, mutably borrowed (`&mut name`), or a field/element of it is
+/// assigned. Conservative: ignores shadowing, which can only
+/// over-approximate (capture mutably), never under-approximate.
+fn closure_mutates_var(block: &Block, name: &str) -> bool {
+    let mut mutated = std::collections::HashSet::new();
+    collect_mutated_names_block(block, &mut mutated);
+    mutated.contains(name)
+}
+
+fn collect_mutated_names_block(block: &Block, out: &mut std::collections::HashSet<String>) {
+    for stmt in &block.statements {
+        match stmt {
+            Statement::VarDecl(v) => {
+                if let Some(value) = &v.value {
+                    collect_mutated_expr(value, out);
+                }
+            }
+            Statement::ConstDecl(c) => collect_mutated_expr(&c.value, out),
+            Statement::IfStmt(i) => {
+                collect_mutated_expr(&i.cond, out);
+                collect_mutated_names_block(&i.then_block, out);
+                if let Some(eb) = &i.else_block {
+                    collect_mutated_names_block(eb, out);
+                }
+            }
+            Statement::WhileStmt(w) => {
+                collect_mutated_expr(&w.cond, out);
+                collect_mutated_names_block(&w.body, out);
+            }
+            Statement::ForStmt(f) => {
+                collect_mutated_expr(&f.iterable, out);
+                collect_mutated_names_block(&f.body, out);
+            }
+            Statement::MatchStmt(m) => {
+                collect_mutated_expr(&m.expr, out);
+                for arm in &m.arms {
+                    collect_mutated_names_block(&arm.body, out);
+                }
+            }
+            Statement::ReturnStmt(r) => {
+                if let Some(value) = &r.value {
+                    collect_mutated_expr(value, out);
+                }
+            }
+            Statement::QuantumBlock(b) => collect_mutated_names_block(b, out),
+            Statement::ExprStmt(e, _) => collect_mutated_expr(e, out),
+            Statement::BreakStmt(_) | Statement::ContinueStmt(_) | Statement::AsmStmt(_, _) => {}
+        }
+    }
+}
+
+/// Root identifier of an lvalue: `x`, `x.f`, `x[i]` all mutate `x`.
+fn root_ident(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Ident(name, _) => Some(name.clone()),
+        Expr::FieldAccess { object, .. } => root_ident(object),
+        Expr::Index { object, .. } => root_ident(object),
+        _ => None,
+    }
+}
+
+fn collect_mutated_expr(expr: &Expr, out: &mut std::collections::HashSet<String>) {
+    match expr {
+        Expr::Assign { target, value, .. } => {
+            if let Some(root) = root_ident(target) {
+                out.insert(root);
+            }
+            collect_mutated_expr(value, out);
+        }
+        Expr::Borrow { mutable: true, operand, .. } => {
+            if let Some(root) = root_ident(operand) {
+                out.insert(root);
+            }
+            collect_mutated_expr(operand, out);
+        }
+        Expr::Borrow { operand, .. } | Expr::UnaryOp { operand, .. } | Expr::Try { operand, .. } => {
+            collect_mutated_expr(operand, out)
+        }
+        Expr::BinaryOp { left, right, .. } => {
+            collect_mutated_expr(left, out);
+            collect_mutated_expr(right, out);
+        }
+        Expr::Call { callee, args, .. } => {
+            collect_mutated_expr(callee, out);
+            for arg in args {
+                collect_mutated_expr(arg, out);
+            }
+        }
+        Expr::MethodCall { object, args, .. } => {
+            collect_mutated_expr(object, out);
+            for arg in args {
+                collect_mutated_expr(arg, out);
+            }
+        }
+        Expr::FieldAccess { object, .. } => collect_mutated_expr(object, out),
+        Expr::Index { object, index, .. } => {
+            collect_mutated_expr(object, out);
+            collect_mutated_expr(index, out);
+        }
+        Expr::StructLit { fields, .. } => {
+            for (_, value) in fields {
+                collect_mutated_expr(value, out);
+            }
+        }
+        Expr::ArrayLit { elements, .. }
+        | Expr::VecLit { elements, .. }
+        | Expr::TupleLit { elements, .. } => {
+            for element in elements {
+                collect_mutated_expr(element, out);
+            }
+        }
+        Expr::IfExpr { cond, then, else_, .. } => {
+            collect_mutated_expr(cond, out);
+            collect_mutated_expr(then, out);
+            collect_mutated_expr(else_, out);
+        }
+        Expr::Block(b) => collect_mutated_names_block(b, out),
+        Expr::Cast { expr, .. } => collect_mutated_expr(expr, out),
+        Expr::Closure { body, .. } => collect_mutated_names_block(body, out),
+        Expr::AwaitExpr { operand, .. } => collect_mutated_expr(operand, out),
+        Expr::SpawnExpr { closure, .. } => collect_mutated_expr(closure, out),
+        Expr::Ident(_, _) | Expr::Literal(_, _) => {}
     }
 }
 

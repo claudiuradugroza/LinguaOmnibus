@@ -1,0 +1,11 @@
+# negative: or-pattern with bindings not yet implemented - T0701_unsupported_pattern
+#lingua: EN
+
+function main() returns Unit:
+    var x = 1
+    match x:
+        1 | a:
+            print(a)
+        _:
+            print(0)
+    return ()

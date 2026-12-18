@@ -247,6 +247,10 @@ impl LirEmitter {
         self.output.push_str("  entry:\n");
         // Reset register counter for each function to ensure canonical LIR
         self.reg_counter = 0;
+        // Parameters must be in scope for closure capture analysis.
+        for p in &f.params {
+            self.var_types.insert(p.name.clone(), p.ty.clone());
+        }
         let has_return = self.block_has_return(&f.body);
         self.emit_block(&f.body);
         if !has_return {
@@ -278,6 +282,10 @@ impl LirEmitter {
 
         self.output.push_str(&format!("  fn {} : ({}) -> {}\n", f.name, params_str, ret_str));
         self.output.push_str("  entry:\n");
+        // Parameters must be in scope for closure capture analysis.
+        for p in &f.params {
+            self.var_types.insert(p.name.clone(), p.ty.clone());
+        }
         let has_return = self.block_has_return(&f.body);
         self.emit_block(&f.body);
         if !has_return {
@@ -373,9 +381,16 @@ impl LirEmitter {
     }
 
     fn emit_block(&mut self, block: &Block) {
+        // Lexical scoping: declarations inside a block do not leak out.
+        // Without this, a shadowing declaration in an if/while arm would
+        // rebind the name for the rest of the enclosing function.
+        let saved_vars = self.var_map.clone();
+        let saved_types = self.var_types.clone();
         for stmt in &block.statements {
             self.emit_statement(stmt);
         }
+        self.var_map = saved_vars;
+        self.var_types = saved_types;
     }
     fn block_has_return(&self, block: &Block) -> bool {
         // A block is considered to "return" only if its LAST statement
@@ -417,7 +432,7 @@ impl LirEmitter {
                             self.output.push_str(&format!("    {} = load {}\n", r, slot));
                             r
                         } else {
-                            format!("%{}", var)
+                            format!("%{}", self.canonical(var))
                         };
                         cap_regs.push(reg);
                         cap_types.push(ty);
@@ -554,17 +569,25 @@ impl LirEmitter {
     fn closure_captures(
         &self,
         params: &[Param],
-        explicit: &[String],
+        explicit: &[(String, CaptureMode)],
         body: &Block,
     ) -> Vec<String> {
-        let mut bound: std::collections::HashSet<String> =
-            params.iter().map(|p| p.name.clone()).collect();
+        // Lexical free-variable analysis: parameters and locals are bound,
+        // inner blocks are scoped, shadowing declarations hide outer names
+        // only after the declaration point.
+        let param_names: Vec<String> = params.iter().map(|p| p.name.clone()).collect();
+        let mut free: Vec<String> = Vec::new();
+        collect_free_vars_block(body, &param_names, &mut free);
+
+        // Conservative "bound anywhere" set for the explicit capture filter:
+        // an explicitly named local must not be captured from outside.
+        let mut bound: std::collections::HashSet<String> = param_names.iter().cloned().collect();
         collect_bound_names(body, &mut bound);
 
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut captured: Vec<String> = Vec::new();
 
-        for name in explicit {
+        for (name, _mode) in explicit {
             if !bound.contains(name)
                 && (self.var_map.contains_key(name) || self.var_types.contains_key(name))
                 && seen.insert(name.clone())
@@ -573,10 +596,8 @@ impl LirEmitter {
             }
         }
 
-        let mut used: Vec<String> = Vec::new();
-        collect_expr_idents_block(body, &mut used);
-        for name in used {
-            if bound.contains(&name) || seen.contains(&name) {
+        for name in free {
+            if seen.contains(&name) {
                 continue;
             }
             if self.var_map.contains_key(&name) || self.var_types.contains_key(&name) {
@@ -681,9 +702,10 @@ impl LirEmitter {
             }
             Pattern::Or(left, right) => {
                 if pattern_has_bindings(left) || pattern_has_bindings(right) {
-                    // Bindings inside or-patterns require same-names-on-both-sides
-                    // checks; not supported in spec-0.1 subset. Fall back to a
-                    // clearly failed match rather than silently miscompiling.
+                    // Rejected by the type checker (UnsupportedPattern):
+                    // bindings in or-patterns cannot be lowered correctly.
+                    // If LIR is emitted without type checking, fail loudly
+                    // rather than silently matching false.
                     let reg = self.new_reg();
                     self.output.push_str(&format!("    {} = const.bool 0\n", reg));
                     return Some(reg);
@@ -1150,6 +1172,8 @@ impl LirEmitter {
                     return reg;
                 }
                 // Resolve to function call: method(args...) or obj_method(obj, args...)
+                // NOTE: the parser never builds Expr::MethodCall (obj.m() parses as
+                // Call over FieldAccess), so this arm is unreachable from source.
                 let _ = self.emit_expr(object);
                 let arg_strs: Vec<String> = args.iter().map(|a| self.emit_expr(a)).collect();
                 let reg = self.new_reg();
@@ -1253,11 +1277,11 @@ impl LirEmitter {
                     closure_reg, cap_str, params.len()
                 ));
                 // Emit captured variables
-                for var in captured_vars {
+                for (var, _mode) in captured_vars {
                     let e = if let Some(slot) = self.var_map.get(var) {
                         format!("load {}", slot)
                     } else {
-                        format!("%{}", var)
+                        format!("%{}", self.canonical(var))
                     };
                     self.output.push_str(&format!("      capture {} as {}\n", var, e));
                 }
@@ -1328,7 +1352,7 @@ impl LirEmitter {
                                 self.output.push_str(&format!("    {} = load {}\n", r, slot));
                                 r
                             } else {
-                                format!("%{}", var)
+                                format!("%{}", self.canonical(var))
                             };
                             cap_regs.push(reg);
                             cap_types.push(ty);
@@ -1423,7 +1447,7 @@ fn collect_pattern_binding_names(pattern: &Pattern, out: &mut Vec<String>) {
     }
 }
 
-fn collect_bound_names(block: &Block, out: &mut std::collections::HashSet<String>) {
+pub(crate) fn collect_bound_names(block: &Block, out: &mut std::collections::HashSet<String>) {
     for stmt in &block.statements {
         match stmt {
             Statement::VarDecl(v) => {
@@ -1478,7 +1502,7 @@ fn collect_pattern_bindings(pattern: &Pattern, out: &mut std::collections::HashS
     }
 }
 
-fn collect_expr_idents_block(block: &Block, out: &mut Vec<String>) {
+pub(crate) fn collect_expr_idents_block(block: &Block, out: &mut Vec<String>) {
     for stmt in &block.statements {
         collect_expr_idents_stmt(stmt, out);
     }
@@ -1576,19 +1600,188 @@ fn collect_expr_idents(expr: &Expr, out: &mut Vec<String>) {
         Expr::Block(b) => collect_expr_idents_block(b, out),
         Expr::Cast { expr, .. } => collect_expr_idents(expr, out),
         Expr::Closure { params, body, .. } => {
-            let mut nested_bound: std::collections::HashSet<String> =
-                params.iter().map(|p| p.name.clone()).collect();
-            collect_bound_names(body, &mut nested_bound);
-            let mut inner = Vec::new();
-            collect_expr_idents_block(body, &mut inner);
-            for name in inner {
-                if !nested_bound.contains(&name) {
-                    out.push(name);
-                }
-            }
+            let param_names: Vec<String> = params.iter().map(|p| p.name.clone()).collect();
+            collect_free_vars_block(body, &param_names, out);
         }
         Expr::AwaitExpr { operand, .. } => collect_expr_idents(operand, out),
         Expr::SpawnExpr { closure, .. } => collect_expr_idents(closure, out),
+    }
+}
+
+/// Free variables of a block under lexical scoping. A use is free when the
+/// name is not bound by an enclosing scope at that point: a declaration only
+/// hides outer bindings after it, and bindings inside nested blocks do not
+/// leak out. `initially_bound` are names bound by the enclosing construct
+/// (e.g. closure parameters).
+pub(crate) fn collect_free_vars_block(
+    block: &Block,
+    initially_bound: &[String],
+    out: &mut Vec<String>,
+) {
+    let mut scopes: Vec<std::collections::HashSet<String>> = vec![
+        initially_bound.iter().cloned().collect(),
+    ];
+    collect_free_vars_block_scoped(block, &mut scopes, out);
+}
+
+fn is_bound(scopes: &[std::collections::HashSet<String>], name: &str) -> bool {
+    scopes.iter().rev().any(|s| s.contains(name))
+}
+
+fn collect_free_vars_block_scoped(
+    block: &Block,
+    scopes: &mut Vec<std::collections::HashSet<String>>,
+    out: &mut Vec<String>,
+) {
+    for stmt in &block.statements {
+        collect_free_vars_stmt(stmt, scopes, out);
+    }
+}
+
+fn collect_free_vars_stmt(
+    stmt: &Statement,
+    scopes: &mut Vec<std::collections::HashSet<String>>,
+    out: &mut Vec<String>,
+) {
+    match stmt {
+        Statement::VarDecl(v) => {
+            if let Some(value) = &v.value {
+                collect_free_vars_expr(value, scopes, out);
+            }
+            if let Some(scope) = scopes.last_mut() {
+                scope.insert(v.name.clone());
+            }
+        }
+        Statement::ConstDecl(c) => {
+            collect_free_vars_expr(&c.value, scopes, out);
+            if let Some(scope) = scopes.last_mut() {
+                scope.insert(c.name.clone());
+            }
+        }
+        Statement::IfStmt(i) => {
+            collect_free_vars_expr(&i.cond, scopes, out);
+            scopes.push(Default::default());
+            collect_free_vars_block_scoped(&i.then_block, scopes, out);
+            scopes.pop();
+            if let Some(else_block) = &i.else_block {
+                scopes.push(Default::default());
+                collect_free_vars_block_scoped(else_block, scopes, out);
+                scopes.pop();
+            }
+        }
+        Statement::WhileStmt(w) => {
+            collect_free_vars_expr(&w.cond, scopes, out);
+            scopes.push(Default::default());
+            collect_free_vars_block_scoped(&w.body, scopes, out);
+            scopes.pop();
+        }
+        Statement::ForStmt(f) => {
+            collect_free_vars_expr(&f.iterable, scopes, out);
+            scopes.push(Default::default());
+            if let Some(scope) = scopes.last_mut() {
+                scope.insert(f.pattern.clone());
+            }
+            collect_free_vars_block_scoped(&f.body, scopes, out);
+            scopes.pop();
+        }
+        Statement::MatchStmt(m) => {
+            collect_free_vars_expr(&m.expr, scopes, out);
+            for arm in &m.arms {
+                scopes.push(Default::default());
+                let mut bindings = std::collections::HashSet::new();
+                collect_pattern_bindings(&arm.pattern, &mut bindings);
+                if let Some(scope) = scopes.last_mut() {
+                    scope.extend(bindings);
+                }
+                collect_free_vars_block_scoped(&arm.body, scopes, out);
+                scopes.pop();
+            }
+        }
+        Statement::ReturnStmt(r) => {
+            if let Some(value) = &r.value {
+                collect_free_vars_expr(value, scopes, out);
+            }
+        }
+        Statement::QuantumBlock(b) => {
+            scopes.push(Default::default());
+            collect_free_vars_block_scoped(b, scopes, out);
+            scopes.pop();
+        }
+        Statement::ExprStmt(e, _) => collect_free_vars_expr(e, scopes, out),
+        Statement::BreakStmt(_) | Statement::ContinueStmt(_) | Statement::AsmStmt(_, _) => {}
+    }
+}
+
+fn collect_free_vars_expr(
+    expr: &Expr,
+    scopes: &mut Vec<std::collections::HashSet<String>>,
+    out: &mut Vec<String>,
+) {
+    match expr {
+        Expr::Ident(name, _) => {
+            if !is_bound(scopes, name) {
+                out.push(name.clone());
+            }
+        }
+        Expr::Literal(_, _) => {}
+        Expr::Try { operand, .. } => collect_free_vars_expr(operand, scopes, out),
+        Expr::BinaryOp { left, right, .. } => {
+            collect_free_vars_expr(left, scopes, out);
+            collect_free_vars_expr(right, scopes, out);
+        }
+        Expr::UnaryOp { operand, .. } => collect_free_vars_expr(operand, scopes, out),
+        Expr::Borrow { operand, .. } => collect_free_vars_expr(operand, scopes, out),
+        Expr::Assign { target, value, .. } => {
+            collect_free_vars_expr(target, scopes, out);
+            collect_free_vars_expr(value, scopes, out);
+        }
+        Expr::Call { callee, args, .. } => {
+            collect_free_vars_expr(callee, scopes, out);
+            for arg in args {
+                collect_free_vars_expr(arg, scopes, out);
+            }
+        }
+        Expr::MethodCall { object, args, .. } => {
+            collect_free_vars_expr(object, scopes, out);
+            for arg in args {
+                collect_free_vars_expr(arg, scopes, out);
+            }
+        }
+        Expr::FieldAccess { object, .. } => collect_free_vars_expr(object, scopes, out),
+        Expr::Index { object, index, .. } => {
+            collect_free_vars_expr(object, scopes, out);
+            collect_free_vars_expr(index, scopes, out);
+        }
+        Expr::StructLit { fields, .. } => {
+            for (_, value) in fields {
+                collect_free_vars_expr(value, scopes, out);
+            }
+        }
+        Expr::ArrayLit { elements, .. }
+        | Expr::VecLit { elements, .. }
+        | Expr::TupleLit { elements, .. } => {
+            for element in elements {
+                collect_free_vars_expr(element, scopes, out);
+            }
+        }
+        Expr::IfExpr { cond, then, else_, .. } => {
+            collect_free_vars_expr(cond, scopes, out);
+            collect_free_vars_expr(then, scopes, out);
+            collect_free_vars_expr(else_, scopes, out);
+        }
+        Expr::Block(b) => {
+            scopes.push(Default::default());
+            collect_free_vars_block_scoped(b, scopes, out);
+            scopes.pop();
+        }
+        Expr::Cast { expr, .. } => collect_free_vars_expr(expr, scopes, out),
+        Expr::Closure { params, body, .. } => {
+            scopes.push(params.iter().map(|p| p.name.clone()).collect());
+            collect_free_vars_block_scoped(body, scopes, out);
+            scopes.pop();
+        }
+        Expr::AwaitExpr { operand, .. } => collect_free_vars_expr(operand, scopes, out),
+        Expr::SpawnExpr { closure, .. } => collect_free_vars_expr(closure, scopes, out),
     }
 }
 
@@ -1651,4 +1844,178 @@ fn mangle_type(ty: &Type) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lexer::Lexer;
+    use crate::parser::Parser;
+
+    fn emit_lir(src: &str) -> String {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .map(|p| p.to_path_buf())
+            .unwrap_or_default();
+        let pack = crate::langpack::LanguagePack::load("en", &root).ok();
+        let lexer = Lexer::new(src, pack);
+        let mut parser = Parser::new(lexer);
+        let file = parser.parse().expect("test source must parse");
+        LirEmitter::new().emit(&file)
+    }
+
+    /// Regression: a closure capturing a host-function parameter must capture
+    /// it as a leading argument, and statements after the closure declaration
+    /// must stay in the host function instead of being swallowed by it.
+    #[test]
+    fn closure_capturing_parameter_keeps_host_body() {
+        let src = "#lingua: EN
+function foo(n: int32) returns int32:
+    var f = |x: int32| x + n
+    return f(1)
+
+function main() returns Unit:
+    print(foo(5))
+    return ()
+";
+        let lir = emit_lir(src);
+
+        // The host function keeps its own body and return value.
+        let foo_section = lir.split("fn foo").nth(1).expect("foo emitted");
+        let foo_section = foo_section.split("fn ").next().unwrap();
+        assert!(
+            foo_section.contains("call"),
+            "foo body was swallowed by the closure:\n{}",
+            lir
+        );
+        assert!(
+            !foo_section.contains("ret unit"),
+            "foo lost its return value:\n{}",
+            lir
+        );
+
+        // The closure takes the captured parameter as cap0 and references
+        // its own parameter through the canonical symbol.
+        let closure = lir.split("fn __closure_1").nth(1).expect("closure emitted");
+        assert!(closure.contains("cap0"), "captured parameter missing:\n{}", lir);
+        assert!(closure.contains("symbol_2"), "parameter symbol missing:\n{}", lir);
+        assert!(!closure.contains("%n"), "raw uncanonical name leaked:\n{}", lir);
+    }
+
+    fn main_body(src: &str) -> Block {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .map(|p| p.to_path_buf())
+            .unwrap_or_default();
+        let pack = crate::langpack::LanguagePack::load("en", &root).ok();
+        let lexer = Lexer::new(src, pack);
+        let mut parser = Parser::new(lexer);
+        let file = parser.parse().expect("test source must parse");
+        file.items
+            .iter()
+            .find_map(|item| match item {
+                Item::FunctionDecl(f) if f.name == "main" => Some(f.body.clone()),
+                _ => None,
+            })
+            .expect("main function")
+    }
+
+    /// collect_bound_names must see every binding form: vars, consts,
+    /// for-loop patterns, match-arm pattern bindings and nested blocks.
+    #[test]
+    fn collect_bound_names_covers_all_binding_forms() {
+        let body = main_body(
+            "#lingua: EN
+function main() returns Unit:
+    var a = 1
+    const d: int32 = 2
+    for b in [1, 2, 3]:
+        var inner = 4
+    match a:
+        c:
+            print(c)
+    if a > 0 then:
+        var e = 5
+    return ()
+",
+        );
+        let mut bound = std::collections::HashSet::new();
+        collect_bound_names(&body, &mut bound);
+        for name in ["a", "d", "b", "inner", "c", "e"] {
+            assert!(bound.contains(name), "missing binding {name}: {bound:?}");
+        }
+    }
+
+    /// collect_expr_idents_block must walk every statement form, and a nested
+    /// closure's own parameters/locals must not leak out as free variables.
+    #[test]
+    fn collect_expr_idents_covers_statements_and_filters_nested_closures() {
+        let body = main_body(
+            "#lingua: EN
+function main() returns Unit:
+    var a = 1
+    var g = |y: int32| y + a
+    for i in [1, 2, 3]:
+        print(i)
+    while a > 0:
+        a = a - 1
+    if a > 0 then:
+        print(a)
+    else:
+        print(a)
+    return ()
+",
+        );
+        let mut used = Vec::new();
+        collect_expr_idents_block(&body, &mut used);
+        // a is free in the nested closure and used by the outer statements.
+        assert!(used.contains(&"a".to_string()), "a missing: {used:?}");
+        // i is used inside the for body.
+        assert!(used.contains(&"i".to_string()), "i missing: {used:?}");
+        // y is bound by the nested closure, so it is not free.
+        assert!(!used.contains(&"y".to_string()), "y leaked from closure: {used:?}");
+    }
+
+    /// Free-variable analysis is scope-aware: a shadowing declaration inside
+    /// an if-block must not hide the outer binding used after the block.
+    #[test]
+    fn free_vars_respect_shadowing() {
+        let body = main_body(
+            "#lingua: EN
+function main() returns Unit:
+    var y = 1
+    var f = |x: int32|
+        if x > 0 then:
+            var y = 2
+            print(y)
+        print(y)
+    print(f(1))
+    return ()
+",
+        );
+        let (params, closure_body) = body
+            .statements
+            .iter()
+            .find_map(|s| match s {
+                Statement::VarDecl(v) => match &v.value {
+                    Some(Expr::Closure { params, body, .. }) => Some((params.clone(), body.clone())),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("closure");
+        let param_names: Vec<String> = params.iter().map(|p| p.name.clone()).collect();
+        let mut free = Vec::new();
+        collect_free_vars_block(&closure_body, &param_names, &mut free);
+        // The callee `print` is also an ident; the outer `y` must appear
+        // exactly once (the inner use resolves to the shadowing local).
+        let y_uses = free.iter().filter(|n| *n == "y").count();
+        assert_eq!(
+            y_uses, 1,
+            "outer y must be free exactly once despite shadowing: {free:?}"
+        );
+        assert!(!free.contains(&"x".to_string()), "x is a parameter: {free:?}");
+    }
 }

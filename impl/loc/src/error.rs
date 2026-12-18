@@ -57,6 +57,7 @@ pub enum LocError {
     QubitNotReleased,
     QubitAlias,
     QubitConsumedByMeasure,
+    EscapingClosure { binding: String },
     // TYPE errors
     CannotInferGeneric,
     BoundNotSatisfied,
@@ -128,6 +129,7 @@ impl fmt::Display for LocError {
             LocError::QubitNotReleased => write!(f, "M0601_qubit_not_released: qubit not measured or released"),
             LocError::QubitAlias => write!(f, "M0602_qubit_alias: qubit aliasing not allowed"),
             LocError::QubitConsumedByMeasure => write!(f, "M0603_qubit_consumed_by_measure: qubit consumed by measure"),
+            LocError::EscapingClosure { binding } => write!(f, "M0206_escaping_closure: closure '{}' escapes with borrowed capture", binding),
             LocError::CannotInferGeneric => write!(f, "T0201_cannot_infer_generic: cannot infer generic argument"),
             LocError::BoundNotSatisfied => write!(f, "T0202_bound_not_satisfied: generic bound not satisfied"),
             LocError::InferenceFailed => write!(f, "T0203_inference_failed: type inference failed"),
@@ -203,6 +205,7 @@ impl LocError {
             LocError::QubitNotReleased => "M0601",
             LocError::QubitAlias => "M0602",
             LocError::QubitConsumedByMeasure => "M0603",
+            LocError::EscapingClosure { .. } => "M0206",
             LocError::CannotInferGeneric => "T0201",
             LocError::BoundNotSatisfied => "T0202",
             LocError::InferenceFailed => "T0203",

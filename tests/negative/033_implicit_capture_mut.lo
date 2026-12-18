@@ -1,0 +1,9 @@
+# negative: reading a variable implicitly captured mutably by a live closure - M0201/M0202_borrow_conflict
+#lingua: EN
+
+function main() returns Unit:
+    var x = 1
+    var f = |a: int32| x = a
+    print(x)
+    print(f(2))
+    return ()
