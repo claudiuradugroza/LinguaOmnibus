@@ -43,13 +43,13 @@ reproduced here for convenience; `docs/STATUS.md` is the source of truth.
 
 | Check | Command | Result (2026-12-16) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **142 / 142 pass** (115 conformance, 27 negative) |
+| Conformance + negative tests | `lotest` | **153 / 153 pass** (116 conformance + 37 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **22 / 22** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **22 / 22** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **115 agree**, 11 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **99 agree**, 27 skipped |
 | `loc check` over examples | `loc check` loop | **127 / 127** files |
-| UTF-8 validity | `verify-utf8.py` | **729 files valid**, no BOM/mojibake |
+| UTF-8 validity | `verify-utf8.py` | **741 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | PowerPC64 scalar emission | `verify-powerpc.py` + `cargo test` + `backend-powerpc.yml` | scalar emission; not runnable |
 | ARM64 + RISC-V scalar emission | `verify-arm64-riscv.py` + `cargo test` + `backend-arm64.yml` + `backend-riscv.yml` | scalar emission; not runnable |

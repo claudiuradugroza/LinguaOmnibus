@@ -13,7 +13,7 @@ LIR structure, and from there to native code.
 
 | Evidence | Result |
 |---|---|
-| Conformance + negative tests (`lotest`) | 142 / 142 (115 conformance + 27 negative) |
+| Conformance + negative tests (`lotest`) | 153 / 153 (116 conformance + 37 negative) |
 | Examples passing `loc check` | 127 / 127 |
 | Cross-language AST parity (27 programs × 7 languages) | 189 variants, 27/27 groups identical |
 | Cross-language AST/LIR parity over examples | 22 / 22 groups (hello-world: 9 languages) |
@@ -21,7 +21,7 @@ LIR structure, and from there to native code.
 | Backend equivalence C ↔ LLVM | 115 examples agree, 0 disagreements |
 | Backend equivalence C ↔ native x86_64 | 99 examples agree, 0 disagreements |
 | WASM backend (validate + WASI run) | 16 / 16 checks |
-| UTF-8 validity | 729 files, no BOM/mojibake |
+| UTF-8 validity | 741 files, no BOM/mojibake |
 
 Every number is reproducible with the commands in
 [`proof.md`](proof.md). CI results are attached to the tagged commit.
@@ -59,7 +59,16 @@ See section "What is not claimed" in [`proof.md`](proof.md) and
   AST/LIR across languages after normalizing string data and identifiers.
 - ARM64/RISC-V/PowerPC emit assembly only (no cross-linker/QEMU).
 - WASM targets wasm32-wasi; closures and quantum are rejected there.
-- No garbage collector (optional per SPEC-04).
+- **Closures**: one capture mode per LIR closure instruction; `move` applies
+  to every capture (no partial move); mutation analysis is conservative under
+  shadowing; NLL releases only one capture per closure after its last use.
+  All of these over-restrict rather than miscompile, and are deferred until a
+  concrete use case emerges. Contract tests: `034_move_is_global`,
+  `035_two_shared_captures_assign`, `036_conservative_mutation_shadow`,
+  `037_post_nll_capture_release`.
+- GC is a mark-and-sweep heap in the runtime (`lo_gc_collect`/`lo_gc_mark`
+  exported); generated code does not yet emit root marking (GC is optional per
+  SPEC-04).
 - No hosted package registry; `lopm` has an HTTP registry client and Ed25519
   package signing.
 - The `?` operator propagates at runtime on all four backends, but

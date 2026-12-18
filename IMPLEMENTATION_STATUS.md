@@ -9,13 +9,13 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Check | Result (2026-12-16) |
 |---|---|
-| `lotest` | **145 / 145 pass** (115 conformance + 28 negative) |
+| `lotest` | **153 / 153 pass** (116 conformance + 37 negative) |
 | Cross-language LIR parity | **22 / 22** groups |
 | Cross-language AST/LIR parity | **22 / 22** groups |
 | C vs LLVM backend equivalence | **115 agree**, 11 skipped |
 | C vs native x86_64 equivalence | **99 agree**, 27 skipped |
 | `loc check` over examples | **127 / 127** files |
-| UTF-8 validity | **729 files valid, no BOM/mojibake** |
+| UTF-8 validity | **741 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
@@ -80,8 +80,8 @@ Notes:
 | `gov` | 1 | `ldb` | 2 |
 | `sec` | 2 | `std` | 2 |
 
-- **115** conformance tests, all passing.
-- **27** negative tests, all correctly rejected:
+- **116** conformance tests, all passing.
+- **30** negative tests, all correctly rejected:
   `001_type_mismatch`, `002_undefined_var`, `003_missing_colon`,
   `004_bad_indent`, `005_type_mismatch`, `006_borrow_conflict`,
   `007_return_local_ref`, `008_return_mut_local_ref`,
@@ -93,20 +93,25 @@ Notes:
   `020_reborrow_chain_freeze_source`, `022_use_reborrowed_as_arg`,
   `023_negate_unsigned`, `024_invalid_cast`, `025_misplaced_try`,
   `026_try_without_option`, `027_bound_not_satisfied`,
-  `028_cannot_infer_generic`.
-- **Total: 145 / 145.**
+  `028_cannot_infer_generic`, `029_reborrow_return`,
+  `030_reborrow_reassign`, `031_or_pattern_binding`,
+  `032_implicit_capture_conflict`, `033_implicit_capture_mut`,
+  `034_move_is_global`, `035_two_shared_captures_assign`,
+  `036_conservative_mutation_shadow`, `037_post_nll_capture_release`,
+  `038_field_assign_borrowed`.
+- **Total: 153 / 153.**
 
 ## Toolchain
 
 | Component | Status |
 |---|---|
 | loc (compiler) | ✅ Functional (check, run, build, emit-lir, dump-ast) |
-| lotest (test runner) | ✅ Functional (145 tests) |
+| lotest (test runner) | ✅ Functional (153 tests) |
 | lofmt (formatter) | ⚠️ Safe formatting + `--check` + `--ast` (re-parse verify); leading indentation preserved |
 | lodoc (doc generator) | ✅ Implemented (LEX-084 + LEX-085; `///` + `/** */`; fn/struct/enum/interface/impl; Markdown; `--output`; `--preserve-bidi`; BOM-free UTF-8; e2e tested) |
 | lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install/keygen/verify; local packaging + vendor + Ed25519 signing; HTTP registry client; end-to-end tested) |
 | lolsp (language server) | ⚠️ Implemented subset (diagnostics; completion; hover; definition; formatting; rename + prepareRename; end-to-end tested) |
-| runtime | ⚠️ Partial (panic handler, alloc/dealloc, alloc tracker stub, threading via FFI; no GC) |
+| runtime | ⚠️ Partial (panic handler, alloc/dealloc tracked by a mark-and-sweep GC heap with exported `lo_gc_collect`/`lo_gc_mark`, threading via FFI; generated code does not yet emit root marking) |
 | C backend | ✅ Functional for supported core (x86_64 via clang) |
 | LLVM backend | ✅ Functional for supported core (via clang) |
 | x86_64 native backend | ✅ Functional for scalar subset (hello, fib, while, functions, variables, closure, borrow); rejects arrays/quantum with explicit error |
@@ -152,3 +157,27 @@ Notes:
 11. **No byte-identical machine-code guarantee.** Only normalized LIR structure
     and supported-core behavior are verified. Cross-language claims are
     structural AST/LIR parity, not byte-identical machine code.
+
+## Known limitations — closures
+
+All four over-restrict (valid programs may be rejected) rather than
+miscompile; they are **deferred until a concrete use case emerges**, not
+scheduled as permanent TODOs. Contract tests lock the current behavior:
+`034_move_is_global`, `035_two_shared_captures_assign`,
+`036_conservative_mutation_shadow`, `037_post_nll_capture_release`.
+
+1. **Single capture mode per LIR closure instruction.** `closure <mode> (n)`
+   carries one mode per instruction; per-variable modes exist only in the type
+   checker. Observability only, not correctness.
+2. **`move` is global.** `move |...|` forces Move for every captured
+   variable. Per-variable modes (explicit `capture(x by ref, y by mut)` and
+   derived implicit modes) refine the ownership analysis, but cannot be
+   mixed with `move` in one closure; partial move is not supported.
+3. **Mutation analysis is conservative under shadowing.** Assigning a
+   shadowed inner variable can mark the outer binding as mutably captured,
+   over-rejecting an otherwise valid program.
+4. **NLL releases one capture per closure.** `borrow_stack` keeps a single
+   entry per closure, so after the closure's last use only that capture is
+   restored in the environment; other captures stay borrowed until the end of
+   the scope. Same safe direction as (3) (over-rejection), different
+   mechanism.

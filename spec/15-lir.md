@@ -67,6 +67,12 @@ LIR-029. Type conversion: cast <expr> as <type>.
 
 LIR-030. Closures: closure <capture_mode> (<param_count>) { ... } with capture arguments.
 
+> **Note (per-variable capture modes).** `closure <capture_mode>` carries a
+> single mode per instruction. Per-variable capture modes (e.g. one capture
+> shared, another mutable) exist only in the type checker's ownership
+> analysis; an implementation MUST NOT assume the LIR instruction can express
+> them. A `move` closure captures every captured variable by move.
+
 2.4 LIR identity (CONV-042)
 
 LIR-031. Two conforming implementations compiling the same .lo program (same #lingua: semantics, same pack version, same spec_compatibility, same lir_version) MUST produce byte-identical LIR after optimization passes documented as optional in this spec.
