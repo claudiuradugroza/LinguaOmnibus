@@ -237,7 +237,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | Backend | Status | Notes |
 |---|---|---|
 | C → x86_64 | ✅ Functional | Reference backend; 115-example C/LLVM equivalence subset |
-| LLVM | ✅ Functional (core) | Same 41-example subset as C |
+| LLVM | ✅ Functional (core) | Same 115-example C/LLVM equivalence subset as C |
 | x86_64 native | ✅ Functional (scalar core) | 99-example equivalence; scalars, strings, option/result with `?`, functions (≤4 params), recursion, loops, branches |
 | OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build` |
 | WASM | ✅ Functional (core, wasm32-wasi) | Direct wasm32 binary encoding (no external assembler); validated with `WebAssembly.validate` and run under WASI for scalars, arrays, `len`, loops, branches, calls, print, option/result with `?`; closures/quantum rejected explicitly |
