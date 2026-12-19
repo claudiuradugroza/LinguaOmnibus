@@ -1,7 +1,7 @@
 # Lingua Omnibus v0.1.0-rc1
 
-Release candidate 1 for spec-0.1. This is the first tagged release; the
-project targets spec-0.1 ("Draft") and the API may still change.
+Release candidate 1 for spec-0.1. Supersedes `v0.1.0-beta`; the project
+targets spec-0.1 ("Draft") and the API may still change.
 
 ## What this release is
 
