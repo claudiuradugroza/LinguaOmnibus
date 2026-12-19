@@ -1,13 +1,13 @@
 # Lingua Omnibus — Implementation Status
 
-Last updated: **2026-12-13**
+Last updated: **2026-12-18**
 
 This document describes what is implemented and tested, not what is specified.
 The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md).
 
 ## Verification snapshot
 
-| Check | Result (2026-12-16) |
+| Check | Result (2026-12-18) |
 |---|---|
 | `lotest` | **153 / 153 pass** (116 conformance + 37 negative) |
 | Cross-language LIR parity | **22 / 22** groups |

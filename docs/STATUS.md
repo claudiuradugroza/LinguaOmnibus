@@ -4,7 +4,7 @@ Single source of truth for what is implemented, what is tested, and what is
 **not** claimed. This document is updated with every release. If a claim in
 `README.md` is not backed by a row here, treat it as aspirational.
 
-Last validated: **2026-12-13** on Windows 11 with Rust stable, clang/LLVM, and
+Last validated: **2026-12-18** on Windows 11 with Rust stable, clang/LLVM, and
 Python 3.
 
 ## Verification commands
@@ -38,7 +38,7 @@ check requires `clang` as the assembler/linker driver.
 
 ## Verification results
 
-| Check | Command | Result (2026-12-16) |
+| Check | Command | Result (2026-12-18) |
 |---|---|---|
 | Conformance + negative tests | `lotest` | **153 / 153 pass** (116 conformance + 37 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **22 / 22** multi-language groups |

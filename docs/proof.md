@@ -4,7 +4,7 @@ This document records what is **actually verified** in this repository, how to
 reproduce each check, and what is **not** claimed. It is the source of truth for
 the verification claims in `README.md`.
 
-Last validated: **2026-12-13** on Windows 11 with Rust stable, clang/LLVM, and
+Last validated: **2026-12-18** on Windows 11 with Rust stable, clang/LLVM, and
 Python 3. CI runs the same checks on `windows-latest`.
 
 ## Reproduce everything
@@ -41,7 +41,7 @@ The authoritative verification results table is in
 [`docs/STATUS.md`](STATUS.md#verification-results). The table below is
 reproduced here for convenience; `docs/STATUS.md` is the source of truth.
 
-| Check | Command | Result (2026-12-16) |
+| Check | Command | Result (2026-12-18) |
 |---|---|---|
 | Conformance + negative tests | `lotest` | **153 / 153 pass** (116 conformance + 37 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **22 / 22** multi-language groups |
@@ -262,10 +262,11 @@ tool on `loc emit-lir` output instead.
 runs the negative tests and requires them to fail.
 
 ```text
-Total: 134, Passed: 134, Failed: 0
+Total: 153, Passed: 153, Failed: 0
 ```
 
-Conformance tests by prefix (115 total):
+Conformance tests by prefix (115; plus 1 root-level
+`031_reborrow_after_block.lo` = 116 total):
 
 | Prefix | Tests | Prefix | Tests |
 |---|---:|---|---:|
@@ -277,25 +278,33 @@ Conformance tests by prefix (115 total):
 | `gov` | 1 | `ldb` | 2 |
 | `sec` | 2 | `std` | 2 |
 
-Negative tests (27 total), all rejected as required:
+Negative tests (37 total), all rejected as required:
 
 ```text
-001_type_mismatch        005_type_mismatch        009_return_borrowed_var
-002_undefined_var        006_borrow_conflict      010_await_outside_async
-003_missing_colon        007_return_local_ref     011_use_after_move
-004_bad_indent           008_return_mut_local_ref 012_quantum_without_effect
-013_reborrow_freeze      016_double_borrow_x      018_tuple_pattern
-014_reborrow_mut_from_shared 017_use_reborrowed   019_struct_pattern
-015_reborrow_shared_from_mut
-020_reborrow_chain_freeze_source  022_use_reborrowed_as_arg
-023_negate_unsigned              024_invalid_cast
-025_misplaced_try               026_try_without_option
-027_bound_not_satisfied         028_cannot_infer_generic
+001_type_mismatch                002_undefined_var
+003_missing_colon                004_bad_indent
+005_type_mismatch                006_borrow_conflict
+007_return_local_ref             008_return_mut_local_ref
+009_return_borrowed_var          010_await_outside_async
+011_use_after_move               012_quantum_without_effect
+013_reborrow_freeze              014_reborrow_mut_from_shared
+015_reborrow_shared_from_mut     016_double_borrow_x
+017_use_reborrowed               018_tuple_pattern
+019_struct_pattern               020_reborrow_chain_freeze_source
+022_use_reborrowed_as_arg        023_negate_unsigned
+024_invalid_cast                 025_misplaced_try
+026_try_without_option           027_bound_not_satisfied
+028_cannot_infer_generic         029_reborrow_return
+030_reborrow_reassign            031_or_pattern_binding
+032_implicit_capture_conflict    033_implicit_capture_mut
+034_move_is_global               035_two_shared_captures_assign
+036_conservative_mutation_shadow 037_post_nll_capture_release
+038_field_assign_borrowed
 ```
 
 ## Claim 5: Encoding and keyword hygiene
 
-- `ci/verify-utf8.py`: **716 files** are valid UTF-8 without a BOM or common
+- `ci/verify-utf8.py`: **741 files** are valid UTF-8 without a BOM or common
   mojibake signatures (all `.lo` files, `keywords.json` packs, and public
   Markdown/HTML documents).
 - `ci/keyword_collision_check.py`: **30 packs** validated. One warning:
@@ -380,7 +389,7 @@ The following are explicitly **not** guaranteed today:
     x86_64 equivalence run).
     Error codes for ownership, lifetime and effect errors use the M/E prefixes
     of SPEC-04/05 (e.g. M0101_use_after_move); SPEC-03 was aligned to the same
-    codes on 2026-12-16.
+    codes on 2026-12-18.
 
 If a claim in the README is not backed by a row in this document, treat it as
 aspirational rather than verified.
