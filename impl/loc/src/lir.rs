@@ -225,6 +225,36 @@ impl LirEmitter {
                 let slot = self.canonical(&c.name);
                 self.output.push_str(&format!("  {} = const.{}\n", slot, lit_to_const(&c.ty, &c.value)));
             }
+            Item::VarDecl(v) => {
+                // Top-level variable: scalar constant initializer or alloca.
+                let slot = self.canonical(&v.name);
+                let ty = v.ty.as_ref().cloned().unwrap_or_else(|| {
+                    v.value.as_ref().map(|val| self.infer_expr_type(val)).unwrap_or(Type::Int32)
+                });
+                let ty_name = ty.lir_name();
+                match &v.value {
+                    Some(Expr::Literal(Literal::Int(n), _)) if matches!(ty, Type::Int32 | Type::Int8 | Type::Int16 | Type::Int64 | Type::Int128 | Type::Uint8 | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128) => {
+                        self.output.push_str(&format!("  {} = const.int {}\n", slot, n));
+                    }
+                    Some(Expr::Literal(Literal::Float(f), _)) if matches!(ty, Type::F32 | Type::F64) => {
+                        self.output.push_str(&format!("  {} = const.float {}\n", slot, f));
+                    }
+                    Some(Expr::Literal(Literal::Bool(b), _)) if matches!(ty, Type::Bool) => {
+                        self.output.push_str(&format!("  {} = const.bool {}\n", slot, if *b { 1 } else { 0 }));
+                    }
+                    _ => {
+                        self.output.push_str(&format!("  {} = alloca {}\n", slot, ty_name));
+                    }
+                }
+            }
+            Item::StructDecl(s) => {
+                // Top-level struct type declaration for C backend.
+                let fields_str = s.fields.iter()
+                    .map(|f| format!("{} {}", f.ty.lir_name(), self.canonical(&f.name)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                self.output.push_str(&format!("  struct {} : {{ {} }}\n", s.name, fields_str));
+            }
             Item::MacroDecl(_) => {}
             _ => {}
         }
@@ -1108,6 +1138,12 @@ impl LirEmitter {
                         self.output.push_str(&format!("    store {}, {}, {}\n", obj_reg, idx_reg, val_reg));
                         val_reg
                     }
+                    Expr::FieldAccess { object, field, .. } => {
+                        let obj_reg = self.emit_expr(object);
+                        let field_sym = self.canonical(field);
+                        self.output.push_str(&format!("    setfield {}, {}, {}\n", obj_reg, field_sym, val_reg));
+                        val_reg
+                    }
                     _ => {
                         let _ = self.emit_expr(target);
                         val_reg
@@ -1858,15 +1894,15 @@ fn mangle_type(ty: &Type) -> String {
 fn lit_to_const(ty: &Type, expr: &Expr) -> String {
     match expr {
         Expr::Literal(Literal::Int(n), _) => match ty {
-            Type::Int64 | Type::Uint64 => format!("int64 {}", n),
-            _ => format!("int {}", n),
+            Type::Int64 | Type::Uint64 => format!("const.int64 {}", n),
+            _ => format!("const.int {}", n),
         },
-        Expr::Literal(Literal::Float(f), _) => format!("float {}", f),
-        Expr::Literal(Literal::Bool(b), _) => format!("bool {}", if *b { 1 } else { 0 }),
-        Expr::Literal(Literal::Char(c), _) => format!("char {}", *c as i32),
-        Expr::Literal(Literal::Byte(b), _) => format!("byte {}", b),
-        Expr::Literal(Literal::String(s), _) => format!("str \"{}\"", s),
-        _ => format!("int 0"), // fallback for complex expressions
+        Expr::Literal(Literal::Float(f), _) => format!("const.float {}", f),
+        Expr::Literal(Literal::Bool(b), _) => format!("const.bool {}", if *b { 1 } else { 0 }),
+        Expr::Literal(Literal::Char(c), _) => format!("const.char {}", *c as i32),
+        Expr::Literal(Literal::Byte(b), _) => format!("const.byte {}", b),
+        Expr::Literal(Literal::String(s), _) => format!(r#"const.str "{}"\"#, s),
+        _ => format!("const.int 0"), // fallback for complex expressions
     }
 }
 

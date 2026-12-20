@@ -307,6 +307,8 @@ enum CType {
     Option(Box<CType>),
     /// result<T, E>: same representation as option (tag 0 = Err, 1 = Ok).
     Result(Box<CType>, Box<CType>),
+    /// User-defined struct type (by name).
+    Struct(String),
 }
 
 #[derive(Clone, Debug)]
@@ -322,8 +324,11 @@ struct GenCtx {
     sigs: HashMap<String, FnSig>,
     values: HashMap<String, CType>,
     current_ret: Option<CType>,
+    // Struct type declarations: name -> [(field_name, c_type), ...]
+    struct_types: HashMap<String, Vec<(String, CType)>>,
 }
 
+#[allow(unused_variables)]
 impl CBackend {
     pub fn new() -> Self {
         Self
@@ -363,7 +368,7 @@ impl CBackend {
         let mut has_simd = false;
         let mut function_order: Vec<String> = Vec::new();
 
-        // First pass: discover signatures, externs and SIMD usage.
+        // First pass: discover signatures, externs, structs and SIMD usage.
         for line in lir_source.lines() {
             let t = line.trim();
             if t.starts_with("extern fn ") {
@@ -377,6 +382,12 @@ impl CBackend {
                     ctx.sigs.insert(name.clone(), sig);
                     function_order.push(name);
                 }
+            } else if let Some((name, fields)) = parse_struct_decl(t) {
+                let c_fields: Vec<(String, CType)> = fields
+                    .into_iter()
+                    .map(|(fname, fty_str)| (fname, parse_lir_type(&fty_str)))
+                    .collect();
+                ctx.struct_types.insert(name, c_fields);
             }
             if contains_simd_type(t) {
                 has_simd = true;
@@ -515,6 +526,21 @@ impl CBackend {
             result.push_str(&top_level_body);
             result.push('\n');
         }
+        // Struct typedefs (e.g. `typedef struct { int32_t x; int32_t y; } Point;`)
+        if !ctx.struct_types.is_empty() {
+            result.push_str("// Struct types\n");
+            let mut struct_names: Vec<&String> = ctx.struct_types.keys().collect();
+            struct_names.sort();
+            struct_names.iter().cloned().for_each(|_name| {
+                let fields = &ctx.struct_types[_name];
+                result.push_str(&format!("typedef struct {{ "));
+                for (fname, fty) in fields {
+                    result.push_str(&format!("{} {}; ", c_type_name(fty), fname));
+                }
+                result.push_str(&format!("}} {};\n", _name));
+                });
+                result.push('\n');
+        }
         for func in &functions {
             result.push_str(func);
             result.push('\n');
@@ -541,6 +567,7 @@ impl CBackend {
     }
 
     /// Emit a single LIR instruction as C.
+    #[allow(unused_variables)]
     fn emit_instruction(
         &self,
         instr: &str,
@@ -567,16 +594,35 @@ impl CBackend {
 
             match op {
                 "alloca" => {
-                    let ty = parse_lir_type(rhs["alloca".len()..].trim());
+                    let type_str = rhs["alloca".len()..].trim();
+                    let ty = if ctx.struct_types.contains_key(type_str) {
+                        CType::Struct(type_str.to_string())
+                    } else {
+                        parse_lir_type(type_str)
+                    };
                     if matches!(ty, CType::Opaque) {
                         return Err(BackendError::UnsupportedInstruction(format!(
-                            "unsupported alloca type `{}` in `{}`",
+                            "unsupported alloca type `{}` in `{}",
                             rhs["alloca".len()..].trim(),
                             instr
                         )));
                     }
                     ctx.values.insert(lhs.clone(), ty.clone());
                     return Ok(format!("    {}{}", c_decl(&lhs, &ty), c_default_init(&ty)));
+                }
+                "getfield" => {
+                    let rest = rhs["getfield".len()..].trim();
+                    let parts: Vec<&str> = rest.split(',').map(|s| s.trim()).collect();
+                    if parts.len() >= 2 {
+                        let obj = self.sanitize_reg(parts[0]);
+                        let field = parts[1];
+                        let field_type = self.get_field_type(ctx, &obj, field)?;
+                        return Ok(format!("    {} = {}.{};", lhs, obj, field));
+                    }
+                    return Err(BackendError::ParseError(format!(
+                        "malformed getfield: {}",
+                        instr
+                    )));
                 }
                 "const.int" => {
                     let val = rhs["const.int".len()..].trim();
@@ -1229,6 +1275,20 @@ impl CBackend {
                 }
                 return Ok(format!("    return {};", self.sanitize_reg(val)));
             }
+            "setfield" => {
+                let rest = instr["setfield".len()..].trim();
+                let parts: Vec<&str> = rest.split(',').map(|s| s.trim()).collect();
+                if parts.len() >= 3 {
+                    let obj = self.sanitize_reg(parts[0]);
+                    let field = parts[1];
+                    let val = self.sanitize_reg(parts[2]);
+                    return Ok(format!("    {}.{} = {};", obj, field, val));
+                }
+                return Err(BackendError::ParseError(format!(
+                    "malformed setfield: {}",
+                    instr
+                )));
+            }
             "br" => {
                 if let Some(label) = parts.get(1) {
                     return Ok(format!(
@@ -1438,6 +1498,42 @@ impl CBackend {
             self.sanitize_ident(label)
         }
     }
+
+    /// Look up the C type of a struct field, given the object register name
+    /// and the field name.
+    #[allow(unused_variables)]
+    fn get_field_type(
+        &self,
+        ctx: &GenCtx,
+        obj: &str,
+        field: &str,
+    ) -> Result<CType, BackendError> {
+        let obj_ty = ctx.values.get(obj).cloned().unwrap_or(CType::Opaque);
+        match obj_ty {
+            CType::Struct(name) => {
+                let fields = ctx.struct_types.get(&name).ok_or_else(|| {
+                    BackendError::UnsupportedInstruction(format!(
+                        "unknown struct type `{}`",
+                        name
+                    ))
+                })?;
+                fields
+                    .iter()
+                    .find(|(fname, _)| fname == field)
+                    .map(|(_, fty)| fty.clone())
+                    .ok_or_else(|| {
+                        BackendError::UnsupportedInstruction(format!(
+                            "unknown field `{}` in struct `{}`",
+                            field, name
+                        ))
+                    })
+            }
+            _ => Err(BackendError::UnsupportedInstruction(format!(
+                "getfield on non-struct variable `{}`",
+                obj
+            ))),
+        }
+    }
 }
 
 fn parse_lir_type(raw: &str) -> CType {
@@ -1496,6 +1592,35 @@ fn parse_lir_type(raw: &str) -> CType {
     }
 }
 
+/// Parse a LIR struct declaration: `struct Name : { type field; type field; }`
+/// Returns (name, [(field_name, field_type_str), ...]).
+fn parse_struct_decl(line: &str) -> Option<(String, Vec<(String, String)>)> {
+    let t = line.trim();
+    if !t.starts_with("struct ") {
+        return None;
+    }
+    let rest = t["struct ".len()..].trim();
+    let colon_pos = rest.find(':')?;
+    let name = rest[..colon_pos].trim().to_string();
+    let brace_start = rest.find('{')?;
+    let brace_end = rest.rfind('}')?;
+    let fields_str = &rest[brace_start + 1..brace_end];
+    let mut fields = Vec::new();
+    for field_str in fields_str.split(';') {
+        let field_str = field_str.trim();
+        if field_str.is_empty() {
+            continue;
+        }
+        let parts: Vec<&str> = field_str.split_whitespace().collect();
+        if parts.len() >= 2 {
+            let ftype = parts[0].to_string();
+            let fname = parts[1].to_string();
+            fields.push((fname, ftype));
+        }
+    }
+    Some((name, fields))
+}
+
 fn c_type_name(ty: &CType) -> String {
     match ty {
         CType::Void => "void".into(),
@@ -1518,6 +1643,7 @@ fn c_type_name(ty: &CType) -> String {
         CType::Simd(name, _) => name.clone(),
         CType::Opaque => "int64_t".into(),
         CType::Option(_) | CType::Result(_, _) => "int64_t".into(),
+        CType::Struct(name) => name.clone(),
     }
 }
 
@@ -1532,7 +1658,7 @@ fn c_decl(name: &str, ty: &CType) -> String {
 
 fn c_default_init(ty: &CType) -> &'static str {
     match ty {
-        CType::Array(_, _) => " = {0};",
+        CType::Array(_, _) | CType::Struct(_) => " = {0};",
         CType::Simd(name, _) if name.contains("256") && name.contains('i') => {
             " = _mm256_setzero_si256();"
         }
@@ -1566,6 +1692,7 @@ fn c_return_type(ty: &CType) -> &'static str {
         CType::Simd(_, _) => "void*",
         CType::Opaque => "int64_t",
         CType::Option(_) | CType::Result(_, _) => "int64_t",
+        CType::Struct(_) => "void*",
     }
 }
 
@@ -1643,6 +1770,7 @@ fn c_print_format(ty: &CType, name: &str) -> (String, String) {    match ty {
         CType::Void => ("%d\\n".into(), "0".into()),
         CType::Simd(_, _) => ("%d\\n".into(), "0".into()),
         CType::Opaque => ("%lld\\n".into(), format!("(long long){}", name)),
+        CType::Struct(_) => ("%s\\n".into(), format!("(struct {})", name)),
         CType::Option(_) | CType::Result(_, _) => {
             ("%lld\\n".into(), format!("(long long){}", name))
         }
