@@ -327,8 +327,12 @@ impl TypeChecker {
             let val_ty = self.infer_expr(val);
             let declared = v.ty.clone().unwrap_or(val_ty.clone());
             let ok = declared == val_ty
+                // int32 literal → any int type
                 || (matches!(declared, Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64 | Type::Int128 | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128) && matches!(val_ty, Type::Int32))
-                || (matches!(declared, Type::F32 | Type::F64) && matches!(val_ty, Type::F64))
+                // any int → int32
+                || (matches!(declared, Type::Int32) && matches!(val_ty, Type::Int8 | Type::Int16 | Type::Int64 | Type::Int128 | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128))
+                // f32 → f32|f64, f64 → f64
+                || (matches!(declared, Type::F32 | Type::F64) && matches!(val_ty, Type::F32 | Type::F64))
                 || (matches!(declared, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2) && matches!(val_ty, Type::Int32))
                 // Ok(v)/Err(e) carry only one known parameter; the other is
                 // inferred from the declaration (TYPE-016).
@@ -831,6 +835,38 @@ impl TypeChecker {
                 // Find the borrowed variable that this borrow refers to, before removing.
                 let borrowed_var = current.get(&borrow_var_name).map(|e| e.borrowed_var.clone());
                 current.remove(&borrow_var_name);
+
+                // Faza 1: NLL multi-capture release. borrow_stack keeps a
+                // single entry per closure (keyed by the closure variable
+                // name), but a closure may capture several variables. When
+                // the closure variable's last use has passed, restore
+                // ownership for every captured variable of that closure
+                // whose last use has also passed (not just the one stored
+                // in borrow_stack).
+                if let Some(captured_vars) = self.closure_vars.get(&borrow_var_name) {
+                    let captured_vars = captured_vars.clone();
+                    for captured_var in captured_vars {
+                        // The borrow lives as long as the closure does: once
+                        // the closure's last use has passed, all its captures
+                        // are dead unless another borrow still references them.
+                        let still_borrowed =
+                            current.values().any(|e| e.borrowed_var == captured_var);
+                        if still_borrowed {
+                            continue;
+                        }
+                        if let Some(scope) = self.env.last_mut() {
+                            if let Some((ty, current_own)) = scope.get(&captured_var) {
+                                let ty = ty.clone();
+                                let restored = match current_own {
+                                    Ownership::Reborrowed(prev) => prev.as_ref().clone(),
+                                    _ => Ownership::Owned,
+                                };
+                                scope.insert(captured_var, (ty, restored));
+                            }
+                        }
+                    }
+                }
+
                 // Count remaining active borrows on the borrowed variable.
                 let remaining_borrows: Vec<&BorrowEntry> = current
                     .values()
@@ -1449,9 +1485,13 @@ impl TypeChecker {
                 Type::Int32
             }
             Expr::Index { object, index, .. } => {
-                let _ = self.infer_expr(object);
                 let _ = self.infer_expr(index);
-                Type::Int32
+                // Return the element type of the array, if known.
+                if let Type::Array(inner) = self.infer_expr(object) {
+                    *inner
+                } else {
+                    Type::Int32
+                }
             }
             Expr::ArrayLit { elements, .. } => {
                 if elements.is_empty() {
@@ -1769,12 +1809,16 @@ fn collect_mutated_expr(expr: &Expr, out: &mut std::collections::HashSet<String>
 /// Helper: is a type Copy (can be used multiple times without move).
 fn is_copy_type(ty: &Type) -> bool {
     match ty {
+        // Scalar types are Copy (trivially duplicable).
         Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64 | Type::Int128
         | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128
         | Type::F32 | Type::F64
-        | Type::Bool | Type::Char | Type::Byte | Type::Unit
-        | Type::String => false, // String is non-Copy (move-only) per spec
+        | Type::Bool | Type::Char | Type::Byte | Type::Unit => true,
+        // String is non-Copy (move-only) per spec.
+        Type::String => false,
+        // Fixed-size vector types are Copy.
         Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2 => true,
+        // Path, Ref, MutRef, Array, Option, Result, Map, etc. are not Copy.
         _ => false,
     }
 }

@@ -218,6 +218,13 @@ impl LirEmitter {
                     self.emit_function_prefixed(m, &im.target);
                 }
             }
+            Item::ConstDecl(c) => {
+                // Top-level constant: emit as a direct constant assignment.
+                // The C backend turns `name = const.int 42` into
+                // `static int32_t name = 42;`.
+                let slot = self.canonical(&c.name);
+                self.output.push_str(&format!("  {} = const.{}\n", slot, lit_to_const(&c.ty, &c.value)));
+            }
             Item::MacroDecl(_) => {}
             _ => {}
         }
@@ -1844,6 +1851,23 @@ fn mangle_type(ty: &Type) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect()
+}
+
+/// Emit a literal value as a const assignment for top-level constants.
+/// Returns the const opcode suffix and value string, e.g. ("int", "42").
+fn lit_to_const(ty: &Type, expr: &Expr) -> String {
+    match expr {
+        Expr::Literal(Literal::Int(n), _) => match ty {
+            Type::Int64 | Type::Uint64 => format!("int64 {}", n),
+            _ => format!("int {}", n),
+        },
+        Expr::Literal(Literal::Float(f), _) => format!("float {}", f),
+        Expr::Literal(Literal::Bool(b), _) => format!("bool {}", if *b { 1 } else { 0 }),
+        Expr::Literal(Literal::Char(c), _) => format!("char {}", *c as i32),
+        Expr::Literal(Literal::Byte(b), _) => format!("byte {}", b),
+        Expr::Literal(Literal::String(s), _) => format!("str \"{}\"", s),
+        _ => format!("int 0"), // fallback for complex expressions
+    }
 }
 
 #[cfg(test)]

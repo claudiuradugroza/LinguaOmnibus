@@ -784,6 +784,8 @@ impl Parser {
             },
             Token::Keyword(slot) => match slot.as_str() {
                 "KW_INT" => Ok(Type::Int32),
+                "KW_INT64" => Ok(Type::Int64),
+                "KW_UINT64" => Ok(Type::Uint64),
                 "KW_FLOAT" => Ok(Type::F64),
                 "KW_BOOL" => Ok(Type::Bool),
                 "KW_STRING" => Ok(Type::String),

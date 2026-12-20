@@ -1,0 +1,11 @@
+# conformance/mem/070/post_nll_capture_release.lo
+# covers: MEM-073 (all shared captures are released at the closure's last use)
+#lingua: EN
+
+function main() returns Unit:
+    var a = 1
+    var b = 2
+    var f = |x: int32| x + a + b
+    print(f(1))
+    a = 5
+    return ()

@@ -416,6 +416,7 @@ impl CBackend {
         let mut current_func: Option<String> = None;
         let mut current_sig: Option<FnSig> = None;
         let mut current_body = String::new();
+        let mut top_level_body = String::new();
         let mut in_function = false;
 
         for line in lir_source.lines() {
@@ -469,15 +470,18 @@ impl CBackend {
                 continue;
             }
 
-            if in_function {
-                let c_instr = self.emit_instruction(
-                    trimmed,
-                    &current_func.clone().unwrap_or_default(),
-                    &mut ctx,
-                )?;
-                if !c_instr.is_empty() {
+            let c_instr = self.emit_instruction(
+                trimmed,
+                &current_func.clone().unwrap_or_default(),
+                &mut ctx,
+            )?;
+            if !c_instr.is_empty() {
+                if in_function {
                     current_body.push_str(&c_instr);
                     current_body.push('\n');
+                } else {
+                    top_level_body.push_str(&c_instr);
+                    top_level_body.push('\n');
                 }
             }
         }
@@ -503,6 +507,12 @@ impl CBackend {
             result.push('\n');
         }
         if !prototypes.is_empty() {
+            result.push('\n');
+        }
+        // Top-level constant declarations (e.g. `symbol_1 = const.int 42`)
+        if !top_level_body.is_empty() {
+            result.push_str("// Top-level constants\n");
+            result.push_str(&top_level_body);
             result.push('\n');
         }
         for func in &functions {
@@ -542,6 +552,15 @@ impl CBackend {
             return Ok(String::new());
         }
 
+        // Label: L1: → main_L1:
+        if instr.ends_with(':') && !instr.contains('=') && !instr.contains('(') {
+            let label = instr.trim_end_matches(':').trim();
+            return Ok(format!(
+                "    {}:\n",
+                self.c_label(func_name, label)
+            ));
+        }
+
         if let Some((lhs_raw, rhs)) = split_assignment(instr) {
             let lhs = self.sanitize_reg(lhs_raw);
             let op = rhs.split_whitespace().next().unwrap_or("");
@@ -563,6 +582,11 @@ impl CBackend {
                     let val = rhs["const.int".len()..].trim();
                     ctx.values.insert(lhs.clone(), CType::I32);
                     return Ok(format!("    int32_t {} = {};", lhs, val));
+                }
+                "const.int64" => {
+                    let val = rhs["const.int64".len()..].trim();
+                    ctx.values.insert(lhs.clone(), CType::I64);
+                    return Ok(format!("    int64_t {} = {};", lhs, val));
                 }
                 "const.float" => {
                     let val = rhs["const.float".len()..].trim();

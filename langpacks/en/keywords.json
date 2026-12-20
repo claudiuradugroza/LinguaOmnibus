@@ -55,6 +55,8 @@
   },
   "types": {
     "TY_INT": ["Integer", "Int"],
+    "TY_INT64": ["Int64"],
+    "TY_UINT64": ["Uint64"],
     "TY_FLOAT": ["Float", "Real"],
     "TY_BOOL": ["Bool", "Boolean"]
   },

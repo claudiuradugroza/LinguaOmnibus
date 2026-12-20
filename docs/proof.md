@@ -43,7 +43,7 @@ reproduced here for convenience; `docs/STATUS.md` is the source of truth.
 
 | Check | Command | Result (2026-12-18) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **153 / 153 pass** (116 conformance + 37 negative) |
+| Conformance + negative tests | `lotest` | **153 / 153 pass** (117 conformance + 36 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **22 / 22** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **22 / 22** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **115 agree**, 11 skipped |

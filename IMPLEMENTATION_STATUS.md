@@ -9,7 +9,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Check | Result (2026-12-18) |
 |---|---|
-| `lotest` | **153 / 153 pass** (116 conformance + 37 negative) |
+| `lotest` | **153 / 153 pass** (117 conformance + 36 negative) |
 | Cross-language LIR parity | **22 / 22** groups |
 | Cross-language AST/LIR parity | **22 / 22** groups |
 | C vs LLVM backend equivalence | **115 agree**, 11 skipped |
@@ -72,7 +72,7 @@ Notes:
 
 | Prefix | Tests | Prefix | Tests |
 |---|---:|---|---:|
-| `conv` | 37 | `mem` | 7 |
+| `conv` | 37 | `mem` | 8 |
 | `gram` | 22 | `lir` | 5 |
 | `lex` | 19 | `eff` | 5 |
 | `type` | 9 | `tool` | 2 |
@@ -97,7 +97,7 @@ Notes:
   `030_reborrow_reassign`, `031_or_pattern_binding`,
   `032_implicit_capture_conflict`, `033_implicit_capture_mut`,
   `034_move_is_global`, `035_two_shared_captures_assign`,
-  `036_conservative_mutation_shadow`, `037_post_nll_capture_release`,
+  `036_conservative_mutation_shadow`,
   `038_field_assign_borrowed`.
 - **Total: 153 / 153.**
 
