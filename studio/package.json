@@ -1,7 +1,7 @@
 {
   "name": "lingua-omnibus-studio",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.0-rc2",
   "type": "module",
   "description": "Lingua Omnibus Studio - desktop UI for the Lingua Omnibus toolchain (Playground + Verify modes)",
   "scripts": {

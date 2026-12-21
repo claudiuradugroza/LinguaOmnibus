@@ -266,7 +266,10 @@ fn run_command(cmd: Commands) -> LocResult<()> {
 }
 
 fn print_version_declaration() {
-    println!("Lingua Omnibus compiler (loc) v0.1.0");
+    println!(
+        "Lingua Omnibus compiler (loc) v{}",
+        env!("CARGO_PKG_VERSION")
+    );
     println!("spec-0.1");
     println!("lir_version: 1.2.0");
 }

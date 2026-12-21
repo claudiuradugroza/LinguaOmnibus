@@ -1,6 +1,6 @@
 [package]
 name = "llm"
-version = "0.1.0"
+version = "0.1.0-rc2"
 description = "Tiny LLM inference and training demo for Lingua Omnibus (inspired by llm.asm)"
 license = "Apache-2.0"
 authors = ["Claudiu Groza (Vemeth) <claudiuradugroza@gmail.com>"]

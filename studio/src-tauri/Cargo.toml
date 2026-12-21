@@ -1,6 +1,6 @@
 [package]
 name = "lingua-omnibus-studio"
-version = "0.1.0"
+version = "0.1.0-rc2"
 description = "Lingua Omnibus Studio desktop shell"
 authors = ["Lingua Omnibus Foundation"]
 license = "Apache-2.0"

@@ -1,6 +1,6 @@
 [package]
 name = "pons"
-version = "0.1.0"
+version = "0.1.0-rc2"
 description = "Multilingual-first web framework for Lingua Omnibus"
 license = "Apache-2.0"
 authors = ["Claudiu Groza (Vemeth) <claudiu@lingua-omnibus.org>"]
