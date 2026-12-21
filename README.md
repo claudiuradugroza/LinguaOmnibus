@@ -381,6 +381,9 @@ Includes:
 - End-to-end example: `generate_text.lo` trains on *Alice in Wonderland*
   (`data/corpus.txt`) and generates text
 
+Model card, configuration, C source and trained weights are published at
+[vemeth/LinguaOmnibus](https://huggingface.co/vemeth/LinguaOmnibus) on Hugging Face.
+
 Honest assessment: this is an educational transformer, not a production LLM
 runtime. It trains from scratch on small text files; it cannot load modern
 pretrained models (Qwen, Llama, etc.) - that needs GGUF/safetensors weight

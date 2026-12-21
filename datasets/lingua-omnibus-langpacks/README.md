@@ -1,3 +1,22 @@
+---
+language:
+  - en
+  - ro
+  - de
+  - ja
+  - es
+  - ru
+  - fr
+  - ar
+  - zh
+license: apache-2.0
+pretty_name: Lingua Omnibus Language Packs
+tags:
+  - lingua-omnibus
+  - programming-language
+  - language-packs
+---
+
 # Lingua Omnibus — Language Packs Dataset
 
 This dataset contains the official language packs for **[Lingua Omnibus](https://github.com/claudiuradugroza/LinguaOmnibus)** — a multilingual programming language where every program written in any supported language produces the same canonical AST and LIR structure.
@@ -11,42 +30,18 @@ This dataset contains the official language packs for **[Lingua Omnibus](https:/
 
 ## Language Packs (30 total)
 
-| # | Language | ISO | Script | Status | Keywords | Examples |
-|---|----------|-----|--------|--------|----------|----------|
-| 1 | English | en | Latin | ✅ End-to-end tested | ✅ Full | ✅ hello-world, fibonacci |
-| 2 | Romanian | ro | Latin | ✅ End-to-end tested | ✅ Full | ✅ hello-world, fibonacci |
-| 3 | French | fr | Latin | ✅ Tested (parity) | ✅ Full | ✅ hello-world, fibonacci |
-| 4 | Arabic | ar | Arabic (RTL) | ✅ End-to-end tested | ✅ Full | ✅ hello-world, fibonacci |
-| 5 | Chinese | zh | CJK | ✅ End-to-end tested | ✅ Full | ✅ hello-world, fibonacci |
-| 6 | Russian | ru | Cyrillic | ✅ End-to-end tested | ✅ Full | ✅ hello-world, fibonacci |
-| 7 | Japanese | ja | CJK | ✅ End-to-end tested | ✅ Full | ✅ hello-world, fibonacci |
-| 8 | German | de | Latin | ⚠️ Stub | ⚠️ Keywords only | |
-| 9 | Spanish | es | Latin | ⚠️ Stub | ⚠️ Keywords only | |
-| 10 | Portuguese | pt | Latin | ⚠️ Stub | ⚠️ Keywords only | |
-| 11 | Italian | it | Latin | ⚠️ Stub | ⚠️ Keywords only | |
-| 12 | Dutch | nl | Latin | ⚠️ Stub | ⚠️ Keywords only | |
-| 13 | Polish | pl | Latin | ⚠️ Stub | ⚠️ Keywords only | |
-| 14 | Swedish | sv | Latin | ⚠️ Stub | ⚠️ Keywords only | |
-| 15 | Danish | da | Latin | ⚠️ Stub | ⚠️ Keywords only | |
-| 16 | Norwegian | no | Latin | ⚠️ Stub | ⚠️ Keywords only | |
-| 17 | Finnish | fi | Latin | ⚠️ Stub | ⚠️ Keywords only | |
-| 18 | Czech | cs | Latin | ⚠️ Stub | ⚠️ Keywords only | |
-| 19 | Hungarian | hu | Latin | ⚠️ Stub | ⚠️ Keywords only | |
-| 20 | Greek | el | Greek | ⚠️ Stub | ⚠️ Keywords only | |
-| 21 | Hebrew | he | Hebrew (RTL) | ⚠️ Stub | ⚠️ Keywords only | |
-| 22 | Thai | th | Thai | ⚠️ Stub | ⚠️ Keywords only | |
-| 23 | Vietnamese | vi | Latin | ⚠️ Stub | ⚠️ Keywords only | |
-| 24 | Indonesian | id | Latin | ⚠️ Stub | ⚠️ Keywords only | |
-| 25 | Ukrainian | uk | Cyrillic | ⚠️ Stub | ⚠️ Keywords only | |
-| 26 | Bulgarian | bg | Cyrillic | ⚠️ Stub | ⚠️ Keywords only | |
-| 27 | Croatian | hr | Latin | ⚠️ Stub | ⚠️ Keywords only | |
-| 28 | Korean | ko | Hangul | ⚠️ Stub | ⚠️ Keywords only | |
-| 29 | Hindi | hi | Devanagari | ⚠️ Stub | ⚠️ Keywords only | |
-| 30 | Turkish | tr | Latin | ⚠️ Stub | ⚠️ Keywords only | |
+All 30 packs have translated keyword sets. End-to-end coverage (examples,
+AST/LIR parity, and the supported backend subset) exists for a subset:
 
-### Status legend
-- **✅ End-to-end tested**: Full keyword set + example programs compiled and run in Lingua Omnibus
-- **⚠️ Stub**: Keywords defined but no end-to-end example programs yet
+| Coverage | Packs |
+|----------|-------|
+| Reference (examples + parity + backend equivalence) | en, ro, de, ja, es, ru |
+| Partially exercised (examples + parity) | fr, ar, zh |
+| Translated keywords only | it, nl, pl, pt, ko, hi, tr, sv, da, no, fi, cs, hu, el, he, th, vi, id, uk, bg, hr |
+
+The current verification numbers are kept in the main repository:
+[README](https://github.com/claudiuradugroza/LinguaOmnibus#readme) and
+[IMPLEMENTATION_STATUS.md](https://github.com/claudiuradugroza/LinguaOmnibus/blob/main/IMPLEMENTATION_STATUS.md).
 
 ## Format
 
@@ -145,8 +140,8 @@ lingua-omnibus-langpacks/
 ├── zh/keywords.json          # Chinese pack
 ├── ru/keywords.json          # Russian pack
 ├── ja/keywords.json          # Japanese pack
-├── de/keywords.json          # German pack (stub)
-├── es/keywords.json          # Spanish pack (stub)
+├── de/keywords.json          # German pack
+├── es/keywords.json          # Spanish pack
 ├── ...                       # ... all 30 packs
 └── examples/                 # Example .lo programs
     ├── hello-world/
@@ -184,6 +179,12 @@ Copy a `keywords.json` into `langpacks/{iso}/` in the Lingua Omnibus repository,
 ## Specification
 
 This dataset implements **SPEC-01** of the Lingua Omnibus specification. See [`spec/00-conventions.md`](https://github.com/claudiuradugroza/LinguaOmnibus/tree/main/spec/00-conventions.md) and [`spec/02-grammar.md`](https://github.com/claudiuradugroza/LinguaOmnibus/tree/main/spec/02-grammar.md) in the main repository.
+
+## Related
+
+- **Model**: [vemeth/LinguaOmnibus](https://huggingface.co/vemeth/LinguaOmnibus) - the trainable decoder-only transformer from `packages/llm`
+- **Playground**: [vemeth/lingua-omnibus-playground](https://huggingface.co/spaces/vemeth/lingua-omnibus-playground)
+- **Studio**: the desktop UI lives in `studio/` in the main repository
 
 ## License
 
