@@ -1,0 +1,22 @@
+#lingua: EN
+// Exemplu complet de FFI cu cod binar ASM
+// Demonstrează: extern function, string-uri, alocare/eliberare memorie
+
+// Declaratii generate automat de lo-bin-addon
+extern function fast_add(a: i32, b: i32) -> i32
+extern function get_message_alloc(msg: *u8, len: usize) -> *u8 // safety: unsafe
+extern function free_message(ptr: *u8) -> i32 // safety: unsafe
+extern function get_message_len(ptr: *u8) -> usize
+
+// Wrapper sigur pentru get_message_alloc (folosește defer pentru eliberare)
+function get_message_alloc_safe(msg: *u8, len: usize) -> *u8 {
+    let ptr = get_message_alloc(msg, len)
+    defer free_message(ptr)
+    return ptr
+}
+
+function main() returns Unit:
+    // Test 1: Apel simplu fast_add
+    var result = fast_add(21, 21)
+    print(result)  -- ar trebui să afișeze 42
+    return ()

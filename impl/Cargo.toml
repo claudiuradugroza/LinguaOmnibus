@@ -14,6 +14,7 @@ members = [
     "linguadb",
     "security",
     "stdlib",
+    "lo-bin-addon",
 ]
 
 [workspace.package]

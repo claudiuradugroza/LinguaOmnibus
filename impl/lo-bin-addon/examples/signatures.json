@@ -1,0 +1,65 @@
+{
+  "version": "1.0",
+  "abi": "c",
+  "encoding": "utf-8",
+  "functions": [
+    {
+      "name": "fast_add",
+      "symbol": "fast_add",
+      "description": "Adună două numere întregi pe 32 de biți",
+      "parameters": [
+        {"name": "a", "type": "i32", "mode": "in"},
+        {"name": "b", "type": "i32", "mode": "in"}
+      ],
+      "return_type": "i32",
+      "calling_convention": "System V AMD64 ABI",
+      "safety": "safe",
+      "companion_free": null,
+      "companion_of": null,
+      "arch": ["x86_64", "aarch64"]
+    },
+    {
+      "name": "get_message_alloc",
+      "symbol": "get_message_alloc",
+      "description": "Alocă un mesaj și returnează pointer către date",
+      "parameters": [
+        {"name": "msg", "type": "*const u8", "mode": "in"},
+        {"name": "len", "type": "usize", "mode": "in"}
+      ],
+      "return_type": "*u8",
+      "calling_convention": "System V AMD64 ABI",
+      "safety": "unsafe",
+      "companion_free": "free_message",
+      "companion_of": null,
+      "arch": ["x86_64", "aarch64"]
+    },
+    {
+      "name": "free_message",
+      "symbol": "free_message",
+      "description": "Eliberă un mesaj alocat anterior",
+      "parameters": [
+        {"name": "ptr", "type": "*u8", "mode": "in"}
+      ],
+      "return_type": "i32",
+      "calling_convention": "System V AMD64 ABI",
+      "safety": "unsafe",
+      "companion_free": null,
+      "companion_of": "get_message_alloc",
+      "arch": ["x86_64", "aarch64"]
+    },
+    {
+      "name": "get_message_len",
+      "symbol": "get_message_len",
+      "description": "Returnează lungimea unui mesaj alocat",
+      "parameters": [
+        {"name": "ptr", "type": "*u8", "mode": "in"}
+      ],
+      "return_type": "usize",
+      "calling_convention": "System V AMD64 ABI",
+      "safety": "safe",
+      "companion_free": null,
+      "companion_of": "get_message_alloc",
+      "arch": ["x86_64", "aarch64"]
+    }
+  ]
+}
