@@ -3,6 +3,9 @@
 Release candidate 2 for spec-0.1. Supersedes `v0.1.0-rc1`; the project
 targets spec-0.1 ("Draft") and the API may still change.
 
+RC1 remains an immutable snapshot at commit `52678be`. This document describes
+what is new in RC2; it does not rewrite RC1's notes.
+
 ## What changed since RC1
 
 - **Studio desktop UI** (`studio/`): Tauri 2 shell with typed Rust commands
@@ -20,6 +23,12 @@ targets spec-0.1 ("Draft") and the API may still change.
 - **Docs**: aligned the verification numbers across `README.md`,
   `IMPLEMENTATION_STATUS.md`, `docs/STATUS.md`, `docs/proof.md` and
   `docs/QUICK_START.md`.
+- **Test accounting**: RC1 recorded 153 tests as 116 conformance + 37 negative.
+  After the closure fixes, `037_post_nll_capture_release` passes and was
+  reclassified as `tests/conformance/mem/070/post_nll_capture_release.lo`, so
+  RC2 reports 117 conformance + 36 negative (the same 153 total).
+- **Version**: all toolchain, package, and Studio manifests are at
+  `0.1.0-rc2`.
 
 ## Verified at this tag
 
