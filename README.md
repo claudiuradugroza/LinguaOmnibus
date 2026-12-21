@@ -37,7 +37,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 | Backend equivalence C ↔ LLVM | **115 examples agree**, 11 outside the subset, 0 disagreements |
 | Backend equivalence C ↔ native x86_64 | **99 examples agree**, 27 outside the subset, 0 disagreements |
 | WASM backend (`WebAssembly.validate` + WASI run) | **16 / 16 checks** |
-| UTF-8 validity | **741 files**, no BOM/mojibake |
+| UTF-8 validity | **748 files**, no BOM/mojibake |
 
 Every number is reproducible from the commands in [docs/proof.md](docs/proof.md); limitations are listed there and in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). Release notes: [docs/RELEASE_NOTES_RC1.md](docs/RELEASE_NOTES_RC1.md).
 
@@ -89,7 +89,7 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 - **Interfaces/traits** — basic parse/type-check/codegen support
 - **Generics** — basic type params on functions and structs
 - **Assignment & loops** — memory slots (`alloca`/`load`/`store`) work in the C and LLVM backends for the supported core
-- **LLM demo** — char-level bigram model: train on file, generate text. **Not** a real transformer LLM.
+- **LLM engine** - a real, trainable decoder-only transformer (multi-head attention, LayerNorm, GELU, AdamW): trains on a text file and generates text (`packages/llm`)
 - **Web framework** — pons (RFC-0002) package with 12 modules, 4 tests, 6 locales
 
 The exact scope, commands, and known gaps are in [`docs/proof.md`](docs/proof.md).
@@ -361,21 +361,30 @@ and script.
 
 `packages/pons/` — multilingual-first web framework (RFC-0002). 12 modules, 4 tests, 6 locales (en, ro, fr, de, es, ja). All `.lo` files pass `loc check`.
 
-### llm (LLM demo)
+### llm (language model package)
 
-`packages/llm/` - char-level language model package. **Not a real transformer LLM.**
+`packages/llm/` - a small, real transformer language model package.
 
 Includes:
+- **Trainable decoder-only transformer** (`transformer.c`): byte-level
+  tokenizer, token + positional embeddings, causal multi-head attention,
+  LayerNorm, GELU FFN, cross-entropy loss, manual backpropagation, AdamW
+  with warmup + cosine decay, temperature/top-k sampling, binary weight
+  save/load, gradient-check self-test
 - Tensor helpers with native SIMD vector types
 - Model config and param counting
-- Character-level tokenizer + argmax
-- Greedy decoding loop
-- FFI declarations for SIMD kernels (SSE/AVX)
-- Real SIMD kernels in C (simd_kernels.c)
-- LLM engine (engine.c): char-level bigram model, train on file, generate text
-- End-to-end demo: `generate_text.lo` trains on Shakespeare and generates text
+- Character-level tokenizer + argmax, greedy decoding loop
+- FFI declarations for SIMD kernels (SSE/AVX) and real SIMD kernels in C
+- BPE tokenizer prototype (`tokenizer.c`)
+- Legacy char-level bigram engine (`engine.c`), kept for the original
+  end-to-end FFI example
+- End-to-end example: `generate_text.lo` trains on *Alice in Wonderland*
+  (`data/corpus.txt`) and generates text
 
-Honest assessment: this is an educational prototype. It demonstrates FFI, file I/O, and text generation, but cannot run modern models (Qwen, Llama, etc.). A real LLM runtime requires: BPE tokenizer, transformer architecture, weight loading, and threading.
+Honest assessment: this is an educational transformer, not a production LLM
+runtime. It trains from scratch on small text files; it cannot load modern
+pretrained models (Qwen, Llama, etc.) - that needs GGUF/safetensors weight
+loading, a production BPE tokenizer, and larger-scale compute.
 
 ---
 
@@ -450,7 +459,7 @@ LinguaOmnibus/
 ├── stdlib/                  Standard library (.lo files)
 ├── packages/
 │   ├── pons/                Web framework (RFC-0002)
-│   └── llm/                 LLM demo package
+│   └── llm/                 Language model package
 ├── tests/
 │   ├── conformance/         117 conformance tests
 │   └── negative/            36 negative tests

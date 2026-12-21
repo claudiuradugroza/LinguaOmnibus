@@ -1,16 +1,29 @@
 #lingua: EN
-// generate_text.lo — End-to-end LLM demo
+// generate_text.lo - end-to-end transformer LLM demo
 //
-// Trains a char-level bigram model on input text and generates new text.
+// Trains a small decoder-only transformer on a text corpus, then generates
+// text from a prompt. The transformer (attention, LayerNorm, GELU, AdamW,
+// sampling) is implemented in packages/llm/src/transformer.c.
+//
+// Build/run from the repository root:
+//   loc build packages/llm/examples/generate_text.lo
+//   clang -O3 -fopenmp -D_CRT_SECURE_NO_WARNINGS packages/llm/examples/generate_text.c ^
+//         packages/llm/src/transformer.c -o packages/llm/examples/generate_text.bin
+//   ./packages/llm/examples/generate_text.bin
 
-extern function train_model(path: string) returns int32
-extern function generate_text(seed: string, n: int32) returns string
+extern function transformer_init(dim: int32, heads: int32, kv_heads: int32, layers: int32, seq: int32, vocab: int32) returns int32
+extern function transformer_train(path: string) returns int32
+extern function transformer_generate_text(seed: string, n: int32) returns string
 
 function main() returns Unit:
-    var ret = train_model("shakespeare.txt")
+    var ret = transformer_init(64, 4, 4, 2, 64, 256)
+    if ret != 0 then:
+        print("Failed to initialize the transformer.")
+        return ()
+    ret = transformer_train("packages/llm/data/corpus.txt")
     if ret == 0 then:
         print("Model trained.")
-        var out = generate_text("ROMEO: ", 200)
+        var out = transformer_generate_text("Alice ", 400)
         print(out)
     else:
         print("Failed to load training data.")

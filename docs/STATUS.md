@@ -82,7 +82,7 @@ check requires `clang` as the assembler/linker driver.
 | linguadb | ⚠️ Partial | Embedded persistent tables; WHERE; per-process ACID tx; no client-server |
 | stdlib | ⚠️ Partial | core, io, string (builtins incl. trim/index_of/substring/repeat/char_at/to_string/parse_int), db, quantum |
 | security | ✅ Capability checking | SPEC-11; opt-in `--sandbox`; `lopm.toml` + CLI grants; no OS-level syscall sandbox |
-| LLM engine | ❌ Prototype | Char-level bigram; **not** a real transformer LLM |
+| LLM engine | ✅ Trainable transformer | Real decoder-only transformer in `packages/llm` (`transformer.c`): attention, LayerNorm, GELU, backprop, AdamW, sampling, weight save/load; legacy bigram model kept |
 | Hybrid quantum runtime | ✅ Functional | Deterministic state-vector simulator; measurement = most probable outcome |
 
 ## Language packs

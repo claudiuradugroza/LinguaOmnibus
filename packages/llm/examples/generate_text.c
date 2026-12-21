@@ -3,8 +3,396 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <immintrin.h>
+#include <math.h>
 
+/* Deterministic quantum state-vector simulator (up to 20 qubits). */
+#define LO_QUBIT_LIMIT 20
+#define LO_QUBIT_DIM (1 << LO_QUBIT_LIMIT)
+static double lo_q_re[LO_QUBIT_DIM];
+static double lo_q_im[LO_QUBIT_DIM];
+static int lo_q_count = 0;
+static int lo_q_ready = 0;
+
+static int lo_q_alloc(void) {
+    if (!lo_q_ready) {
+        lo_q_ready = 1;
+        lo_q_re[0] = 1.0;
+    }
+    if (lo_q_count >= LO_QUBIT_LIMIT) {
+        return -1;
+    }
+    return lo_q_count++;
+}
+
+static int lo_q_h(int q) {
+    int n = lo_q_count;
+    int size = 1 << n;
+    int mask = 1 << q;
+    const double inv = 0.70710678118654752440;
+    for (int i = 0; i < size; i++) {
+        if ((i & mask) == 0) {
+            int j = i | mask;
+            double are = lo_q_re[i], aim = lo_q_im[i];
+            double bre = lo_q_re[j], bim = lo_q_im[j];
+            lo_q_re[i] = (are + bre) * inv;
+            lo_q_im[i] = (aim + bim) * inv;
+            lo_q_re[j] = (are - bre) * inv;
+            lo_q_im[j] = (aim - bim) * inv;
+        }
+    }
+    return q;
+}
+
+static int lo_q_cnot(int c, int t) {
+    int n = lo_q_count;
+    int size = 1 << n;
+    int cmask = 1 << c;
+    int tmask = 1 << t;
+    for (int i = 0; i < size; i++) {
+        if ((i & cmask) != 0 && (i & tmask) == 0) {
+            int j = i ^ tmask;
+            double re = lo_q_re[i], im = lo_q_im[i];
+            lo_q_re[i] = lo_q_re[j];
+            lo_q_im[i] = lo_q_im[j];
+            lo_q_re[j] = re;
+            lo_q_im[j] = im;
+        }
+    }
+    return c;
+}
+
+static int lo_q_measure(int q) {
+    int n = lo_q_count;
+    int size = 1 << n;
+    int mask = 1 << q;
+    double prob0 = 0.0;
+    for (int i = 0; i < size; i++) {
+        if ((i & mask) == 0) {
+            prob0 += lo_q_re[i] * lo_q_re[i] + lo_q_im[i] * lo_q_im[i];
+        }
+    }
+    int result = (prob0 >= 0.5) ? 0 : 1;
+    double pr = result == 0 ? prob0 : 1.0 - prob0;
+    double scale = pr > 0.0 ? 1.0 / sqrt(pr) : 0.0;
+    int rmask = result << q;
+    for (int i = 0; i < size; i++) {
+        if ((i & mask) == rmask) {
+            lo_q_re[i] *= scale;
+            lo_q_im[i] *= scale;
+        } else {
+            lo_q_re[i] = 0.0;
+            lo_q_im[i] = 0.0;
+        }
+    }
+    return result;
+}
+
+static int32_t lo_str_len(const char* s) {
+    if (!s) return 0;
+    int32_t n = 0;
+    const unsigned char* p = (const unsigned char*)s;
+    while (*p) {
+        if (*p < 0x80) p += 1;
+        else if ((*p >> 5) == 0x6) p += 2;
+        else if ((*p >> 4) == 0xE) p += 3;
+        else if ((*p >> 3) == 0x1E) p += 4;
+        else p += 1;  /* invalid byte counts as one */
+        n++;
+    }
+    return n;
+}
+
+static char* lo_str_concat(const char* a, const char* b) {
+    if (!a) a = "";
+    if (!b) b = "";
+    size_t la = strlen(a);
+    size_t lb = strlen(b);
+    char* out = (char*)malloc(la + lb + 1);
+    if (!out) return (char*)a;
+    memcpy(out, a, la);
+    memcpy(out + la, b, lb + 1);
+    return out;
+}
+
+static char* lo_char_to_str(int32_t cp) {
+    char* out = (char*)malloc(5);
+    int n = 0;
+    if (!out) return (char*)"";
+    if (cp < 0x80) { out[n++] = (char)cp; }
+    else if (cp < 0x800) { out[n++] = (char)(0xC0 | (cp >> 6)); out[n++] = (char)(0x80 | (cp & 0x3F)); }
+    else if (cp < 0x10000) { out[n++] = (char)(0xE0 | (cp >> 12)); out[n++] = (char)(0x80 | ((cp >> 6) & 0x3F)); out[n++] = (char)(0x80 | (cp & 0x3F)); }
+    else { out[n++] = (char)(0xF0 | (cp >> 18)); out[n++] = (char)(0x80 | ((cp >> 12) & 0x3F)); out[n++] = (char)(0x80 | ((cp >> 6) & 0x3F)); out[n++] = (char)(0x80 | (cp & 0x3F)); }
+    out[n] = '\0';
+    return out;
+}
+
+/* i-th Unicode code point of a UTF-8 string: lo_str_char_at is provided by
+   the shared std.string kernels (stdlib/string/string_kernels.c). */
+
+static int lo_str_contains(const char* s, const char* sub) {
+    if (!s || !sub) return 0;
+    return strstr(s, sub) != NULL ? 1 : 0;
+}
+
+static char* lo_str_to_upper(const char* s) {
+    if (!s) return (char*)"";
+    size_t n = strlen(s);
+    char* out = (char*)malloc(n + 1);
+    if (!out) return (char*)s;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c >= 'a' && c <= 'z') c = (unsigned char)(c - 'a' + 'A');
+        out[i] = (char)c;
+    }
+    out[n] = '\0';
+    return out;
+}
+
+static char* lo_str_to_lower(const char* s) {
+    if (!s) return (char*)"";
+    size_t n = strlen(s);
+    char* out = (char*)malloc(n + 1);
+    if (!out) return (char*)s;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c >= 'A' && c <= 'Z') c = (unsigned char)(c - 'A' + 'a');
+        out[i] = (char)c;
+    }
+    out[n] = '\0';
+    return out;
+}
+/* Extended std.string kernels.
+ *
+ * Shared by the C and LLVM backends: the C backend embeds this file in its
+ * translation unit; the LLVM backend compiles and links it next to the IR.
+ * Indices and lengths are Unicode code points, matching len() (STD-004).
+ */
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Byte length of the UTF-8 sequence starting at p (1 for invalid bytes). */
+int lo_utf8_seq_len(const unsigned char* p) {
+    if (*p < 0x80) return 1;
+    if ((*p >> 5) == 0x6) return 2;
+    if ((*p >> 4) == 0xE) return 3;
+    if ((*p >> 3) == 0x1E) return 4;
+    return 1;
+}
+
+/* i-th Unicode code point of a UTF-8 string (TYPE-004: char is a code point). */
+int32_t lo_str_char_at(const char* s, int32_t idx) {
+    const unsigned char* p;
+    int32_t n = 0;
+    if (!s || idx < 0) return 0;
+    p = (const unsigned char*)s;
+    while (*p) {
+        int32_t cp;
+        int32_t bytes;
+        if (*p < 0x80) { cp = *p; bytes = 1; }
+        else if ((*p >> 5) == 0x6) { cp = ((*p & 0x1F) << 6) | (p[1] & 0x3F); bytes = 2; }
+        else if ((*p >> 4) == 0xE) { cp = ((*p & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F); bytes = 3; }
+        else if ((*p >> 3) == 0x1E) { cp = ((*p & 0x07) << 18) | ((p[1] & 0x3F) << 12) | ((p[2] & 0x3F) << 6) | (p[3] & 0x3F); bytes = 4; }
+        else { cp = *p; bytes = 1; }
+        if (n == idx) return cp;
+        p += bytes;
+        n++;
+    }
+    return 0;
+}
+
+/* Strip leading/trailing ASCII whitespace; freshly allocated. */
+char* lo_str_trim(const char* s) {
+    size_t start = 0;
+    size_t end;
+    char* out;
+    if (!s) return (char*)"";
+    end = strlen(s);
+    while (start < end && (s[start] == ' ' || s[start] == '\t' || s[start] == '\n' || s[start] == '\r')) start++;
+    while (end > start && (s[end - 1] == ' ' || s[end - 1] == '\t' || s[end - 1] == '\n' || s[end - 1] == '\r')) end--;
+    out = (char*)malloc(end - start + 1);
+    if (!out) return (char*)"";
+    memcpy(out, s + start, end - start);
+    out[end - start] = '\0';
+    return out;
+}
+
+/* Code-point index of the first occurrence of sub in s, or -1. */
+int32_t lo_str_index_of(const char* s, const char* sub) {
+    const char* hit;
+    const unsigned char* p;
+    int32_t n = 0;
+    if (!s || !sub) return -1;
+    hit = strstr(s, sub);
+    if (!hit) return -1;
+    p = (const unsigned char*)s;
+    while ((const char*)p < hit) {
+        p += lo_utf8_seq_len(p);
+        n++;
+    }
+    return n;
+}
+
+/* len code points starting at code-point index start; freshly allocated. */
+char* lo_str_substring(const char* s, int32_t start, int32_t len) {
+    const unsigned char* p;
+    const unsigned char* begin;
+    int32_t n = 0;
+    int32_t bytes;
+    char* out;
+    if (!s || start < 0 || len < 0) return (char*)"";
+    p = (const unsigned char*)s;
+    while (*p && n < start) {
+        p += lo_utf8_seq_len(p);
+        n++;
+    }
+    begin = p;
+    n = 0;
+    while (*p && n < len) {
+        p += lo_utf8_seq_len(p);
+        n++;
+    }
+    bytes = (int32_t)(p - begin);
+    out = (char*)malloc((size_t)bytes + 1);
+    if (!out) return (char*)"";
+    memcpy(out, begin, (size_t)bytes);
+    out[bytes] = '\0';
+    return out;
+}
+
+/* s repeated n times; freshly allocated. */
+char* lo_str_repeat(const char* s, int32_t n) {
+    size_t len;
+    char* out;
+    int32_t i;
+    if (!s || n <= 0) return (char*)"";
+    len = strlen(s);
+    out = (char*)malloc(len * (size_t)n + 1);
+    if (!out) return (char*)"";
+    for (i = 0; i < n; i++) memcpy(out + (size_t)i * len, s, len);
+    out[len * (size_t)n] = '\0';
+    return out;
+}
+
+/* Decimal representation of an integer; freshly allocated. */
+char* lo_i64_to_str(int64_t n) {
+    char tmp[32];
+    char* out;
+    int written = snprintf(tmp, sizeof(tmp), "%lld", (long long)n);
+    if (written < 0) return (char*)"";
+    out = (char*)malloc((size_t)written + 1);
+    if (!out) return (char*)"";
+    memcpy(out, tmp, (size_t)written + 1);
+    return out;
+}
+
+/* Parse a decimal integer; 0 when no digits are found. */
+int32_t lo_str_parse_int(const char* s) {
+    if (!s) return 0;
+    return (int32_t)strtoll(s, NULL, 10);
+}
+/* option<T> / result<T, E> runtime kernels, shared by the C and LLVM backends.
+ *
+ * Representation: 0 = None, otherwise a pointer to
+ * { int32_t tag; int32_t pad; int64_t payload } with tag 0 = None/Err,
+ * 1 = Some/Ok.
+ */
+
+#include <stdint.h>
+#include <stdlib.h>
+
+int64_t lo_box(int32_t tag, int64_t payload) {
+    int64_t* p = (int64_t*)malloc(16);
+    if (!p) return 0;
+    ((int32_t*)p)[0] = tag;
+    ((int32_t*)p)[1] = 0;
+    p[1] = payload;
+    return (int64_t)(intptr_t)p;
+}
+
+#define LO_DB_MAX 1024
+#define LO_DB_TABLES_MAX 128
+
+static char* lo_db_tables[LO_DB_TABLES_MAX];
+static int lo_db_table_len = 0;
+static char* lo_db_tbl[LO_DB_MAX];
+static char* lo_db_key[LO_DB_MAX];
+static char* lo_db_val[LO_DB_MAX];
+static int lo_db_row_len = 0;
+
+static char* lo_db_dup(const char* s) {
+    size_t n;
+    char* out;
+    if (!s) s = "";
+    n = strlen(s);
+    out = (char*)malloc(n + 1);
+    if (!out) return (char*)s;
+    memcpy(out, s, n + 1);
+    return out;
+}
+
+static int lo_db_table_exists(const char* name) {
+    int i;
+    if (!name) return 0;
+    for (i = 0; i < lo_db_table_len; i++) {
+        if (strcmp(lo_db_tables[i], name) == 0) return 1;
+    }
+    return 0;
+}
+
+static int lo_db_create_table(const char* name) {
+    if (!name) return 0;
+    if (lo_db_table_exists(name)) return 0;
+    if (lo_db_table_len >= LO_DB_TABLES_MAX) return 0;
+    lo_db_tables[lo_db_table_len++] = lo_db_dup(name);
+    return 1;
+}
+
+static int lo_db_find(const char* table, const char* key) {
+    int i;
+    if (!table || !key) return -1;
+    for (i = 0; i < lo_db_row_len; i++) {
+        if (strcmp(lo_db_tbl[i], table) == 0 && strcmp(lo_db_key[i], key) == 0) return i;
+    }
+    return -1;
+}
+
+static int lo_db_insert(const char* table, const char* key, const char* value) {
+    if (!table || !key || !value) return 0;
+    if (!lo_db_table_exists(table)) return 0;
+    if (lo_db_find(table, key) >= 0) return 0;
+    if (lo_db_row_len >= LO_DB_MAX) return 0;
+    lo_db_tbl[lo_db_row_len] = lo_db_dup(table);
+    lo_db_key[lo_db_row_len] = lo_db_dup(key);
+    lo_db_val[lo_db_row_len] = lo_db_dup(value);
+    lo_db_row_len++;
+    return 1;
+}
+
+static const char* lo_db_select(const char* table, const char* key) {
+    int idx = lo_db_find(table, key);
+    if (idx < 0) return "";
+    return lo_db_val[idx];
+}
+
+static int lo_db_update(const char* table, const char* key, const char* value) {
+    int idx = lo_db_find(table, key);
+    if (idx < 0 || !value) return 0;
+    lo_db_val[idx] = lo_db_dup(value);   /* replace; previous copy not reclaimed in spec-0.1 */
+    return 1;
+}
+
+static int lo_db_delete(const char* table, const char* key) {
+    int idx = lo_db_find(table, key);
+    if (idx < 0) return 0;
+    lo_db_tbl[idx] = lo_db_tbl[lo_db_row_len - 1];
+    lo_db_key[idx] = lo_db_key[lo_db_row_len - 1];
+    lo_db_val[idx] = lo_db_val[lo_db_row_len - 1];
+    lo_db_row_len--;
+    return 1;
+}
 /* io_kernels.c — File I/O helpers for std.io
  *
  * Compile: cc -O2 -shared -o libio.so io_kernels.c  (Linux)
@@ -67,158 +455,185 @@ int file_size(const char* path) {
     fclose(f);
     return (int)sz;
 }
-/* engine.c — Minimal char-level language model for Lingua Omnibus
+/* thread_kernels.c — Threading primitives for std.thread
  *
- * A tiny bigram model: learns character transition probabilities
- * from input text and generates new text. Not a transformer, but
- * demonstrates end-to-end: file I/O → training → generation.
- *
- * Compile: cc -O2 -shared -o libllm.so engine.c  (Linux)
- *          cl /O2 /LD engine.c                    (Windows)
+ * Uses POSIX threads (Linux/macOS) or Windows threads.
+ * Compile: cc -O2 -pthread -shared -o libthread.so thread_kernels.c  (Linux)
+ *          cl /O2 /LD thread_kernels.c                              (Windows, limited)
  */
 
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-
-#define VOCAB 256
-#define CTX 4
-
-static float counts[VOCAB][VOCAB];
-static int trained = 0;
-
-/* Train on text: build bigram transition counts */
-void train(const char* text) {
-    int len = (int)strlen(text);
-    for (int i = 0; i < len - 1; i++) {
-        unsigned char a = (unsigned char)text[i];
-        unsigned char b = (unsigned char)text[i+1];
-        counts[a][b] += 1.0f;
-    }
-    trained = 1;
-}
-
-/* Normalize counts to probabilities */
-static void normalize(void) {
-    for (int a = 0; a < VOCAB; a++) {
-        float sum = 0.0f;
-        for (int b = 0; b < VOCAB; b++) sum += counts[a][b];
-        if (sum > 0) {
-            for (int b = 0; b < VOCAB; b++) counts[a][b] /= sum;
-        } else {
-            for (int b = 0; b < VOCAB; b++) counts[a][b] = 1.0f / VOCAB;
-        }
-    }
-}
-
-/* Generate text: start from seed char, generate n chars */
-int generate(const char* seed, int n, char* out) {
-    if (!trained) return -1;
-    normalize();
-    int len = (int)strlen(seed);
-    if (len == 0) return -1;
-    /* Copy seed to output */
-    strcpy(out, seed);
-    int pos = len;
-    unsigned char cur = (unsigned char)seed[len-1];
-    /* Simple RNG (LCG) */
-    unsigned int rng = 12345;
-    for (int i = 0; i < n && pos < 4095; i++) {
-        /* Sample next char from distribution */
-        float r = (float)(rng & 0xFFFF) / 65536.0f;
-        rng = rng * 1103515245 + 12345;
-        float cum = 0.0f;
-        int next = 0;
-        for (int b = 0; b < VOCAB; b++) {
-            cum += counts[cur][b];
-            if (r < cum) { next = b; break; }
-        }
-        if (next == '\n' && i > 0 && out[pos-1] == '\n') break;
-        out[pos++] = (char)next;
-        cur = (unsigned char)next;
-    }
-    out[pos] = '\0';
-    return 0;
-}
-
-/* Get vocab size */
-int vocab_size(void) { return VOCAB; }
-
-/* Reset model */
-void reset_model(void) {
-    memset(counts, 0, sizeof(counts));
-    trained = 0;
-}
-/* engine_wrapper.c — LO-friendly wrapper for engine.c
- *
- * Provides simple string-in/string-out functions that LO can call via FFI.
- */
-
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
+#include <stdint.h>
+#ifndef _WIN32
+#include <unistd.h>
+#include <time.h>
+#endif
 
-static char output_buf[4096];
+#ifdef _WIN32
+#include <windows.h>
+typedef HANDLE thread_t;
+typedef CRITICAL_SECTION mutex_t;
+#else
+#include <pthread.h>
+typedef pthread_t thread_t;
+typedef pthread_mutex_t mutex_t;
+#endif
 
-/* LO-facing: train model on text from file. Returns 0 on success. */
-int train_model(const char* path) {
-    FILE* f = fopen(path, "r");
-    if (!f) return -1;
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (sz <= 0 || sz > 1000000) { fclose(f); return -1; }
-    char* buf = (char*)malloc(sz + 1);
-    if (!buf) { fclose(f); return -1; }
-    fread(buf, 1, sz, f);
-    buf[sz] = '\0';
-    fclose(f);
-    reset_model();
-    train(buf);
-    free(buf);
-    return 0;
+/* Thread function type: int (*)(void*) */
+typedef int (*thread_func_t)(void*);
+
+/* Spawn a thread. Returns thread handle (as int). */
+intptr_t spawn_thread(thread_func_t func, void* arg) {
+#ifdef _WIN32
+    HANDLE h = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE)func, arg, 0, NULL);
+    return (intptr_t)h;
+#else
+    pthread_t t;
+    if (pthread_create(&t, NULL, (void*(*)(void*))func, arg) != 0) return 0;
+    return (intptr_t)t;
+#endif
 }
 
-/* Generate text. Returns pointer to internal buffer (valid until next call). */
-const char* generate_text(const char* seed, int n) {
-    int ret = generate(seed, n, output_buf);
-    if (ret != 0) return "Error: model not trained";
-    return output_buf;
+/* Join a thread. Returns the thread's exit code. */
+int join_thread(intptr_t handle) {
+#ifdef _WIN32
+    DWORD exitCode;
+    WaitForSingleObject((HANDLE)handle, INFINITE);
+    GetExitCodeThread((HANDLE)handle, &exitCode);
+    CloseHandle((HANDLE)handle);
+    return (int)exitCode;
+#else
+    void *retval;
+    pthread_join((pthread_t)handle, &retval);
+    return (int)(intptr_t)retval;
+#endif
 }
 
-/* Get vocab size */
-int get_vocab_size(void) { return vocab_size(); }
-extern int32_t train_model(const char* path);
-extern const char* generate_text(const char* seed, int32_t n);
+/* Create a mutex. Returns handle. */
+intptr_t create_mutex(void) {
+#ifdef _WIN32
+    CRITICAL_SECTION* m = (CRITICAL_SECTION*)malloc(sizeof(CRITICAL_SECTION));
+    InitializeCriticalSection(m);
+    return (intptr_t)m;
+#else
+    pthread_mutex_t* m = (pthread_mutex_t*)malloc(sizeof(pthread_mutex_t));
+    pthread_mutex_init(m, NULL);
+    return (intptr_t)m;
+#endif
+}
+
+/* Lock mutex. */
+void lock_mutex(intptr_t handle) {
+#ifdef _WIN32
+    EnterCriticalSection((CRITICAL_SECTION*)handle);
+#else
+    pthread_mutex_lock((pthread_mutex_t*)handle);
+#endif
+}
+
+/* Unlock mutex. */
+void unlock_mutex(intptr_t handle) {
+#ifdef _WIN32
+    LeaveCriticalSection((CRITICAL_SECTION*)handle);
+#else
+    pthread_mutex_unlock((pthread_mutex_t*)handle);
+#endif
+}
+
+/* Destroy mutex. */
+void destroy_mutex(intptr_t handle) {
+#ifdef _WIN32
+    DeleteCriticalSection((CRITICAL_SECTION*)handle);
+    free((void*)handle);
+#else
+    pthread_mutex_destroy((pthread_mutex_t*)handle);
+    free((void*)handle);
+#endif
+}
+
+/* Get number of CPU cores. */
+int cpu_count(void) {
+#ifdef _WIN32
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    return (int)si.dwNumberOfProcessors;
+#else
+    return (int)sysconf(_SC_NPROCESSORS_ONLN);
+#endif
+}
+
+/* Sleep for milliseconds. */
+void sleep_ms(int ms) {
+#ifdef _WIN32
+    Sleep(ms);
+#else
+    struct timespec ts;
+    ts.tv_sec = ms / 1000;
+    ts.tv_nsec = (ms % 1000) * 1000000L;
+    nanosleep(&ts, NULL);
+#endif
+}
+
+extern const char* transformer_generate_text(const char* symbol_8, int32_t symbol_9);
+extern int32_t transformer_init(int32_t symbol_1, int32_t symbol_2, int32_t symbol_3, int32_t symbol_4, int32_t symbol_5, int32_t symbol_6);
+extern int32_t transformer_train(const char* symbol_7);
+
+static void lo_main(void);
 
 // Function: main
 static void lo_main(void) {
-entry:
-    int32_t var_ret = 0;
-    const char* r1 = "C:\\tmp\\shakespeare.txt";
-    lo_train_model(r1);
-    int64_t r2 = 0;
-    var_ret = r2;
-    int32_t r3 = var_ret;
-    int64_t r4 = 0;
-    int r5 = (r3 == r4);
-    if (r5) goto main_L1; else goto main_L2;
-main_L1:
-    const char* r6 = "Model trained.";
-    int64_t r7 = printf("%s\n", r6);
-    const char* var_out = 0;
-    const char* r8 = "ROMEO: ";
-    int64_t r9 = 200;
-    const char* r10 = generate_text(r8, r9);
-    var_out = r10;
-    const char* r11 = var_out;
-    int64_t r12 = printf("%s\n", r11);
+    entry:
+
+    int32_t r1 = 0;
+    int32_t r2 = 64;
+    int32_t r3 = 4;
+    int32_t r4 = 4;
+    int32_t r5 = 2;
+    int32_t r6 = 64;
+    int32_t r7 = 256;
+    int32_t r8 = transformer_init(r2, r3, r4, r5, r6, r7);
+    r1 = r8;
+    int32_t r9 = r1;
+    int32_t r10 = 0;
+    int r11 = (r9 != r10);
+    if (r11) goto main_L1; else goto main_L2;
+    main_L1:
+
+    const char* r12 = "Failed to initialize the transformer.";
+    int r13 = printf("%s\n", r12);
+    return;
     goto main_L3;
-main_L2:
-    const char* r13 = "Failed to load training data.";
-    int64_t r14 = printf("%s\n", r13);
-    goto main_L3;
-main_L3:
+    main_L2:
+
+    main_L3:
+
+    const char* r14 = "packages/llm/data/corpus.txt";
+    int32_t r15 = transformer_train(r14);
+    r1 = r15;
+    int32_t r16 = r1;
+    int32_t r17 = 0;
+    int r18 = (r16 == r17);
+    if (r18) goto main_L4; else goto main_L5;
+    main_L4:
+
+    const char* r19 = "Model trained.";
+    int r20 = printf("%s\n", r19);
+    const char* r21 = 0;
+    const char* r22 = "Alice ";
+    int32_t r23 = 400;
+    const char* r24 = transformer_generate_text(r22, r23);
+    r21 = r24;
+    const char* r25 = r21;
+    int r26 = printf("%s\n", r25);
+    goto main_L6;
+    main_L5:
+
+    const char* r27 = "Failed to load training data.";
+    int r28 = printf("%s\n", r27);
+    goto main_L6;
+    main_L6:
+
     return;
 }
 

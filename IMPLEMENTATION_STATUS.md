@@ -123,7 +123,7 @@ Notes:
 | linguadb | ⚠️ Implemented subset (embedded persistent tables; WHERE; per-process ACID tx; atomic rename; no client-server / full SQL) |
 | stdlib | ⚠️ Partial (core, io, string as compiler builtins, db, quantum) |
 | security | ✅ Capability checking + standalone checker (SPEC-11; opt-in `--sandbox`; `lopm.toml` + CLI grants); no OS-level syscall sandbox; package signing is an opt-in lopm extension (Ed25519) |
-| LLM engine | Prototype (char-level bigram, file I/O, generation) — **not** a real transformer LLM |
+| LLM engine | ✅ Real trainable decoder-only transformer in `packages/llm` (`transformer.c`: attention, LayerNorm, GELU, backprop, AdamW, sampling, weight save/load, gradient-check self-test); legacy bigram model kept |
 | Hybrid quantum runtime | ✅ Functional (deterministic state-vector simulator in C/LLVM backends: alloc_qubit, H, CNOT, measure; measurement = most probable outcome, reproducible) |
 
 ## Known issues
