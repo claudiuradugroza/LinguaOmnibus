@@ -109,3 +109,12 @@ jobs:
           if ($qasm -notmatch "cx q\[0\], q\[1\]") { exit 1 }
       - name: Validate UTF-8 encoding
         run: python ci/verify-utf8.py
+      - name: Run Studio Rust command tests
+        run: cargo test --manifest-path studio/src-tauri/Cargo.toml
+      - name: Validate Studio frontend
+        working-directory: studio
+        run: |
+          npm ci
+          npm test
+          npm run typecheck
+          npm run build

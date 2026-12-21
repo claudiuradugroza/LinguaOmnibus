@@ -34,14 +34,20 @@ imports the LLM path.
 ## Development
 
 ```sh
-npm install
+npm run setup        # build loc/lotest and install dependencies
 npm run dev          # browser preview on http://localhost:1420
+npm test             # Vitest unit tests (GenUI, i18n, fixtures)
 npm run typecheck    # tsc --noEmit
 npm run build        # typecheck + production bundle
 npm run check:rust   # cargo check for the Tauri shell
 npm run test:rust    # cargo test for the Tauri shell
 npm run tauri dev    # desktop app (requires the Rust toolchain)
 ```
+
+`scripts/setup.mjs` is the one-command installer: it locates the repository
+root, builds `loc` and `lotest` in release mode, and runs `npm install`. Pass
+`--run` to launch the desktop app afterwards, or `--browser` for the browser
+preview.
 
 Outside the Tauri shell the UI runs with deterministic preview data and the
 header shows a **browser preview** badge.
