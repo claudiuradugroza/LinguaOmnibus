@@ -588,6 +588,11 @@ impl CBackend {
             ));
         }
 
+        // Struct declaration: struct Name : { type field, ... }
+        if instr.starts_with("struct ") {
+            return Self::emit_struct_decl(ctx, instr);
+        }
+
         if let Some((lhs_raw, rhs)) = split_assignment(instr) {
             let lhs = self.sanitize_reg(lhs_raw);
             let op = rhs.split_whitespace().next().unwrap_or("");
@@ -617,7 +622,8 @@ impl CBackend {
                         let obj = self.sanitize_reg(parts[0]);
                         let field = parts[1];
                         let field_type = self.get_field_type(ctx, &obj, field)?;
-                        return Ok(format!("    {} = {}.{};", lhs, obj, field));
+                        ctx.values.insert(lhs.clone(), field_type.clone());
+                        return Ok(format!("    {} = {}.{};", c_decl(&lhs, &field_type), obj, field));
                     }
                     return Err(BackendError::ParseError(format!(
                         "malformed getfield: {}",
@@ -1264,6 +1270,14 @@ impl CBackend {
                             slot, val, slot
                         ));
                     }
+                    // If storing to a struct variable, store to its first field
+                    if let Some(CType::Struct(name)) = ctx.values.get(&slot) {
+                        if let Some(fields) = ctx.struct_types.get(name) {
+                            if let Some((fname, _)) = fields.first() {
+                                return Ok(format!("    {}.{} = {};", slot, fname, val));
+                            }
+                        }
+                    }
                     return Ok(format!("    {} = {};", slot, val));
                 }
                 return Err(BackendError::ParseError(format!("malformed store: {}", instr)));
@@ -1497,6 +1511,62 @@ impl CBackend {
         } else {
             self.sanitize_ident(label)
         }
+    }
+
+    /// Emit a struct type declaration from LIR syntax:
+    ///   `struct Point : { i32 symbol_1, i32 symbol_2 }`
+    /// produces:
+    ///   `struct Point { int32_t symbol_1; int32_t symbol_2; };`
+    /// Emit a struct type declaration from LIR syntax:
+    ///   `struct Point : { i32 symbol_1, i32 symbol_2 }`
+    /// produces:
+    ///   `struct Point { int32_t symbol_1; int32_t symbol_2; };`
+    fn emit_struct_decl(ctx: &mut GenCtx, instr: &str) -> Result<String, BackendError> {
+        let instr = instr.trim();
+        // Parse: `struct Name : { type1 field1, type2 field2, ... }`
+        let rest = instr.strip_prefix("struct ").unwrap_or(instr);
+        let colon_pos = rest.find(':').ok_or_else(|| {
+            BackendError::ParseError(format!("malformed struct declaration: {}", instr))
+        })?;
+        let name = rest[..colon_pos].trim().to_string();
+        let brace_start = rest.find('{').ok_or_else(|| {
+            BackendError::ParseError(format!("malformed struct declaration: {}", instr))
+        })?;
+        let brace_end = rest.rfind('}').ok_or_else(|| {
+            BackendError::ParseError(format!("malformed struct declaration: {}", instr))
+        })?;
+        let fields_str = &rest[brace_start + 1..brace_end];
+
+        let mut fields: Vec<(String, CType)> = Vec::new();
+        for field_str in fields_str.split(',') {
+            let field_str = field_str.trim();
+            if field_str.is_empty() {
+                continue;
+            }
+            let parts: Vec<&str> = field_str.split_whitespace().collect();
+            if parts.len() != 2 {
+                return Err(BackendError::ParseError(format!(
+                    "malformed struct field: `{}`",
+                    field_str
+                )));
+            }
+            let field_type = parse_lir_type(parts[0]);
+            let field_name = parts[1].to_string();
+            fields.push((field_name, field_type));
+        }
+
+        // Store struct definition for later field type lookup
+        ctx.struct_types.insert(name.clone(), fields.clone());
+
+        // Emit C struct definition
+        let mut out = String::new();
+        out.push_str(&format!("struct {} {{\n", name));
+        for (fname, fty) in &fields {
+            out.push_str(&format!("    {} {};\n", c_type_name(fty), fname));
+        }
+        out.push_str("};\n");
+
+        Ok(out)
     }
 
     /// Look up the C type of a struct field, given the object register name

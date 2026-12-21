@@ -155,6 +155,10 @@ impl LirEmitter {
         if self.builtin_names.contains(name) {
             return name.to_string();
         }
+        // Already a canonical symbol (e.g. "symbol_1" from field names like "symbol_1" in getfield)
+        if name.starts_with("symbol_") {
+            return name.to_string();
+        }
         if let Some(sym) = self.symbol_map.get(name) {
             return sym.clone();
         }
@@ -476,6 +480,20 @@ impl LirEmitter {
                     }
                     let info = self.lower_closure(params, &captured, body, &cap_types, cap_regs);
                     self.closure_vars.insert(v.name.clone(), info);
+                    return;
+                }
+
+                // Struct literal: alloca the struct and set each field.
+                if let Some(Expr::StructLit { path, fields, .. }) = &v.value {
+                    let slot = self.new_reg();
+                    self.output.push_str(&format!("    {} = alloca {}\n", slot, path));
+                    for (fname, fexpr) in fields {
+                        let val = self.emit_expr(fexpr);
+                        let fsym = self.canonical(fname);
+                        self.output.push_str(&format!("    setfield {}, {}, {}\n", slot, fsym, val));
+                    }
+                    self.var_map.insert(v.name.clone(), slot);
+                    self.var_types.insert(v.name.clone(), Type::Path(path.clone()));
                     return;
                 }
 
@@ -1139,7 +1157,17 @@ impl LirEmitter {
                         val_reg
                     }
                     Expr::FieldAccess { object, field, .. } => {
-                        let obj_reg = self.emit_expr(object);
+                        // Write through the underlying slot for a plain
+                        // variable: `load` would copy the struct and the
+                        // update would be lost.
+                        let obj_reg = if let Expr::Ident(name, _) = object.as_ref() {
+                            match self.var_map.get(name).cloned() {
+                                Some(slot) => slot,
+                                None => self.emit_expr(object),
+                            }
+                        } else {
+                            self.emit_expr(object)
+                        };
                         let field_sym = self.canonical(field);
                         self.output.push_str(&format!("    setfield {}, {}, {}\n", obj_reg, field_sym, val_reg));
                         val_reg
