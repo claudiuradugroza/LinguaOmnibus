@@ -12,5 +12,8 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
+    // The Rust shell writes into src-tauri/target; watching it makes Vite
+    // crash with EBUSY on Windows.
+    watch: { ignored: ["**/src-tauri/**"] },
   },
 });

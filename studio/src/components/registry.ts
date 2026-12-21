@@ -7,6 +7,9 @@ import { componentSchemas, type ComponentName } from "./schemas";
 import { CodeEditor } from "./CodeEditor";
 import { RunOutput } from "./RunOutput";
 import { ASTView } from "./ASTView";
+import { LIRView } from "./LIRView";
+import { GroupDetail } from "./GroupDetail";
+import { HistoryList } from "./HistoryList";
 import { ParityMatrix } from "./ParityMatrix";
 import { TestStatus } from "./TestStatus";
 import { BackendEquivalence } from "./BackendEquivalence";
@@ -22,6 +25,9 @@ export const componentMap: Record<ComponentName, ComponentType<any>> = {
   CodeEditor,
   RunOutput,
   ASTView,
+  LIRView,
+  GroupDetail,
+  HistoryList,
   ParityMatrix,
   TestStatus,
   BackendEquivalence,

@@ -303,6 +303,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | lodoc (doc generator) | ✅ Implemented | `///` + `/** */` doc-comments (LEX-084) attached to fn/struct/enum/interface/impl/const/var (multi-language keywords best-effort); Markdown rendering; `--output`; `--preserve-bidi` (LEX-085 Bidi strip by default); BOM-free UTF-8; `pub`, `async`, `extern`. Required public `///` per STD-008 can now be rendered. |
 | linguadb | ✅ Implemented subset | Embedded persistent relational tables; `create_table`, `insert`, `select`, `update`, `delete`. `WHERE` (`=`,`!=`,`<`,`<=`,`>`,`>=`,`AND`,`OR`, parens); declared columns + type checks (Integer/Float/Boolean/String); per-process ACID `transaction` (atomicity/consistency/isolation/durability); atomic file replacement; process mutex. Simple documented `LINGUADB-TABLE v1` percent-escaped TSV. No client-server, cross-process locking, full SQL/JOIN/ORDER BY/GROUP BY, indexes, recovery journal, distributed. `std.db` LO builtins are separate in-memory. |
 | security | ✅ Capability checking + standalone checker | SPEC-11 default-deny sandbox for `loc check/build/run --sandbox`, grants `io,database,network,filesystem,quantum`, `lopm.toml [capabilities]`, CLI `--capabilities`, effect↔capability mapping; `CapabilityChecker` in impl/security. No OS-level syscall sandbox; package signing is an opt-in lopm extension (Ed25519). |
+| studio (desktop UI) | ✅ Core implemented | Tauri 2 + React + Zustand + Zod. Playground (check, run, AST, LIR, deterministic explanation) and Verify (LIR + semantic parity, test suite, backend equivalence, packs, keyword collisions). Typed Rust commands invoke `loc`, `lotest`, and the `ci/` scripts; browser preview runs without the shell. SQLite persistence (preferences, cached results, history) and en/ro UI strings included. |
 
 ---
 
@@ -444,6 +445,7 @@ LinguaOmnibus/
 │   ├── linguadb/            ACID database
 │   ├── stdlib/              Standard library
 │   └── security/            Sandbox
+├── studio/                  Desktop UI (Tauri 2 + React)
 ├── langpacks/               30 language packs
 ├── stdlib/                  Standard library (.lo files)
 ├── packages/

@@ -11,10 +11,33 @@ import type {
   PackInfo,
   ParityResult,
   TestStatusResult,
+  ToolchainStatus,
 } from "./types";
 
 export const isTauri = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+/** Shape of the structured error returned by the Rust commands. */
+interface CommandErrorPayload {
+  kind?: string;
+  message?: string;
+  exitCode?: number | null;
+  stdout?: string;
+  stderr?: string;
+}
+
+function toError(error: unknown): Error {
+  if (error instanceof Error) {
+    return error;
+  }
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const payload = error as CommandErrorPayload;
+    const message = payload.message ?? "command failed";
+    const detail = payload.stderr?.trim() || payload.stdout?.trim();
+    return new Error(detail && !message.includes(detail) ? `${message}\n${detail}` : message);
+  }
+  return new Error(String(error));
+}
 
 async function call<T>(
   cmd: string,
@@ -24,10 +47,26 @@ async function call<T>(
   if (!isTauri()) {
     return fallback();
   }
-  return invoke<T>(cmd, args);
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (error) {
+    throw toError(error);
+  }
 }
 
-const PREVIEW_NOTE = " [browser preview: run inside the Tauri shell for real data]";
+const PREVIEW_NOTE = " (browser preview: run inside the Tauri shell for real data)";
+
+export function toolchainStatus(): Promise<ToolchainStatus> {
+  return call("toolchain_status", {}, () => ({
+    repoRoot: "browser preview",
+    loc: "loc",
+    lotest: "lotest",
+    python: "python",
+    locAvailable: false,
+    lotestAvailable: false,
+    pythonAvailable: false,
+  }));
+}
 
 export function locCheck(source: string, language: string): Promise<LocCheckResult> {
   return call("loc_check", { source, language }, () => ({
@@ -40,7 +79,7 @@ export function locCheck(source: string, language: string): Promise<LocCheckResu
 export function locRun(source: string, language: string): Promise<LocRunResult> {
   return call("loc_run", { source, language }, () => ({
     stdout: "",
-    stderr: "loc run is not available in the browser preview" + PREVIEW_NOTE,
+    stderr: "loc run is not available" + PREVIEW_NOTE,
     exitCode: 1,
     durationMs: 0,
   }));
@@ -52,14 +91,22 @@ export function locDumpAst(source: string, language: string): Promise<LocAstResu
   }));
 }
 
+export function locEmitLir(source: string, language: string): Promise<string> {
+  return call("loc_emit_lir", { source, language }, () =>
+    [`; LIR preview for ${language}`, "; run inside the Tauri shell to emit real LIR", "func main() -> unit:", "  return"].join(
+      "\n",
+    ),
+  );
+}
+
 export function lotestRun(): Promise<TestStatusResult> {
   return call("lotest_run", {}, () => ({
     total: 153,
     passed: 153,
     failed: 0,
     byCategory: {
-      conformance: { passed: 116, total: 116 },
-      negative: { passed: 37, total: 37 },
+      conformance: { passed: 117, total: 117 },
+      negative: { passed: 36, total: 36 },
     },
   }));
 }
@@ -70,18 +117,18 @@ export function verifyLirParity(): Promise<ParityResult> {
       { id: "hello", languages: ["en", "ro", "de", "ja", "es", "ru", "fr", "ar", "zh"], status: "pass" },
       { id: "fibonacci", languages: ["en", "ro", "de", "ja", "es", "ru", "ar", "zh"], status: "pass" },
     ],
-    totalGroups: 22,
-    totalVariants: 189,
-    identicalGroups: 22,
+    totalGroups: 2,
+    totalVariants: 17,
+    identicalGroups: 2,
   }));
 }
 
 export function verifySemanticParity(): Promise<ParityResult> {
   return call("verify_semantic_parity", {}, () => ({
     groups: [],
-    totalGroups: 22,
-    totalVariants: 189,
-    identicalGroups: 22,
+    totalGroups: 0,
+    totalVariants: 0,
+    identicalGroups: 0,
   }));
 }
 

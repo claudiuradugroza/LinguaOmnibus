@@ -4,11 +4,10 @@
 // it reaches React.
 import { z } from "zod";
 
-const languageEnum = z.enum(["en", "ro", "de", "ja", "es", "ru", "fr", "ar", "zh"]);
-
 export const componentSchemas = {
   CodeEditor: z.object({
-    language: languageEnum,
+    // Language-pack code the source is written in (en, ro, ar, ...).
+    language: z.string().min(1),
     source: z.string(),
     readOnly: z.boolean().default(false),
     highlightLines: z.array(z.number()).optional(),
@@ -24,7 +23,29 @@ export const componentSchemas = {
     language: z.string(),
     collapsed: z.boolean().default(true),
   }),
+  LIRView: z.object({
+    lir: z.string(), // from loc emit-lir
+    language: z.string(),
+    collapsed: z.boolean().default(true),
+  }),
+  GroupDetail: z.object({
+    id: z.string(),
+    languages: z.array(z.string()),
+    status: z.enum(["pass", "fail", "skip"]),
+  }),
+  HistoryList: z.object({
+    entries: z.array(
+      z.object({
+        id: z.number(),
+        action: z.string(),
+        language: z.string(),
+        createdAt: z.string(),
+        summary: z.string().optional(),
+      }),
+    ),
+  }),
   ParityMatrix: z.object({
+    title: z.string().default(""),
     groups: z.array(
       z.object({
         id: z.string(),

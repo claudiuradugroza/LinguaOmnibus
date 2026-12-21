@@ -22,7 +22,9 @@ export type UserAction =
   | { kind: "run" }
   | { kind: "check" }
   | { kind: "dump_ast" }
+  | { kind: "emit_lir" }
   | { kind: "check_parity" }
+  | { kind: "check_semantic_parity" }
   | { kind: "run_tests" }
   | { kind: "backend_equivalence" }
   | { kind: "explain"; topic: string }

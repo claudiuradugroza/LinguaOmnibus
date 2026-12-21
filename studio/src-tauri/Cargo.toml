@@ -1,0 +1,21 @@
+[package]
+name = "lingua-omnibus-studio"
+version = "0.1.0"
+description = "Lingua Omnibus Studio desktop shell"
+authors = ["Lingua Omnibus Foundation"]
+license = "Apache-2.0"
+repository = "https://github.com/claudiuradugroza/LinguaOmnibus"
+edition = "2021"
+
+[lib]
+name = "lingua_omnibus_studio_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-sql = { version = "2", features = ["sqlite"] }

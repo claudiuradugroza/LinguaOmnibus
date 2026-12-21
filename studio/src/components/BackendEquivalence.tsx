@@ -1,19 +1,21 @@
 // src/components/BackendEquivalence.tsx
+import { useT } from "@/lib/i18n";
 import type { ComponentProps } from "./registry-types";
 
 export function BackendEquivalence({ pairs }: ComponentProps<"BackendEquivalence">) {
+  const t = useT();
   return (
     <div className="flex flex-col gap-2">
       <div className="text-xs uppercase tracking-wide text-slate-400">
-        Backend equivalence
+        {t("backend.title")}
       </div>
       <table className="w-full text-left text-sm">
         <thead className="text-xs text-slate-500">
           <tr>
-            <th className="py-1 pr-3">Pair</th>
-            <th className="py-1 pr-3">Agreed</th>
-            <th className="py-1 pr-3">Skipped</th>
-            <th className="py-1">Disagreed</th>
+            <th className="py-1 pr-3">{t("backend.pair")}</th>
+            <th className="py-1 pr-3">{t("backend.agreed")}</th>
+            <th className="py-1 pr-3">{t("backend.skipped")}</th>
+            <th className="py-1">{t("backend.disagreed")}</th>
           </tr>
         </thead>
         <tbody>

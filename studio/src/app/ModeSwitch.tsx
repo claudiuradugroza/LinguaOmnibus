@@ -1,7 +1,12 @@
 // src/app/ModeSwitch.tsx
 import type { Mode } from "@/stores/modeStore";
+import { useT } from "@/lib/i18n";
 
 const modes: Mode[] = ["playground", "verify"];
+const labels = {
+  playground: "mode.playground",
+  verify: "mode.verify",
+} as const;
 
 export function ModeSwitch({
   value,
@@ -10,6 +15,7 @@ export function ModeSwitch({
   value: Mode;
   onChange: (mode: Mode) => void;
 }) {
+  const t = useT();
   return (
     <div className="inline-flex rounded border border-slate-700 p-0.5 text-sm">
       {modes.map((mode) => (
@@ -24,7 +30,7 @@ export function ModeSwitch({
           }
           aria-pressed={value === mode}
         >
-          {mode}
+          {t(labels[mode])}
         </button>
       ))}
     </div>

@@ -1,5 +1,5 @@
 // Shared result types between the Tauri commands and the UI.
-// Keep in sync with src-tauri/src/commands/*.rs
+// Keep in sync with studio/src-tauri/src/commands/*.rs
 
 export interface Diagnostic {
   file: string;
@@ -37,6 +37,7 @@ export interface ParityResult {
   totalGroups: number;
   totalVariants: number;
   identicalGroups: number;
+  rawOutput?: string;
 }
 
 export interface CategoryResult {
@@ -49,6 +50,7 @@ export interface TestStatusResult {
   passed: number;
   failed: number;
   byCategory: Record<string, CategoryResult>;
+  rawOutput?: string;
 }
 
 export interface EquivalencePair {
@@ -61,6 +63,7 @@ export interface EquivalencePair {
 
 export interface BackendEquivalenceResult {
   pairs: EquivalencePair[];
+  rawOutput?: string;
 }
 
 export interface PackInfo {
@@ -74,4 +77,14 @@ export interface Collision {
   pack: string;
   keyword: string;
   note: string;
+}
+
+export interface ToolchainStatus {
+  repoRoot: string;
+  loc: string;
+  lotest: string;
+  python: string;
+  locAvailable: boolean;
+  lotestAvailable: boolean;
+  pythonAvailable: boolean;
 }
