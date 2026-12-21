@@ -793,6 +793,70 @@ impl TypeChecker {
         captured
     }
 
+    /// Find a binding in the scoped environment. The third value is true when
+    /// the binding comes from the global scope (constants and top-level vars),
+    /// which outlive any spawned thread.
+    fn lookup_binding(&self, name: &str) -> Option<(Type, Ownership, bool)> {
+        for (index, scope) in self.env.iter().enumerate().rev() {
+            if let Some((ty, own)) = scope.get(name) {
+                return Some((ty.clone(), own.clone(), index == 0));
+            }
+        }
+        None
+    }
+
+    /// EFF-031/EFF-032: check the values a spawn closure captures.
+    fn check_spawn_captures(
+        &mut self,
+        params: &[Param],
+        captured_vars: &[(String, CaptureMode)],
+        capture_mode: &CaptureMode,
+        body: &Block,
+    ) {
+        let mut captures: Vec<(String, CaptureMode)> = captured_vars.to_vec();
+        for name in self.closure_free_vars(params, body) {
+            if captures.iter().any(|(n, _)| *n == name) {
+                continue;
+            }
+            let mode = if *capture_mode == CaptureMode::Move {
+                CaptureMode::Move
+            } else if closure_mutates_var(body, &name) {
+                CaptureMode::Mutable
+            } else {
+                CaptureMode::Shared
+            };
+            captures.push((name, mode));
+        }
+
+        for (name, mode) in captures {
+            let Some((ty, _, is_global)) = self.lookup_binding(&name) else {
+                continue;
+            };
+            if is_global {
+                // Globals outlive the thread; moving a non-Send global is
+                // still rejected.
+                if mode == CaptureMode::Move && !is_send_type(&ty, &self.structs) {
+                    self.errors.push(LocError::NonSendSpawn { binding: name });
+                }
+                continue;
+            }
+            match mode {
+                CaptureMode::Move => {
+                    if !is_static_type(&ty, &self.structs) {
+                        self.errors.push(LocError::NonStaticSpawn { binding: name.clone() });
+                    } else if !is_send_type(&ty, &self.structs) {
+                        self.errors.push(LocError::NonSendSpawn { binding: name });
+                    }
+                }
+                CaptureMode::Shared | CaptureMode::Mutable => {
+                    // The closure would hold a reference into the current
+                    // stack frame, which may end before the thread does.
+                    self.errors.push(LocError::NonStaticSpawn { binding: name });
+                }
+            }
+        }
+    }
+
     /// Find the ultimate source variable of a borrow chain.
     /// E.g. if `r1` borrows `x` and `r2` reborrows `r1`, then root of `r2` is `x`.
     /// Returns `name` itself if it is not an active borrow.
@@ -1413,6 +1477,12 @@ impl TypeChecker {
                 match name.as_str() {
                     "sqrt" | "exp" | "log" | "sin" | "cos" | "pow" | "abs" | "floor" | "ceil" => Type::F64,
                     "min" | "max" | "clamp" => Type::Int32,
+                    // Quantum builtins (SPEC-06): a qubit is its own type, so
+                    // it cannot be confused with an integer when sent across
+                    // threads (EFF-032).
+                    "alloc_qubit" => Type::Qubit,
+                    "measure" | "KW_MEASURE" => Type::Int32,
+                    "H" | "CNOT" => Type::Unit,
                     "print" | "stdout" | "c_puts" => Type::Unit,
                     "read_file" | "c_read_file" => Type::String,
                     "write_file" | "c_write_file" => Type::Unit,
@@ -1568,13 +1638,24 @@ impl TypeChecker {
                 // the thread and yields its result.
                 // Check closure effects: any effect used in the closure must be
                 // declared in the current context.
-                let closure_ty = if let Expr::Closure { body, .. } = closure.as_ref() {
+                let closure_ty = if let Expr::Closure {
+                    params,
+                    captured_vars,
+                    capture_mode,
+                    body,
+                    ..
+                } = closure.as_ref()
+                {
                     let _ = self.check_effects_in_block(body);
+                    // EFF-031/EFF-032: the closure must be 'static and every
+                    // captured value must be Send.
+                    self.check_spawn_captures(params, captured_vars, capture_mode, body);
                     // Closure return type inference is limited: closure-local
                     // variables are not in the type checker's environment, so
                     // we default to Int32. Full closure type inference is Faza 2+.
                     Type::Int32
                 } else {
+                    let _ = self.infer_expr(closure);
                     Type::Unit
                 };
                 Type::JoinHandle(Box::new(closure_ty))
@@ -1905,5 +1986,47 @@ fn substitute_type(ty: &Type, subst: &HashMap<String, Type>) -> Type {
             Box::new(substitute_type(ret, subst)),
         ),
         other => other.clone(),
+    }
+}
+
+/// EFF-031: a type is 'static when it contains no references to stack data.
+/// `Type::Path` is expanded through the struct table.
+fn is_static_type(ty: &Type, structs: &HashMap<String, Vec<(String, Type)>>) -> bool {
+    match ty {
+        Type::Ref(_) | Type::MutRef(_) => false,
+        Type::Option(inner) | Type::Array(inner) | Type::JoinHandle(inner) => {
+            is_static_type(inner, structs)
+        }
+        Type::Result(ok, err) | Type::Map(ok, err) => {
+            is_static_type(ok, structs) && is_static_type(err, structs)
+        }
+        Type::Tuple(items) => items.iter().all(|item| is_static_type(item, structs)),
+        Type::Path(name) => structs
+            .get(name)
+            .map(|fields| fields.iter().all(|(_, field)| is_static_type(field, structs)))
+            .unwrap_or(true),
+        _ => true,
+    }
+}
+
+/// EFF-032: Send is structural. Quantum state is tied to its runtime and is
+/// never Send; `&T` requires `T: Sync` (approximated by Send here), `&mut T`
+/// and owned aggregates require their contents to be Send.
+fn is_send_type(ty: &Type, structs: &HashMap<String, Vec<(String, Type)>>) -> bool {
+    match ty {
+        Type::Qubit | Type::QReg | Type::QCircuit | Type::QState => false,
+        Type::Ref(inner) | Type::MutRef(inner) => is_send_type(inner, structs),
+        Type::Option(inner) | Type::Array(inner) | Type::JoinHandle(inner) => {
+            is_send_type(inner, structs)
+        }
+        Type::Result(ok, err) | Type::Map(ok, err) => {
+            is_send_type(ok, structs) && is_send_type(err, structs)
+        }
+        Type::Tuple(items) => items.iter().all(|item| is_send_type(item, structs)),
+        Type::Path(name) => structs
+            .get(name)
+            .map(|fields| fields.iter().all(|(_, field)| is_send_type(field, structs)))
+            .unwrap_or(true),
+        _ => true,
     }
 }

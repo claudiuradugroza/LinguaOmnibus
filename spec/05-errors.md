@@ -161,7 +161,7 @@ Every rule in this specification carries a stable identifier (CAP-001 through CA
 1. **Byte-identical machine code** across languages or backends. Only normalized LIR structure and supported-core behavior are verified.
 2. **Complete type checking**. Some type errors may not be caught at spec-0.1; the type checker is partial.
 3. **Full quantum semantics**. Quantum is a deterministic state-vector simulator; shot sampling, noise, and hardware execution are not modeled.
-4. **Async/await/spawn as real concurrency**. These use synchronous lowering; `spawn` runs immediately and returns a completed handle. No lightweight threads, scheduling, or async I/O suspension; the `'static`/`Send` bounds are not checked.
+4. **Async/await/spawn scheduling**. `spawn` runs on a real OS thread, but there is no lightweight-thread scheduler or async I/O suspension; the `'static`/`Send` bounds are checked for spawn closures (EFF-031/EFF-032).
 5. **Escaping or higher-order closures**. Closures are lowered to direct calls with captured values as arguments. Storing a closure in a data structure, returning it, or calling it through a function pointer is not supported.
 6. **OS-level syscall sandbox** — `--sandbox` is opt-in capability checking at compile time, not OS-level syscall interception.
 7. **`read_file` uses `[FILESYSTEM]`** — implemented: `read_file`/`write_file` check `[FILESYSTEM]` and require the `filesystem` capability (SPEC-05 EFF-007, SPEC-06 STD-003).

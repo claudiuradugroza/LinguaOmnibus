@@ -40,13 +40,13 @@ check requires `clang` as the assembler/linker driver.
 
 | Check | Command | Result (2026-12-18) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **153 / 153 pass** (117 conformance + 36 negative) |
+| Conformance + negative tests | `lotest` | **156 / 156 pass** (118 conformance + 38 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **22 / 22** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **22 / 22** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **115 agree**, 11 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **99 agree**, 27 skipped |
 | `loc check` over examples | `loc check` loop | **127 / 127** files |
-| UTF-8 validity | `verify-utf8.py` | **759 files valid**, no BOM/mojibake |
+| UTF-8 validity | `verify-utf8.py` | **762 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | Capability checking (SPEC-11) | `verify-capabilities.py` | sandbox + grants, lopm.toml, CLI, effect↔capability map, E0401 |
 | lofmt / lopm / lolsp | `verify-tools.py` | formatting + `--check` + `--ast`; package init/check/publish/install/keygen/verify (Ed25519 signing); LSP diagnostics/completion/hover/definition/formatting/rename; 63 checks |
@@ -114,9 +114,10 @@ The following are explicitly **not** guaranteed:
    waits for the thread via `join_thread` and yields its result. `async
    function`, `await`, `spawn`, `JoinHandle.join()` parse, type-check
    (async functions auto-carry `[IO]`; `await` requires async context, E0201)
-   and lower to LIR with `spawn_thread` / `join_thread` calls. No
-   scheduling, `'static`/Send bounds, or async I/O suspension are checked
-   in spec-0.1; the `'static`/Send bounds of EFF-031/EFF-032 are deferred.
+   and lower to LIR with `spawn_thread` / `join_thread` calls. Spawn
+   closures are checked for `'static` captures (E0301_non_static_spawn) and
+   Send captures (E0302_non_send_spawn); no scheduling or async I/O
+   suspension exists.
 5. **Complete type checking, canonical AST, or LIR.** These remain partial;
    see component table above. Module-scope constants in the JSON parser
    example are not yet lowered to defined LIR registers.

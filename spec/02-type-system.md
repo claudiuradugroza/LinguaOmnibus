@@ -79,7 +79,7 @@ This document defines:
 
 **TYPE-023.** Async functions (`async function`) auto-carry `[IO]`. `await` requires an async context — rejected with `E0201_await_outside_async`.
 
-**TYPE-024.** `spawn` evaluates its closure immediately on the current thread and returns a completed handle. `spawn` does NOT require `[IO]` unless the closure body performs `[IO]` effects.
+**TYPE-024.** `spawn` starts its closure on a new OS thread and returns a `JoinHandle<T>`. The closure must be `'static` and its captures `Send` (SPEC-05 EFF-031/EFF-032, `E0301_non_static_spawn` / `E0302_non_send_spawn`). `spawn` does NOT require `[IO]` unless the closure body performs `[IO]` effects.
 
 **TYPE-025.** Effect checking happens at type-check time. Calling a function with an undeclared effect MUST be rejected with `E0501_undeclared_effect`. Effect mismatch on assignment MUST be rejected with `E0101_effect_mismatch`. Missing capability in sandbox mode MUST be rejected with `E0401_missing_capability`.
 
@@ -171,7 +171,7 @@ funcție aduna(a: i32, b: i32) returnează int32:
 1. **Byte-identical machine code** across languages or backends. Only normalized LIR structure and supported-core behavior are verified.
 2. **Complete type checking**. Some type errors may not be caught at spec-0.1; the type checker is partial.
 3. **Full quantum semantics**. Quantum is a deterministic state-vector simulator; shot sampling, noise, and hardware execution are not modeled.
-4. **Async/await/spawn as real concurrency**. These use synchronous lowering; `spawn` runs immediately and returns a completed handle. No lightweight threads, scheduling, or async I/O suspension.
+4. **Async/await/spawn scheduling**. `spawn` runs on a real OS thread, but there is no lightweight-thread scheduler or async I/O suspension; the `'static`/`Send` bounds are checked for spawn closures (EFF-031/EFF-032).
 5. **Escaping or higher-order closures**. Closures are lowered to direct calls with captured values as arguments. Storing a closure in a data structure, returning it, or calling it through a function pointer is not supported.
 
 ## 5. Testing
@@ -191,5 +191,5 @@ A negative test that passes in English must also pass in all other supported lan
 1. **Byte-identical machine code** across languages or backends. Only normalized LIR structure and supported-core behavior are verified.
 2. **Complete type checking**. Some type errors may not be caught at spec-0.1; the type checker is partial.
 3. **Full quantum semantics**. Quantum is a deterministic state-vector simulator; shot sampling, noise, and hardware execution are not modeled.
-4. **Async/await/spawn as real concurrency**. These use synchronous lowering; `spawn` runs immediately and returns a completed handle. No lightweight threads, scheduling, or async I/O suspension; the `'static`/`Send` bounds are not checked.
+4. **Async/await/spawn scheduling**. `spawn` runs on a real OS thread, but there is no lightweight-thread scheduler or async I/O suspension. The `'static`/`Send` bounds (EFF-031/EFF-032) are checked for spawn closures.
 5. **Escaping or higher-order closures**. Closures are lowered to direct calls with captured values as arguments. Storing a closure in a data structure, returning it, or calling it through a function pointer is not supported.

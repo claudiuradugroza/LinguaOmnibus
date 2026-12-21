@@ -74,12 +74,13 @@ EFF-032. Data races are prevented by the type system: a value sent across thread
 
 EFF-033. Channels for inter-thread communication are provided by the standard library (SPEC-10), not built into the language.
 
-IMPLEMENTATION NOTE (Lingua Omnibus loc 0.1): KW_SPAWN is lowered
-synchronously. The spawned closure runs immediately on the current thread;
-the returned JoinHandle<T> wraps an already-completed result and `.join()`
-returns it. No lightweight thread is created, no scheduling occurs, and
-EFF-031 (`'static`, E0301_non_static_spawn) / EFF-032 (Send) checks are not
-performed in spec-0.1.
+IMPLEMENTATION NOTE (Lingua Omnibus loc 0.1): KW_SPAWN creates an OS thread
+(`spawn_thread` in the runtime) and `JoinHandle.join()` waits for it
+(`join_thread`). There is no lightweight-thread scheduler or async I/O
+suspension. EFF-031 is enforced as E0301_non_static_spawn and EFF-032 as
+E0302_non_send_spawn: a spawn closure may not capture stack locals by
+reference, and moved captures must be `'static` and Send (quantum state is
+never Send; `&T` requires `T: Sync`, approximated by Send).
 
 2.5 Capabilities (integration with SPEC-11)
 

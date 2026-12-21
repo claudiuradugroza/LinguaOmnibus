@@ -1528,6 +1528,17 @@ impl Parser {
                     self.advance(); // consume '|'
                     return self.parse_closure(true);
                 }
+                if matches!(self.peek(), Token::OrOr) {
+                    self.advance(); // consume '||'
+                    let body = self.parse_block()?;
+                    return Ok(Expr::Closure {
+                        capture_mode: CaptureMode::Move,
+                        params: Vec::new(),
+                        captured_vars: Vec::new(),
+                        body,
+                        span: Span::default(),
+                    });
+                }
                 // Not a closure: restore and let 'move' be parsed as identifier
                 self.pos = saved;
                 self.parse_postfix()

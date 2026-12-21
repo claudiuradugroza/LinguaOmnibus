@@ -648,4 +648,4 @@ A negative test that passes in English must also pass in Romanian, French, Arabi
 1. **Byte-identical machine code** across languages or backends. Only normalized LIR structure and supported-core behavior are verified.
 2. **Complete type checking**. The type system in SPEC-03 is partial; some type errors may not be caught.
 3. **Full quantum semantics**. Quantum effects are simulated deterministically; shot sampling and noise are not modeled.
-4. **Async/await/spawn as real concurrency**. These use synchronous lowering; `spawn` runs immediately and returns a completed handle.
+4. **Async/await/spawn scheduling**. `spawn` runs on a real OS thread, but there is no lightweight-thread scheduler or async I/O suspension. The `'static`/`Send` bounds are checked for spawn closures (EFF-031/EFF-032).

@@ -9,13 +9,13 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Check | Result (2026-12-18) |
 |---|---|
-| `lotest` | **153 / 153 pass** (117 conformance + 36 negative) |
+| `lotest` | **156 / 156 pass** (118 conformance + 38 negative) |
 | Cross-language LIR parity | **22 / 22** groups |
 | Cross-language AST/LIR parity | **22 / 22** groups |
 | C vs LLVM backend equivalence | **115 agree**, 11 skipped |
 | C vs native x86_64 equivalence | **99 agree**, 27 skipped |
 | `loc check` over examples | **127 / 127** files |
-| UTF-8 validity | **759 files valid, no BOM/mojibake** |
+| UTF-8 validity | **762 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
@@ -44,7 +44,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | `#lingua:` case-insensitive | Yes | Yes | Yes |
 | Pattern matching (match) | Yes | Yes | Yes (literal patterns, `_`, or-patterns; tuple/struct/enum patterns not implemented) |
 | Closures / lambdas | Yes | Yes | Yes (non-escaping, lowered to `__closure_N` direct calls; no escaping/higher-order) |
-| Async / await / spawn | Yes | Yes | Yes (real OS threads; spawn creates OS thread via spawn_thread, await/join waits via join_thread; no scheduling or 'static/Send checks in spec-0.1) |
+| Async / await / spawn | Yes | Yes | Yes (real OS threads; spawn creates OS thread via spawn_thread, await/join waits via join_thread; no scheduling; spawn closures are checked for 'static and Send captures, E0301/E0302) |
 | `#version` directive | Planned | No | No |
 
 ## Language packs
@@ -74,15 +74,15 @@ Notes:
 |---|---:|---|---:|
 | `conv` | 37 | `mem` | 8 |
 | `gram` | 22 | `lir` | 5 |
-| `lex` | 19 | `eff` | 5 |
+| `lex` | 19 | `eff` | 6 |
 | `type` | 9 | `tool` | 2 |
 | `back` | 1 | `comp` | 1 |
 | `gov` | 1 | `ldb` | 2 |
 | `sec` | 2 | `std` | 2 |
 
-- **117** conformance tests, all passing (116 in the prefix directories above
+- **118** conformance tests, all passing (117 in the prefix directories above
   plus `031_reborrow_after_block.lo` at the `conformance/` root).
-- **36** negative tests, all correctly rejected:
+- **38** negative tests, all correctly rejected:
   `001_type_mismatch`, `002_undefined_var`, `003_missing_colon`,
   `004_bad_indent`, `005_type_mismatch`, `006_borrow_conflict`,
   `007_return_local_ref`, `008_return_mut_local_ref`,
@@ -99,15 +99,15 @@ Notes:
   `032_implicit_capture_conflict`, `033_implicit_capture_mut`,
   `034_move_is_global`, `035_two_shared_captures_assign`,
   `036_conservative_mutation_shadow`,
-  `038_field_assign_borrowed`.
-- **Total: 153 / 153.**
+  `038_field_assign_borrowed`, `039_spawn_non_static`, `040_spawn_non_send`.
+- **Total: 156 / 156.**
 
 ## Toolchain
 
 | Component | Status |
 |---|---|
 | loc (compiler) | ✅ Functional (check, run, build, emit-lir, dump-ast) |
-| lotest (test runner) | ✅ Functional (153 tests) |
+| lotest (test runner) | ✅ Functional (156 tests) |
 | lofmt (formatter) | ⚠️ Safe formatting + `--check` + `--ast` (re-parse verify); leading indentation preserved |
 | lodoc (doc generator) | ✅ Implemented (LEX-084 + LEX-085; `///` + `/** */`; fn/struct/enum/interface/impl; Markdown; `--output`; `--preserve-bidi`; BOM-free UTF-8; e2e tested) |
 | lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install/keygen/verify; local packaging + vendor + Ed25519 signing; HTTP registry client; end-to-end tested) |
@@ -149,7 +149,7 @@ Notes:
    and rejects common mojibake signatures in sources, language packs, and
    public Markdown/HTML documents.
 5. **Effects enforced** at type-check time: undeclared effects rejected (E0501), effect mismatch on assignment rejected (E0101). Quantum blocks require [QUANTUM]; `read_file`/`write_file` require [FILESYSTEM] (SPEC-05 EFF-007, SPEC-06 STD-003); `print` requires [IO] but is capability-gated only in `--sandbox` mode (E0401_missing_capability).
-6. **Async/await/spawn use real OS threads.** `spawn(closure)` creates an OS thread running the closure concurrently (via `spawn_thread`); `await`/`join()` waits via `join_thread` and returns its result. `async` auto-carries `[IO]`; `await` requires async (E0201). No scheduling, `'static`/Send checks, or async I/O suspension in spec-0.1.
+6. **Async/await/spawn use real OS threads.** `spawn(closure)` creates an OS thread running the closure concurrently (via `spawn_thread`); `await`/`join()` waits via `join_thread` and returns its result. `async` auto-carries `[IO]`; `await` requires async (E0201). Spawn closures are checked for `'static` captures (E0301_non_static_spawn) and Send captures (E0302_non_send_spawn); there is no scheduler or async I/O suspension.
 7. **21 language packs** have translated keywords only.
 8. **Type checker, canonical AST, and LIR** remain partial.
 9. **`lopm test`, lolsp code-action refactors, and a hosted package registry** are not implemented (lopm has an HTTP registry client and opt-in Ed25519 package signing; there is no registry server).
