@@ -1885,7 +1885,11 @@ impl Backend for CBackend {
         "c"
     }
 
-    fn emit(&self, lir_source: &str) -> Result<Vec<u8>, BackendError> {
+    fn emit(
+        &self,
+        lir_source: &str,
+        extra_objects: &[std::path::PathBuf],
+    ) -> Result<Vec<u8>, BackendError> {
         let c_source = self.emit_c_source(lir_source)?;
 
         // Unique temp directory per invocation: avoids races between
@@ -1904,7 +1908,7 @@ impl Backend for CBackend {
         let compilers = crate::backend::compiler_candidates();
         let mut compiled = false;
         for compiler in &compilers {
-            let args = vec![
+            let mut args = vec![
                 "-O3",
                 march,
                 "-flto",
@@ -1916,6 +1920,10 @@ impl Backend for CBackend {
                 temp_bin.to_str().unwrap(),
                 temp_c.to_str().unwrap(),
             ];
+            // Append extra object files (e.g. from lo-bin-addon) for linking.
+            for obj in extra_objects {
+                args.push(obj.to_str().unwrap_or(""));
+            }
             let result = Command::new(compiler).args(&args).status();
             match result {
                 Ok(status) if status.success() => {

@@ -57,8 +57,10 @@ pub enum ValidationError {
 pub fn parse_signatures(path: &std::path::Path) -> Result<SignatureFile, ParseError> {
     let content = std::fs::read_to_string(path)
         .map_err(|e| ParseError::IoError(e.to_string()))?;
+    
+    eprintln!("DEBUG: Read {} bytes from {}", content.len(), path.display());
+    eprintln!("DEBUG: First 200 chars: {}", &content[..content.len().min(200)]);
 
-    // Parsare manuală pentru a obține span-uri (linie/coloană)
     let value: serde_json::Value = serde_json::from_str(&content)
         .map_err(|e| ParseError::JsonError {
             line: e.line(),
@@ -137,7 +139,7 @@ pub fn validate(sig: &SignatureFile) -> Result<(), Vec<ValidationError>> {
             });
         }
 
-        // Validează companion_free (trebui să se referă la o funcție existentă)
+        // Validează companion_free (trebuie să se referă la o funcție existentă)
         if let Some(ref companion) = func.companion_free {
             if !func_names.contains(companion) {
                 errors.push(ValidationError::ValidationError {
@@ -147,7 +149,7 @@ pub fn validate(sig: &SignatureFile) -> Result<(), Vec<ValidationError>> {
             }
         }
 
-        // Validează companion_of (trebui să se referă la o funcție existentă)
+        // Validează companion_of (trebuie să se referă la o funcție existentă)
         if let Some(ref companion_of) = func.companion_of {
             if !func_names.contains(companion_of) {
                 errors.push(ValidationError::ValidationError {
@@ -158,8 +160,7 @@ pub fn validate(sig: &SignatureFile) -> Result<(), Vec<ValidationError>> {
         }
     }
 
-    // Verifică pentru nume duplicate (deși HashSet已经 eliminates duplicates,
-    // verificăm explicit pentru a raporta erori clare)
+    // Verifică pentru nume duplicate
     let mut seen_names: std::collections::HashSet<String> = std::collections::HashSet::new();
     for func in &sig.functions {
         if !seen_names.insert(func.name.clone()) {
@@ -199,13 +200,17 @@ fn is_valid_c_identifier(s: &str) -> bool {
 
 /// Verifică dacă un tip este acceptat.
 fn is_supported_type(t: &str) -> bool {
-    matches!(t,
-        "i8" | "i16" | "i32" | "i64" |
-        "u8" | "u16" | "u32" | "u64" |
+    let supported = matches!(t,
+        "i8" | "i16" | "i32" | "int32" | "i64" |
+        "u8" | "u16" | "u32" | "uint32" | "u64" |
         "usize" |
         "*u8" | "*const u8" | "*u64" | "**u8" | "*usize" |
         "str"
-    )
+    );
+    if !supported {
+        eprintln!("DEBUG: Unsupported type: '{}'", t);
+    }
+    supported
 }
 
 #[cfg(test)]
@@ -222,10 +227,10 @@ mod tests {
                     "name": "add",
                     "symbol": "add",
                     "parameters": [
-                        {"name": "a", "type": "i32", "mode": "in"},
-                        {"name": "b", "type": "i32", "mode": "in"}
+                        {"name": "a", "type": "int32", "mode": "in"},
+                        {"name": "b", "type": "int32", "mode": "in"}
                     ],
-                    "return_type": "i32",
+                    "return_type": "int32",
                     "safety": "safe"
                 }
             ]
@@ -319,9 +324,9 @@ mod tests {
             "abi": "c",
             "functions": [
                 {"name": "foo", "symbol": "foo", "parameters": [
-                    {"name": "a", "type": "i32", "mode": "in"},
+                    {"name": "a", "type": "int32", "mode": "in"},
                     {"name": "b", "type": "*u8", "mode": "out"},
-                    {"name": "c", "type": "i32", "mode": "inout"}
+                    {"name": "c", "type": "int32", "mode": "inout"}
                 ], "return_type": "void"}
             ]
         }"#;
@@ -335,7 +340,7 @@ mod tests {
             "version": "1.0",
             "abi": "c",
             "functions": [
-                {"name": "foo", "symbol": "foo", "parameters": [{"name": "a", "type": "i32"}], "return_type": "void"}
+                {"name": "foo", "symbol": "foo", "parameters": [{"name": "a", "type": "int32"}], "return_type": "void"}
             ]
         }"#;
         let sig: SignatureFile = serde_json::from_str(json).unwrap();
@@ -354,5 +359,15 @@ mod tests {
         }"#;
         let sig: SignatureFile = serde_json::from_str(json).unwrap();
         assert!(validate(&sig).is_ok());
+    }
+
+    #[test]
+    fn test_read_actual_file() {
+        let content = std::fs::read_to_string("examples/signatures.json").unwrap();
+        println!("Content length: {}", content.len());
+        println!("First 200 chars: {}", &content[..content.len().min(200)]);
+        let sig: SignatureFile = serde_json::from_str(&content).unwrap();
+        println!("Parsed {} functions", sig.functions.len());
+        assert!(sig.functions.len() >= 1);
     }
 }

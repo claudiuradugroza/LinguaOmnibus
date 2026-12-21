@@ -11,5 +11,3 @@ serde_json = "1"
 walkdir = "2"
 thiserror = "1"
 which = "6"
-
-[workspace]

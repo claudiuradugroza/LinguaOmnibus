@@ -2403,7 +2403,11 @@ impl Backend for LlvmBackend {
         "llvm"
     }
 
-    fn emit(&self, lir_source: &str) -> Result<Vec<u8>, BackendError> {
+    fn emit(
+        &self,
+        lir_source: &str,
+        extra_objects: &[std::path::PathBuf],
+    ) -> Result<Vec<u8>, BackendError> {
         let ir = self.emit_ir(lir_source)?;
         let td = TempDir::new("loc-llvm")?;
         let ll_path = td.path().join("loc-out.ll");
@@ -2437,6 +2441,10 @@ impl Backend for LlvmBackend {
                 "-flto",
                 "-fomit-frame-pointer",
             ];
+            // Append extra object files (e.g. from lo-bin-addon) for linking.
+            for obj in extra_objects {
+                args.push(obj.to_str().unwrap_or(""));
+            }
             // lld and the console-subsystem flag are Windows-specific; other
             // hosts use their default linker.
             #[cfg(target_os = "windows")]

@@ -1210,7 +1210,11 @@ impl Backend for X86_64Backend {
         "x86_64"
     }
 
-    fn emit(&self, lir_source: &str) -> Result<Vec<u8>, BackendError> {
+    fn emit(
+        &self,
+        lir_source: &str,
+        extra_objects: &[std::path::PathBuf],
+    ) -> Result<Vec<u8>, BackendError> {
         let asm_source = self.emit_asm(lir_source)?;
 
         let td = TempDir::new("loc-x86_64")?;
@@ -1240,6 +1244,10 @@ impl Backend for X86_64Backend {
         args.push("-o");
         args.push(temp_bin.to_str().unwrap());
         args.push(temp_asm.to_str().unwrap());
+        // Append extra object files (e.g. from lo-bin-addon) for linking.
+        for obj in extra_objects {
+            args.push(obj.to_str().unwrap_or(""));
+        }
         // Link thread kernels (spawn_thread, join_thread, mutexes, etc.)
         let kernels_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../stdlib/thread/thread_kernels.c");

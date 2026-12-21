@@ -40,7 +40,13 @@ impl From<io::Error> for BackendError {
 /// Backend trait for code generation.
 pub trait Backend {
     fn name(&self) -> &'static str;
-    fn emit(&self, lir_source: &str) -> Result<Vec<u8>, BackendError>;
+    /// Emit LIR to a native binary. `extra_objects` are additional .o/.obj
+    /// files to link into the final binary (e.g. from lo-bin-addon).
+    fn emit(
+        &self,
+        lir_source: &str,
+        extra_objects: &[std::path::PathBuf],
+    ) -> Result<Vec<u8>, BackendError>;
 }
 
 /// Select a backend by name.
