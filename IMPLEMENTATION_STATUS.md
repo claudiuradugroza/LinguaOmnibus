@@ -80,8 +80,9 @@ Notes:
 | `gov` | 1 | `ldb` | 2 |
 | `sec` | 2 | `std` | 2 |
 
-- **116** conformance tests, all passing.
-- **30** negative tests, all correctly rejected:
+- **117** conformance tests, all passing (116 in the prefix directories above
+  plus `031_reborrow_after_block.lo` at the `conformance/` root).
+- **36** negative tests, all correctly rejected:
   `001_type_mismatch`, `002_undefined_var`, `003_missing_colon`,
   `004_bad_indent`, `005_type_mismatch`, `006_borrow_conflict`,
   `007_return_local_ref`, `008_return_mut_local_ref`,
