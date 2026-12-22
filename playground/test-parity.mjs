@@ -55,22 +55,34 @@ function decode(ptr) {
   return JSON.parse(text);
 }
 
-function analyzeRaw(mode, source, keywords, grammar) {
+function analyzeRaw(mode, source, keywords, grammar, messages) {
   const src = encode(source);
   const kw = encode(keywords);
   const gr = grammar ? encode(grammar) : { ptr: 0, len: 0 };
+  const msg = messages ? encode(messages) : { ptr: 0, len: 0 };
   try {
-    const ptr = exports.lo_analyze(mode, src.ptr, src.len, kw.ptr, kw.len, gr.ptr, gr.len);
+    const ptr = exports.lo_analyze(
+      mode,
+      src.ptr,
+      src.len,
+      kw.ptr,
+      kw.len,
+      gr.ptr,
+      gr.len,
+      msg.ptr,
+      msg.len,
+    );
     return decode(ptr);
   } finally {
     if (src.len) exports.lo_free(src.ptr, src.len);
     if (kw.len) exports.lo_free(kw.ptr, kw.len);
     if (gr.len) exports.lo_free(gr.ptr, gr.len);
+    if (msg.len) exports.lo_free(msg.ptr, msg.len);
   }
 }
 
 function analyze(mode, source, pack) {
-  return analyzeRaw(MODE[mode], source, pack.keywords, pack.grammar);
+  return analyzeRaw(MODE[mode], source, pack.keywords, pack.grammar, pack.errors);
 }
 
 function native(args, file) {
@@ -220,6 +232,20 @@ const first = analyze("ast", "#lingua: EN\nfunction main() returns Unit:\n    re
 const second = analyze("ast", "#lingua: EN\nfunction main() returns Unit:\n    return ()\n", packs.en);
 if (first.output !== second.output) {
   fail("ABI determinism: two identical runs differ");
+}
+const roMessages = packs.ro.errors ? JSON.parse(packs.ro.errors).messages : {};
+const localized = analyze(
+  "check",
+  "#lingua: RO\nfuncție main() returnează int32:\n    returnează \"text\"\n",
+  packs.ro,
+);
+if (localized.ok !== false) {
+  fail("ABI localization: the bad Romanian program was accepted");
+} else {
+  const prefix = roMessages[localized.error?.code]?.split("{")[0].trim();
+  if (prefix && !localized.error.message.includes(prefix)) {
+    fail(`ABI localization: ${localized.error.code} is not Romanian: ${localized.error.message}`);
+  }
 }
 for (let i = 0; i < 50; i++) analyze("lir", "#lingua: EN\nfunction main() returns Unit:\n    return ()\n", packs.en);
 const settled = exports.memory.buffer.byteLength;

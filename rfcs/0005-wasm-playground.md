@@ -77,7 +77,7 @@ The module exports:
 |---|---|---|
 | `lo_alloc` | `(len: usize) -> *mut u8` | allocate an input buffer |
 | `lo_free` | `(ptr: *mut u8, len: usize)` | free an input buffer |
-| `lo_analyze` | `(mode, src_ptr, src_len, pack_ptr, pack_len, grammar_ptr, grammar_len) -> *mut u8` | run the front-end |
+| `lo_analyze` | `(mode, src_ptr, src_len, pack_ptr, pack_len, grammar_ptr, grammar_len, messages_ptr, messages_len) -> *mut u8` | run the front-end |
 
 `lo_analyze` writes a result encoded as `[u32 little-endian length][UTF-8 JSON]`
 and returns its pointer; the caller reads the length, decodes the JSON, and
@@ -93,7 +93,9 @@ and `grammar.json` from disk. It is refactored into:
 - `LanguagePack::load(...)` — reads the files and calls `from_json`.
 
 The playground embeds the 30 packs as JSON at build time and passes the
-selected pair into WASM. No filesystem is needed.
+selected pair into WASM. No filesystem is needed. An optional `errors.json`
+catalog is passed alongside so compiler diagnostics are localized in the page
+too.
 
 ### 3.4 Front-end entry points
 

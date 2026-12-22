@@ -50,15 +50,20 @@ impl LanguagePack {
         let grammar_json = read_json(&dir.join("grammar.json")).ok();
         let mut pack = Self::from_json(iso, &keywords_json, grammar_json.as_ref())?;
         if let Ok(errors_json) = read_json(&dir.join("errors.json")) {
-            if let Some(messages) = errors_json.get("messages").and_then(|m| m.as_object()) {
-                for (code, text) in messages {
-                    if let Some(text) = text.as_str() {
-                        pack.messages.insert(code.clone(), text.to_string());
-                    }
+            pack.apply_messages(&errors_json);
+        }
+        Ok(pack)
+    }
+
+    /// Merge an `errors.json` document into this pack's message catalog.
+    pub fn apply_messages(&mut self, errors_json: &serde_json::Value) {
+        if let Some(messages) = errors_json.get("messages").and_then(|m| m.as_object()) {
+            for (code, text) in messages {
+                if let Some(text) = text.as_str() {
+                    self.messages.insert(code.clone(), text.to_string());
                 }
             }
         }
-        Ok(pack)
     }
 
     /// Build a pack from already-parsed keywords/grammar JSON. Used by the

@@ -89,6 +89,7 @@ function analyze() {
   const pack = state.packs[$("language").value];
   const keywords = encode(pack.keywords);
   const grammar = pack.grammar ? encode(pack.grammar) : { ptr: 0, len: 0 };
+  const messages = pack.errors ? encode(pack.errors) : { ptr: 0, len: 0 };
   let result;
   try {
     const ptr = state.exports.lo_analyze(
@@ -99,12 +100,15 @@ function analyze() {
       keywords.len,
       grammar.ptr,
       grammar.len,
+      messages.ptr,
+      messages.len,
     );
     result = decode(ptr);
   } finally {
     if (source.len) state.exports.lo_free(source.ptr, source.len);
     if (keywords.len) state.exports.lo_free(keywords.ptr, keywords.len);
     if (grammar.len) state.exports.lo_free(grammar.ptr, grammar.len);
+    if (messages.len) state.exports.lo_free(messages.ptr, messages.len);
   }
 
   const output = $("output");

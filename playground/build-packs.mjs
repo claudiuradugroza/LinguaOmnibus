@@ -13,9 +13,11 @@ for (const code of readdirSync(join(root, "langpacks")).sort()) {
   if (!statSync(dir).isDirectory()) continue;
   const keywords = readFileSync(join(dir, "keywords.json"), "utf8");
   const grammarPath = join(dir, "grammar.json");
+  const errorsPath = join(dir, "errors.json");
   packs[code] = {
     keywords,
     grammar: existsSync(grammarPath) ? readFileSync(grammarPath, "utf8") : null,
+    errors: existsSync(errorsPath) ? readFileSync(errorsPath, "utf8") : null,
   };
 }
 

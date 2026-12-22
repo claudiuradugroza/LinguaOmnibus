@@ -8,23 +8,27 @@ use crate::langpack::LanguagePack;
 
 /// Render an error in the pack's language when a translation exists.
 pub fn format_error(error: &LocError, pack: Option<&LanguagePack>) -> String {
+    match localized_message(error, pack) {
+        Some(text) => format!("{}: {text}", error.code()),
+        None => error.to_string(),
+    }
+}
+
+/// The translated message body, without the error code. `None` when the error
+/// has no dedicated code or the pack has no template for it.
+pub fn localized_message(error: &LocError, pack: Option<&LanguagePack>) -> Option<String> {
     let code = error.code();
     // E0000 groups unrelated variants (I/O, internal, shebang, ...); keying a
     // catalog by it would show the wrong message, so those stay English.
     if code == "E0000" {
-        return error.to_string();
+        return None;
     }
-    let Some(pack) = pack else {
-        return error.to_string();
-    };
-    let Some(template) = pack.messages.get(code) else {
-        return error.to_string();
-    };
+    let template = pack?.messages.get(code)?;
     let mut text = template.clone();
     for (name, value) in error.params() {
         text = text.replace(&format!("{{{name}}}"), &value);
     }
-    format!("{code}: {text}")
+    Some(text)
 }
 
 #[cfg(test)]

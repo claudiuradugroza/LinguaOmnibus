@@ -34,6 +34,7 @@ function compileRun(source, pack) {
   const src = encode(source);
   const keywords = encode(pack.keywords);
   const grammar = pack.grammar ? encode(pack.grammar) : { ptr: 0, len: 0 };
+  const messages = pack.errors ? encode(pack.errors) : { ptr: 0, len: 0 };
   try {
     const ptr = exports.lo_analyze(
       MODE_RUN,
@@ -43,12 +44,15 @@ function compileRun(source, pack) {
       keywords.len,
       grammar.ptr,
       grammar.len,
+      messages.ptr,
+      messages.len,
     );
     return decode(ptr);
   } finally {
     if (src.len) exports.lo_free(src.ptr, src.len);
     if (keywords.len) exports.lo_free(keywords.ptr, keywords.len);
     if (grammar.len) exports.lo_free(grammar.ptr, grammar.len);
+    if (messages.len) exports.lo_free(messages.ptr, messages.len);
   }
 }
 

@@ -6,11 +6,13 @@
 //! ABI (see RFC-0005):
 //! - `lo_alloc(len) -> ptr`
 //! - `lo_free(ptr, len)`
-//! - `lo_analyze(mode, src, src_len, pack, pack_len, grammar, grammar_len) -> ptr`
+//! - `lo_analyze(mode, src, src_len, pack, pack_len, grammar, grammar_len,
+//!   messages, messages_len) -> ptr`
 //!   where the result is `[u32 little-endian length][UTF-8 JSON]`.
 use std::alloc::{alloc, dealloc, Layout};
 
-use loc::{canonical, langpack, lexer, lir, macros, parser, type_checker};
+use loc::error::LocError;
+use loc::{canonical, langpack, lexer, lir, localize, macros, parser, type_checker};
 
 const MODE_CHECK: u32 = 0;
 const MODE_AST: u32 = 1;
@@ -49,6 +51,8 @@ pub extern "C" fn lo_analyze(
     pack_len: usize,
     grammar_ptr: *const u8,
     grammar_len: usize,
+    messages_ptr: *const u8,
+    messages_len: usize,
 ) -> *mut u8 {
     let source = match read_str(src_ptr, src_len) {
         Some(source) => source,
@@ -62,10 +66,27 @@ pub extern "C" fn lo_analyze(
         Some(grammar) => Some(grammar),
         None => return write_result(error_json("L0600", "grammar is not valid UTF-8")),
     };
-    write_result(analyze(mode, &source, &pack_json, grammar_json.as_deref()))
+    let messages_json = match read_str(messages_ptr, messages_len) {
+        Some(messages) if !messages.is_empty() => Some(messages),
+        Some(_) => None,
+        None => return write_result(error_json("L0600", "messages are not valid UTF-8")),
+    };
+    write_result(analyze(
+        mode,
+        &source,
+        &pack_json,
+        grammar_json.as_deref(),
+        messages_json.as_deref(),
+    ))
 }
 
-fn analyze(mode: u32, source: &str, pack_json: &str, grammar_json: Option<&str>) -> String {
+fn analyze(
+    mode: u32,
+    source: &str,
+    pack_json: &str,
+    grammar_json: Option<&str>,
+    messages_json: Option<&str>,
+) -> String {
     let pack_value: serde_json::Value = match serde_json::from_str(pack_json) {
         Ok(value) => value,
         Err(error) => return error_json("L0600", &format!("invalid language pack JSON: {error}")),
@@ -73,22 +94,25 @@ fn analyze(mode: u32, source: &str, pack_json: &str, grammar_json: Option<&str>)
     let grammar_value = grammar_json
         .and_then(|grammar| serde_json::from_str::<serde_json::Value>(grammar).ok());
     let iso = pack_value["iso"].as_str().unwrap_or("en");
-    let pack = match langpack::LanguagePack::from_json(iso, &pack_value, grammar_value.as_ref()) {
+    let mut pack = match langpack::LanguagePack::from_json(iso, &pack_value, grammar_value.as_ref()) {
         Ok(pack) => pack,
         Err(error) => return error_json("L0600", &error.to_string()),
     };
+    if let Some(messages) = messages_json.and_then(|m| serde_json::from_str::<serde_json::Value>(m).ok()) {
+        pack.apply_messages(&messages);
+    }
 
-    let lexer = lexer::Lexer::new(source, Some(pack));
+    let lexer = lexer::Lexer::new(source, Some(pack.clone()));
     let parser = parser::Parser::new(lexer);
     let ast = match parser.parse().and_then(|ast| macros::expand_macros(&ast)) {
         Ok(ast) => ast,
-        Err(error) => return error_json(error.code(), &error.to_string()),
+        Err(error) => return loc_error_json(&error, &pack),
     };
 
     match mode {
         MODE_CHECK => match type_checker::TypeChecker::new().check(&ast) {
             Ok(()) => success_json("check: OK"),
-            Err(error) => error_json(error.code(), &error.to_string()),
+            Err(error) => loc_error_json(&error, &pack),
         },
         MODE_AST => success_json(canonical::dump_ast_canonical(&ast).trim_end()),
         MODE_LIR => {
@@ -96,7 +120,7 @@ fn analyze(mode: u32, source: &str, pack_json: &str, grammar_json: Option<&str>)
             success_json(emitter.emit(&ast).trim_end())
         }
         MODE_RUN => match type_checker::TypeChecker::new().check(&ast) {
-            Err(error) => error_json(error.code(), &error.to_string()),
+            Err(error) => loc_error_json(&error, &pack),
             Ok(()) => {
                 let mut emitter = lir::LirEmitter::new();
                 let lir_text = emitter.emit(&ast);
@@ -167,6 +191,12 @@ fn write_result(json: String) -> *mut u8 {
 
 fn success_json(output: &str) -> String {
     serde_json::json!({ "ok": true, "output": output }).to_string()
+}
+
+fn loc_error_json(error: &LocError, pack: &langpack::LanguagePack) -> String {
+    let message = localize::localized_message(error, Some(pack))
+        .unwrap_or_else(|| error.to_string());
+    error_json(error.code(), &message)
 }
 
 fn error_json(code: &str, message: &str) -> String {
