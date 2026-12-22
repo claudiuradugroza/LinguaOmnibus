@@ -30,6 +30,9 @@ pub const PROFILE_KERNELS_C: &str = include_str!("../../../../stdlib/profile/pro
 /// register their locals as roots with `lo_gc_root_add`.
 const GC_RUNTIME_C: &str = r#"
 /* --- conservative mark-and-sweep GC (mirrors impl/runtime) --- */
+#ifdef _WIN32
+#include <windows.h>
+#endif
 typedef struct { void *ptr; size_t size; int marked; } lo_gc_object;
 static lo_gc_object *lo_gc_objects = 0;
 static size_t lo_gc_count = 0, lo_gc_capacity = 0;
@@ -44,6 +47,23 @@ static size_t lo_gc_work_count = 0, lo_gc_work_capacity = 0;
 static int lo_gc_running = 0;
 static size_t lo_gc_threshold = 256;
 
+/* Coarse lock: the heap tables and the root stack are shared by all threads. */
+static volatile long lo_gc_lock = 0;
+static void lo_gc_acquire(void) {
+#ifdef _WIN32
+    while (InterlockedCompareExchange(&lo_gc_lock, 1, 0) != 0) { YieldProcessor(); }
+#else
+    while (__sync_lock_test_and_set(&lo_gc_lock, 1)) { }
+#endif
+}
+static void lo_gc_release(void) {
+#ifdef _WIN32
+    InterlockedExchange(&lo_gc_lock, 0);
+#else
+    __sync_lock_release(&lo_gc_lock);
+#endif
+}
+
 static void lo_gc_die(const char *message) {
     fprintf(stderr, "PANIC: %s\n", message);
     abort();
@@ -51,6 +71,7 @@ static void lo_gc_die(const char *message) {
 
 void *lo_alloc(size_t size, size_t align) {
     (void)align;
+    lo_gc_acquire();
     if (size == 0) size = 1;
     void *ptr = malloc(size);
     if (!ptr) lo_gc_die("out of memory");
@@ -63,29 +84,38 @@ void *lo_alloc(size_t size, size_t align) {
     lo_gc_objects[lo_gc_count].size = size;
     lo_gc_objects[lo_gc_count].marked = 0;
     lo_gc_count++;
+    lo_gc_release();
     return ptr;
 }
 
 void lo_dealloc_any(void *ptr) {
-    if (!ptr) return;
-    for (size_t i = 0; i < lo_gc_count; i++) {
-        if (lo_gc_objects[i].ptr == ptr) {
-            free(ptr);
-            lo_gc_objects[i] = lo_gc_objects[--lo_gc_count];
-            return;
+    lo_gc_acquire();
+    if (ptr) {
+        int found = 0;
+        for (size_t i = 0; i < lo_gc_count; i++) {
+            if (lo_gc_objects[i].ptr == ptr) {
+                free(ptr);
+                lo_gc_objects[i] = lo_gc_objects[--lo_gc_count];
+                found = 1;
+                break;
+            }
         }
+        if (!found) free(ptr);
     }
-    free(ptr);
+    lo_gc_release();
 }
 
 void lo_gc_root_begin(void) {
+    lo_gc_acquire();
     if (lo_gc_frame_count >= sizeof(lo_gc_frames) / sizeof(lo_gc_frames[0])) {
         lo_gc_die("GC root frames overflow");
     }
     lo_gc_frames[lo_gc_frame_count++].start = lo_gc_root_count;
+    lo_gc_release();
 }
 
 void lo_gc_root_add(void *slot, size_t size) {
+    lo_gc_acquire();
     if (lo_gc_root_count == lo_gc_root_capacity) {
         lo_gc_root_capacity = lo_gc_root_capacity ? lo_gc_root_capacity * 2 : 64;
         lo_gc_roots = (lo_gc_root_slot*)realloc(lo_gc_roots, lo_gc_root_capacity * sizeof(lo_gc_root_slot));
@@ -94,11 +124,14 @@ void lo_gc_root_add(void *slot, size_t size) {
     lo_gc_roots[lo_gc_root_count].slot = slot;
     lo_gc_roots[lo_gc_root_count].size = size;
     lo_gc_root_count++;
+    lo_gc_release();
 }
 
 void lo_gc_root_end(void) {
+    lo_gc_acquire();
     if (lo_gc_frame_count == 0) lo_gc_die("lo_gc_root_end without lo_gc_root_begin");
     lo_gc_root_count = lo_gc_frames[--lo_gc_frame_count].start;
+    lo_gc_release();
 }
 
 static long lo_gc_find(uintptr_t address) {
@@ -118,8 +151,15 @@ static void lo_gc_push(uintptr_t value) {
     lo_gc_work[lo_gc_work_count++] = value;
 }
 
+/* Stop-the-world by contract: the caller must ensure no other thread is
+ * running with references that are not registered as roots. The lock
+ * serializes the collector against allocations and root registration. */
 void lo_gc_collect(void) {
-    if (lo_gc_running) return;
+    lo_gc_acquire();
+    if (lo_gc_running) {
+        lo_gc_release();
+        return;
+    }
     lo_gc_running = 1;
     lo_gc_work_count = 0;
     for (size_t i = 0; i < lo_gc_root_count; i++) {
@@ -156,12 +196,23 @@ void lo_gc_collect(void) {
     }
     lo_gc_threshold = lo_gc_count * 2 + 256;
     lo_gc_running = 0;
+    lo_gc_release();
 }
 
-int64_t lo_gc_len(void) { return (int64_t)lo_gc_count; }
+int64_t lo_gc_len(void) {
+    lo_gc_acquire();
+    int64_t len = (int64_t)lo_gc_count;
+    lo_gc_release();
+    return len;
+}
 
+/* Safepoint helper for future automatic collection: only call when the other
+ * threads are quiescent (see lo_gc_collect). */
 void lo_gc_maybe_collect(void) {
-    if (!lo_gc_running && lo_gc_count > lo_gc_threshold) lo_gc_collect();
+    lo_gc_acquire();
+    int collect = !lo_gc_running && lo_gc_count > lo_gc_threshold;
+    lo_gc_release();
+    if (collect) lo_gc_collect();
 }
 "#;
 
@@ -2191,7 +2242,6 @@ fn instrument_roots(body: &str, params: &[String]) -> String {
             for name in params {
                 out.push_str(&format!("    lo_gc_root_add(&{name}, sizeof({name}));\n"));
             }
-            out.push_str("    lo_gc_maybe_collect();\n");
         } else if let Some(register) = declared_register(line) {
             out.push_str(&format!(
                 "    lo_gc_root_add(&{register}, sizeof({register}));\n"

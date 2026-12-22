@@ -61,6 +61,31 @@ function main() returns Unit:
     return ()
 """
 
+THREAD_CASE = """#lingua: EN
+extern function lo_gc_collect() returns Unit
+extern function lo_gc_len() returns int64
+
+function worker(n: int32) returns Unit:
+    var i = 0
+    while i < n:
+        var s = concat("worker-", "garbage")
+        i = i + 1
+    return ()
+
+function main() returns Unit:
+    var h1 = spawn(|| { worker(400) })
+    var h2 = spawn(|| { worker(400) })
+    var h3 = spawn(|| { worker(400) })
+    h1.join()
+    h2.join()
+    h3.join()
+    var live = concat("keep-", "me")
+    lo_gc_collect()
+    print(live)
+    print(lo_gc_len())
+    return ()
+"""
+
 
 def run_case(name: str, source: str, expected: list, max_heap: int) -> list:
     with tempfile.TemporaryDirectory(prefix="lo-gc-") as tmp:
@@ -97,6 +122,9 @@ def main() -> int:
     errors = []
     errors += run_case("gc_string", STRING_CASE, ["keep-me"], 5)
     errors += run_case("gc_struct", STRUCT_CASE, ["keep-a", "keep-b"], 5)
+    # Concurrent allocations must not corrupt the shared heap.
+    for i in range(5):
+        errors += run_case(f"gc_threads_{i}", THREAD_CASE, ["keep-me"], 8)
     if errors:
         print("FAIL: GC root registration")
         for error in errors:

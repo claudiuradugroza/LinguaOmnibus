@@ -78,7 +78,7 @@ check requires `clang` as the assembler/linker driver.
 | Registry (loregistry) | ✅ Implemented | `GET`/`PUT /packages/{name}/{version}`, `X-LOPM-Signature`, `/index.json`, `latest`, optional bearer token; unit tests + end-to-end publish/install |
 | WASM playground (loc-wasm) | ✅ Implemented | `wasm32-unknown-unknown`, no WASI imports; check/AST/LIR parity with native `loc` on all examples and negative tests; compiled programs execute in a Web Worker with a minimal WASI shim |
 | LSP (lolsp) | ⚠️ Partial | Diagnostics, completion, hover, definition, formatting, rename (+prepareRename); no code-action refactors |
-| Runtime (GC, alloc) | ⚠️ Partial | Panic handler, mark-and-sweep GC heap with conservative root marking and tracing (`lo_gc_root_push`/`lo_gc_root_pop`/`lo_gc_collect`), threading via FFI; the C backend routes string/option allocations through the GC and registers locals as roots; LLVM/x86_64 codegen still uses malloc |
+| Runtime (GC, alloc) | ⚠️ Partial | Panic handler, mark-and-sweep GC heap with conservative root marking and tracing (`lo_gc_root_push`/`lo_gc_root_pop`/`lo_gc_collect`), threading via FFI; the C backend routes string/option allocations through the GC, registers locals as roots and locks the shared heap; LLVM/x86_64 codegen still uses malloc; collection is stop-the-world by contract, without thread suspension |
 | Pons framework | ⚠️ Partial | Design exists; implementation incomplete |
 | SIMD (f32x4, i32x4, ...) | ⚠️ Partial | C backend: SSE/AVX intrinsics; LLVM backend: vector IR; x86_64 native: rejected explicitly |
 | FFI (extern function) | ⚠️ Partial | Declarations parsed/emitted; linking depends on symbols |
