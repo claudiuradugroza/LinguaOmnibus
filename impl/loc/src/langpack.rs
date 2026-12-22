@@ -44,18 +44,18 @@ impl LanguagePack {
     /// Load a language pack from langpacks/{iso}/.
     pub fn load(iso: &str, root: &Path) -> LocResult<Self> {
         let dir = root.join("langpacks").join(iso);
+        let keywords_json = read_json(&dir.join("keywords.json"))?;
+        let grammar_json = read_json(&dir.join("grammar.json")).ok();
+        Self::from_json(iso, &keywords_json, grammar_json.as_ref())
+    }
 
-        let keywords_path = dir.join("keywords.json");
-        let raw_bytes = std::fs::read(&keywords_path)
-            .map_err(|e| crate::error::LocError::IoError(format!("cannot read {:?}: {}", keywords_path, e)))?;
-        // Strip UTF-8 BOM if present
-        let kw_data = if raw_bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-            &raw_bytes[3..]
-        } else {
-            &raw_bytes[..]
-        };
-        let keywords_json: serde_json::Value =
-            serde_json::from_slice(kw_data)?;
+    /// Build a pack from already-parsed keywords/grammar JSON. Used by the
+    /// WASM playground, which has no filesystem.
+    pub fn from_json(
+        iso: &str,
+        keywords_json: &serde_json::Value,
+        grammar_json: Option<&serde_json::Value>,
+    ) -> LocResult<Self> {
 
         let iso = keywords_json["iso"].as_str().unwrap_or(iso).to_string();
         let name = keywords_json["name"].as_str().unwrap_or("").to_string();
@@ -89,17 +89,9 @@ impl LanguagePack {
             thousand_sep: keywords_json["number_format"]["thousand_sep"].as_str().unwrap_or(",").to_string(),
         };
 
-        let grammar = if let Ok(gjson) = std::fs::read(dir.join("grammar.json")) {
-            // Strip UTF-8 BOM if present
-            let data = if gjson.starts_with(&[0xEF, 0xBB, 0xBF]) {
-                &gjson[3..]
-            } else {
-                &gjson[..]
-            };
-            serde_json::from_slice(data).unwrap_or_default()
-        } else {
-            GrammarJson::default()
-        };
+        let grammar = grammar_json
+            .and_then(|value| serde_json::from_value::<GrammarJson>(value.clone()).ok())
+            .unwrap_or_default();
 
         Ok(LanguagePack {
             iso,
@@ -143,6 +135,18 @@ impl LanguagePack {
         }
         None
     }
+}
+
+/// Read a JSON file, tolerating a UTF-8 BOM.
+fn read_json(path: &Path) -> LocResult<serde_json::Value> {
+    let raw = std::fs::read(path)
+        .map_err(|e| crate::error::LocError::IoError(format!("cannot read {:?}: {}", path, e)))?;
+    let data = if raw.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        &raw[3..]
+    } else {
+        &raw[..]
+    };
+    Ok(serde_json::from_slice(data)?)
 }
 
 impl Default for GrammarJson {

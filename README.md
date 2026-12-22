@@ -37,7 +37,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 | Backend equivalence C ↔ LLVM | **115 examples agree**, 11 outside the subset, 0 disagreements |
 | Backend equivalence C ↔ native x86_64 | **99 examples agree**, 27 outside the subset, 0 disagreements |
 | WASM backend (`WebAssembly.validate` + WASI run) | **16 / 16 checks** |
-| UTF-8 validity | **764 files**, no BOM/mojibake |
+| UTF-8 validity | **767 files**, no BOM/mojibake |
 
 Every number is reproducible from the commands in [docs/proof.md](docs/proof.md); limitations are listed there and in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). Release notes: [docs/RELEASE_NOTES_RC2.md](docs/RELEASE_NOTES_RC2.md) (v0.1.0-rc2); RC1 archived in [docs/RELEASE_NOTES_RC1.md](docs/RELEASE_NOTES_RC1.md).
 
@@ -306,6 +306,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | linguadb | ✅ Implemented subset | Embedded persistent relational tables; `create_table`, `insert`, `select`, `update`, `delete`. `WHERE` (`=`,`!=`,`<`,`<=`,`>`,`>=`,`AND`,`OR`, parens); declared columns + type checks (Integer/Float/Boolean/String); per-process ACID `transaction` (atomicity/consistency/isolation/durability); atomic file replacement; process mutex. Simple documented `LINGUADB-TABLE v1` percent-escaped TSV. No client-server, cross-process locking, full SQL/JOIN/ORDER BY/GROUP BY, indexes, recovery journal, distributed. `std.db` LO builtins are separate in-memory. |
 | security | ✅ Capability checking + standalone checker | SPEC-11 default-deny sandbox for `loc check/build/run --sandbox`, grants `io,database,network,filesystem,quantum`, `lopm.toml [capabilities]`, CLI `--capabilities`, effect↔capability mapping; `CapabilityChecker` in impl/security. No OS-level syscall sandbox; package signing is an opt-in lopm extension (Ed25519). |
 | studio (desktop UI) | ✅ Core implemented | Tauri 2 + React + Zustand + Zod. Playground (check, run, AST, LIR, deterministic explanation) and Verify (LIR + semantic parity, test suite, backend equivalence, packs, keyword collisions). Typed Rust commands invoke `loc`, `lotest`, and the `ci/` scripts; browser preview runs without the shell. SQLite persistence (preferences, cached results, history) and en/ro UI strings included. |
+| playground (WASM) | ✅ Front-end implemented | `loc` lexer/parser/type checker/LIR compiled to `wasm32-unknown-unknown` (no WASI, no wasm-bindgen), with the 30 language packs passed from the page. Parity-tested against native `loc` on all examples and negative tests. Compile-only: it does not execute programs. |
 
 ---
 
@@ -461,6 +462,7 @@ LinguaOmnibus/
 │   ├── stdlib/              Standard library
 │   └── security/            Sandbox
 ├── studio/                  Desktop UI (Tauri 2 + React)
+├── playground/              WASM playground (loc front-end in the browser)
 ├── langpacks/               30 language packs
 ├── stdlib/                  Standard library (.lo files)
 ├── packages/

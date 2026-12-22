@@ -124,3 +124,11 @@ jobs:
           npm test
           npm run typecheck
           npm run build
+      - name: Build WASM playground module
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --release -p loc-wasm --target wasm32-unknown-unknown
+          node playground/build-packs.mjs
+          Copy-Item impl/target/wasm32-unknown-unknown/release/loc_wasm.wasm playground/
+      - name: Validate WASM playground parity
+        run: node playground/test-parity.mjs

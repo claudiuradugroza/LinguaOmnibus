@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lingua Omnibus Playground</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Lingua Omnibus <span>Playground</span></h1>
+      <p>
+        Compile-only playground: the real <code>loc</code> front-end compiled to
+        WebAssembly. Nothing leaves the page.
+      </p>
+    </header>
+    <main>
+      <section class="toolbar">
+        <label>
+          Language pack
+          <select id="language"></select>
+        </label>
+        <div class="modes">
+          <button data-mode="check">Check</button>
+          <button data-mode="ast">AST</button>
+          <button data-mode="lir">LIR</button>
+        </div>
+        <span id="status" class="status">loading…</span>
+      </section>
+      <section class="panes">
+        <textarea id="source" spellcheck="false" aria-label="Source code"></textarea>
+        <pre id="output" aria-label="Output"></pre>
+      </section>
+    </main>
+    <footer>
+      Runs entirely in your browser · no server · no telemetry ·
+      <a href="https://github.com/claudiuradugroza/LinguaOmnibus">GitHub</a>
+    </footer>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

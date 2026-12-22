@@ -1,0 +1,13 @@
+[package]
+name = "loc-wasm"
+version = "0.1.0-rc2"
+edition = "2021"
+description = "Lingua Omnibus compiler front-end for the web playground (WASM)"
+
+[lib]
+name = "loc_wasm"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+loc = { path = "../loc" }
+serde_json = "1"

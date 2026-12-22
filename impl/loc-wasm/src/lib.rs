@@ -1,0 +1,136 @@
+//! WebAssembly entry point for the Lingua Omnibus web playground.
+//!
+//! The module has no WASI imports: no filesystem, network, or clock. The page
+//! supplies the source and the language pack JSON, and receives JSON back.
+//!
+//! ABI (see RFC-0005):
+//! - `lo_alloc(len) -> ptr`
+//! - `lo_free(ptr, len)`
+//! - `lo_analyze(mode, src, src_len, pack, pack_len, grammar, grammar_len) -> ptr`
+//!   where the result is `[u32 little-endian length][UTF-8 JSON]`.
+use std::alloc::{alloc, dealloc, Layout};
+
+use loc::{canonical, langpack, lexer, lir, macros, parser, type_checker};
+
+const MODE_CHECK: u32 = 0;
+const MODE_AST: u32 = 1;
+const MODE_LIR: u32 = 2;
+
+#[no_mangle]
+pub extern "C" fn lo_alloc(len: usize) -> *mut u8 {
+    if len == 0 {
+        return std::ptr::null_mut();
+    }
+    let Ok(layout) = Layout::from_size_align(len, 1) else {
+        return std::ptr::null_mut();
+    };
+    unsafe { alloc(layout) }
+}
+
+#[no_mangle]
+pub extern "C" fn lo_free(ptr: *mut u8, len: usize) {
+    if ptr.is_null() || len == 0 {
+        return;
+    }
+    if let Ok(layout) = Layout::from_size_align(len, 1) {
+        unsafe { dealloc(ptr, layout) };
+    }
+}
+
+/// Run the compiler front-end. Returns a pointer to
+/// `[u32 length][JSON]`; free it with `lo_free(ptr, 4 + length)`.
+#[no_mangle]
+pub extern "C" fn lo_analyze(
+    mode: u32,
+    src_ptr: *const u8,
+    src_len: usize,
+    pack_ptr: *const u8,
+    pack_len: usize,
+    grammar_ptr: *const u8,
+    grammar_len: usize,
+) -> *mut u8 {
+    let source = match read_str(src_ptr, src_len) {
+        Some(source) => source,
+        None => return write_result(error_json("E0000", "source is not valid UTF-8")),
+    };
+    let pack_json = match read_str(pack_ptr, pack_len) {
+        Some(pack) => pack,
+        None => return write_result(error_json("L0600", "language pack is not valid UTF-8")),
+    };
+    let grammar_json = match read_str(grammar_ptr, grammar_len) {
+        Some(grammar) => Some(grammar),
+        None => return write_result(error_json("L0600", "grammar is not valid UTF-8")),
+    };
+    write_result(analyze(mode, &source, &pack_json, grammar_json.as_deref()))
+}
+
+fn analyze(mode: u32, source: &str, pack_json: &str, grammar_json: Option<&str>) -> String {
+    let pack_value: serde_json::Value = match serde_json::from_str(pack_json) {
+        Ok(value) => value,
+        Err(error) => return error_json("L0600", &format!("invalid language pack JSON: {error}")),
+    };
+    let grammar_value = grammar_json
+        .and_then(|grammar| serde_json::from_str::<serde_json::Value>(grammar).ok());
+    let iso = pack_value["iso"].as_str().unwrap_or("en");
+    let pack = match langpack::LanguagePack::from_json(iso, &pack_value, grammar_value.as_ref()) {
+        Ok(pack) => pack,
+        Err(error) => return error_json("L0600", &error.to_string()),
+    };
+
+    let lexer = lexer::Lexer::new(source, Some(pack));
+    let parser = parser::Parser::new(lexer);
+    let ast = match parser.parse().and_then(|ast| macros::expand_macros(&ast)) {
+        Ok(ast) => ast,
+        Err(error) => return error_json(error.code(), &error.to_string()),
+    };
+
+    match mode {
+        MODE_CHECK => match type_checker::TypeChecker::new().check(&ast) {
+            Ok(()) => success_json("check: OK"),
+            Err(error) => error_json(error.code(), &error.to_string()),
+        },
+        MODE_AST => success_json(canonical::dump_ast_canonical(&ast).trim_end()),
+        MODE_LIR => {
+            let mut emitter = lir::LirEmitter::new();
+            success_json(emitter.emit(&ast).trim_end())
+        }
+        _ => error_json("E0000", &format!("unknown mode {mode}")),
+    }
+}
+
+fn read_str(ptr: *const u8, len: usize) -> Option<String> {
+    if len == 0 {
+        return Some(String::new());
+    }
+    if ptr.is_null() {
+        return None;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    std::str::from_utf8(bytes).ok().map(str::to_string)
+}
+
+fn write_result(json: String) -> *mut u8 {
+    let total = 4 + json.len();
+    let ptr = lo_alloc(total);
+    if ptr.is_null() {
+        return ptr;
+    }
+    let len_bytes = (json.len() as u32).to_le_bytes();
+    unsafe {
+        std::ptr::copy_nonoverlapping(len_bytes.as_ptr(), ptr, 4);
+        std::ptr::copy_nonoverlapping(json.as_ptr(), ptr.add(4), json.len());
+    }
+    ptr
+}
+
+fn success_json(output: &str) -> String {
+    serde_json::json!({ "ok": true, "output": output }).to_string()
+}
+
+fn error_json(code: &str, message: &str) -> String {
+    serde_json::json!({
+        "ok": false,
+        "error": { "code": code, "message": message }
+    })
+    .to_string()
+}

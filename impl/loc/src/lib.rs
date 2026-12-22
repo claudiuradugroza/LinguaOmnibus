@@ -1,6 +1,7 @@
 pub mod capabilities;
 pub mod ast;
 pub mod backend;
+pub mod canonical;
 pub mod error;
 pub mod langpack;
 pub mod macros;
