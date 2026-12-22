@@ -263,3 +263,9 @@ string/reference/option/result values, struct locals are walked field by field,
 and scalar locals are not registered at all. Arrays and 64-bit opaque values
 remain conservative, as does the FFI fallback. The C GC kernel table mirrors
 the Rust runtime.
+
+Milestone 3 is implemented for LLVM: each SSA definition is stored in a shadow
+slot and registered with its descriptor (one pointer word for pointer-bearing
+values, conservative for 64-bit opaque values, nothing for scalars); helper
+string allocations are leaf objects. The x86_64 whole-frame region remains
+conservative (milestone 4).
