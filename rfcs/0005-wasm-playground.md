@@ -176,6 +176,7 @@ program with the WASM backend and executes it in a Web Worker
 (`playground/wasi-shim.js`, `fd_write`/`proc_exit`). `playground/test-execution.mjs`
 runs 15 example programs - including six language variants of fibonacci - and
 compares their output with the reference results from `ci/verify-wasm.py`.
+The page is deployed at <https://huggingface.co/spaces/vemeth/lingua-omnibus-playground>.
 
 ## 10. Milestones
 

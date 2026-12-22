@@ -4,6 +4,8 @@ A compile-only browser playground: the real `loc` front-end compiled to
 WebAssembly. It has no WASI imports, no server, and no telemetry. Design and
 rationale: [RFC-0005](../rfcs/0005-wasm-playground.md).
 
+**Live:** <https://huggingface.co/spaces/vemeth/lingua-omnibus-playground>
+
 ## Build
 
 ```sh
