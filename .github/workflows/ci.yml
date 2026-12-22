@@ -132,3 +132,5 @@ jobs:
           Copy-Item impl/target/wasm32-unknown-unknown/release/loc_wasm.wasm playground/
       - name: Validate WASM playground parity
         run: node playground/test-parity.mjs
+      - name: Validate WASM playground execution
+        run: node playground/test-execution.mjs

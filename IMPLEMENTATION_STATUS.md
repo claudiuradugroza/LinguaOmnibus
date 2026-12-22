@@ -112,7 +112,7 @@ Notes:
 | lodoc (doc generator) | ✅ Implemented (LEX-084 + LEX-085; `///` + `/** */`; fn/struct/enum/interface/impl; Markdown; `--output`; `--preserve-bidi`; BOM-free UTF-8; e2e tested) |
 | lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install/keygen/verify; local packaging + vendor + Ed25519 signing; HTTP registry client; end-to-end tested) |
 | loregistry (reference registry) | ✅ Implemented (HTTP `GET`/`PUT /packages/{name}/{version}`, `X-LOPM-Signature`, `/index.json`, `latest`, optional bearer token; unit tests + `lopm publish`→`install` e2e) |
-| loc-wasm / playground | ⚠️ Compile-only (front-end in `wasm32-unknown-unknown`; parity-tested against native `loc` on all examples and negative tests; no code execution yet) |
+| loc-wasm / playground | ✅ Implemented (front-end in `wasm32-unknown-unknown`; parity-tested against native `loc` on all examples and negative tests; compiled programs run in a Web Worker with a minimal WASI shim) |
 | lolsp (language server) | ⚠️ Implemented subset (diagnostics; completion; hover; definition; formatting; rename + prepareRename; end-to-end tested) |
 | runtime | ⚠️ Partial (panic handler, alloc/dealloc tracked by a mark-and-sweep GC heap with exported `lo_gc_collect`/`lo_gc_mark`, threading via FFI; generated code does not yet emit root marking) |
 | C backend | ✅ Functional for supported core (x86_64 via clang) |

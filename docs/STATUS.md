@@ -76,7 +76,7 @@ check requires `clang` as the assembler/linker driver.
 | PowerPC64 scalar emission | ✅ Implemented (not runnable) | ELFv2; instruction patterns verified; no PowerPC toolchain/QEMU |
 | Package manager (lopm) | ⚠️ Partial | Local packaging + vendor + Ed25519 signing (keygen/verify); HTTP registry client; reference registry server in `impl/loregistry` (no public deployment); `publish` stages locally by default |
 | Registry (loregistry) | ✅ Implemented | `GET`/`PUT /packages/{name}/{version}`, `X-LOPM-Signature`, `/index.json`, `latest`, optional bearer token; unit tests + end-to-end publish/install |
-| WASM playground (loc-wasm) | ⚠️ Compile-only | `wasm32-unknown-unknown`, no WASI; check/AST/LIR parity with native `loc` on all examples and negative tests; no execution |
+| WASM playground (loc-wasm) | ✅ Implemented | `wasm32-unknown-unknown`, no WASI imports; check/AST/LIR parity with native `loc` on all examples and negative tests; compiled programs execute in a Web Worker with a minimal WASI shim |
 | LSP (lolsp) | ⚠️ Partial | Diagnostics, completion, hover, definition, formatting, rename (+prepareRename); no code-action refactors |
 | Runtime (GC, alloc) | ⚠️ Partial | Panic handler, alloc/dealloc tracked by a mark-and-sweep GC heap (`lo_gc_collect`/`lo_gc_mark` exported), threading via FFI; generated code does not yet emit root marking |
 | Pons framework | ⚠️ Partial | Design exists; implementation incomplete |

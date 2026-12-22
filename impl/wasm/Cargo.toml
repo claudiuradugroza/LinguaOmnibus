@@ -4,6 +4,10 @@ version = "0.1.0-rc2"
 edition = "2021"
 description = "WebAssembly backend for Lingua Omnibus"
 
+[lib]
+name = "wasm_backend"
+path = "src/lib.rs"
+
 [[bin]]
 name = "wasm"
 path = "src/main.rs"

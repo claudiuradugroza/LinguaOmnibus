@@ -10,4 +10,5 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 loc = { path = "../loc" }
+wasm_backend = { package = "wasm", path = "../wasm" }
 serde_json = "1"

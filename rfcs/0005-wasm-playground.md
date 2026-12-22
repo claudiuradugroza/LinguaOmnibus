@@ -168,6 +168,15 @@ No backend, no subprocess, no filesystem, no clock.
 - Support `#lingua:` detection in the playground (currently the pack selector
   is explicit).
 
+### Implementation update (2026-12-22)
+
+The phase-2 MVP is implemented: the playground's `Run` mode compiles the
+program with the WASM backend and executes it in a Web Worker
+(`playground/worker.js`) through a minimal WASI shim
+(`playground/wasi-shim.js`, `fd_write`/`proc_exit`). `playground/test-execution.mjs`
+runs 15 example programs - including six language variants of fibonacci - and
+compares their output with the reference results from `ci/verify-wasm.py`.
+
 ## 10. Milestones
 
 1. `LanguagePack::from_json` + `canonical` moved into the library.

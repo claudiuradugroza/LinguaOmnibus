@@ -40,8 +40,15 @@ With the module and packs built:
 
 ```sh
 node playground/test-parity.mjs
+node playground/test-execution.mjs
 ```
 
 The parity harness compares the WASM module with the native `loc` CLI on every
-example (`check`, canonical AST, LIR) and every negative test (failure parity).
-It expects `impl/target/release/loc.exe` (or `loc`); override with `LOC_BIN`.
+`.lo` file in the repository (check, canonical AST, LIR and error codes),
+synthesizes a program for all 30 language packs, and checks the memory ABI.
+The execution harness compiles 15 example programs and runs them through the
+same WASI shim the page uses.
+
+The page's **Run** button executes the compiled program in a Web Worker
+(`worker.js` + `wasi-shim.js`), so an infinite loop cannot freeze the UI (it is
+stopped after 30 seconds).
