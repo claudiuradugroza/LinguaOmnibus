@@ -5,10 +5,27 @@
 #else
 #include <sched.h>
 #endif
-typedef struct { void *ptr; size_t size; int marked; } lo_gc_object;
+typedef struct { void *ptr; size_t size; int marked; uint32_t map; } lo_gc_object;
 static lo_gc_object *lo_gc_objects = 0;
 static size_t lo_gc_count = 0, lo_gc_capacity = 0;
-typedef struct { void *slot; size_t size; } lo_gc_root_slot;
+typedef struct { void *slot; size_t size; uint32_t map; } lo_gc_root_slot;
+
+/* Pointer maps (RFC-0006). Id 0 is conservative and handled separately. */
+typedef struct { uint32_t words; const uint8_t *bits; } lo_gc_map;
+static const uint8_t lo_gc_pointer_bits[] = { 1 };
+static const lo_gc_map lo_gc_maps[] = {
+    { 0, 0 },                  /* 0: conservative (special-cased) */
+    { 1, lo_gc_pointer_bits },  /* 1: one pointer word */
+    { 0, 0 },                  /* 2: leaf object, no pointer words */
+};
+#define LO_MAP_POINTER 1
+#define LO_MAP_LEAF 2
+#define LO_MAP_COUNT 3
+
+static const lo_gc_map *lo_gc_map_at(uint32_t id) {
+    return id < LO_MAP_COUNT ? &lo_gc_maps[id] : 0;
+}
+
 static lo_gc_root_slot *lo_gc_roots = 0;
 static size_t lo_gc_root_count = 0, lo_gc_root_capacity = 0;
 typedef struct { size_t start; } lo_gc_frame;
@@ -99,7 +116,7 @@ static void lo_gc_die(const char *message) {
     abort();
 }
 
-void *lo_alloc(size_t size, size_t align) {
+void *lo_alloc_typed(size_t size, size_t align, uint32_t map) {
     (void)align;
     lo_gc_acquire();
     if (size == 0) size = 1;
@@ -113,9 +130,14 @@ void *lo_alloc(size_t size, size_t align) {
     lo_gc_objects[lo_gc_count].ptr = ptr;
     lo_gc_objects[lo_gc_count].size = size;
     lo_gc_objects[lo_gc_count].marked = 0;
+    lo_gc_objects[lo_gc_count].map = map;
     lo_gc_count++;
     lo_gc_release();
     return ptr;
+}
+
+void *lo_alloc(size_t size, size_t align) {
+    return lo_alloc_typed(size, align, 0);
 }
 
 void lo_dealloc_any(void *ptr) {
@@ -144,7 +166,17 @@ void lo_gc_root_begin(void) {
     lo_gc_release();
 }
 
+static void lo_gc_root_add_typed_slot(void *slot, size_t size, uint32_t map);
+
 void lo_gc_root_add(void *slot, size_t size) {
+    lo_gc_root_add_typed_slot(slot, size, 0);
+}
+
+void lo_gc_root_add_typed(void *slot, uint32_t map) {
+    lo_gc_root_add_typed_slot(slot, 0, map);
+}
+
+static void lo_gc_root_add_typed_slot(void *slot, size_t size, uint32_t map) {
     lo_gc_acquire();
     if (lo_gc_root_count == lo_gc_root_capacity) {
         lo_gc_root_capacity = lo_gc_root_capacity ? lo_gc_root_capacity * 2 : 64;
@@ -153,6 +185,7 @@ void lo_gc_root_add(void *slot, size_t size) {
     }
     lo_gc_roots[lo_gc_root_count].slot = slot;
     lo_gc_roots[lo_gc_root_count].size = size;
+    lo_gc_roots[lo_gc_root_count].map = map;
     lo_gc_root_count++;
     lo_gc_release();
 }
@@ -217,13 +250,24 @@ void lo_gc_collect(void) {
     lo_gc_work_count = 0;
     for (size_t i = 0; i < lo_gc_root_count; i++) {
         char *slot = (char*)lo_gc_roots[i].slot;
-        size_t size = lo_gc_roots[i].size;
-        for (size_t offset = 0; offset < size; offset += sizeof(uintptr_t)) {
-            uintptr_t value = 0;
-            size_t chunk = size - offset;
-            if (chunk > sizeof(uintptr_t)) chunk = sizeof(uintptr_t);
-            memcpy(&value, slot + offset, chunk);
-            if (value) lo_gc_push(value);
+        uint32_t map_id = lo_gc_roots[i].map;
+        if (map_id == 0) {
+            size_t size = lo_gc_roots[i].size;
+            for (size_t offset = 0; offset < size; offset += sizeof(uintptr_t)) {
+                uintptr_t value = 0;
+                size_t chunk = size - offset;
+                if (chunk > sizeof(uintptr_t)) chunk = sizeof(uintptr_t);
+                memcpy(&value, slot + offset, chunk);
+                if (value) lo_gc_push(value);
+            }
+        } else if (lo_gc_map_at(map_id)) {
+            const lo_gc_map *map = lo_gc_map_at(map_id);
+            for (uint32_t word = 0; word < map->words; word++) {
+                if (((map->bits[word / 8] >> (word % 8)) & 1) == 0) continue;
+                uintptr_t value = 0;
+                memcpy(&value, slot + word * sizeof(uintptr_t), sizeof(value));
+                if (value) lo_gc_push(value);
+            }
         }
     }
     while (lo_gc_work_count > 0) {
@@ -233,10 +277,23 @@ void lo_gc_collect(void) {
         lo_gc_objects[index].marked = 1;
         uintptr_t base = (uintptr_t)lo_gc_objects[index].ptr;
         size_t size = lo_gc_objects[index].size;
-        for (size_t offset = 0; offset + sizeof(uintptr_t) <= size; offset += sizeof(uintptr_t)) {
-            uintptr_t value;
-            memcpy(&value, (void*)(base + offset), sizeof(value));
-            if (value) lo_gc_push(value);
+        uint32_t map_id = lo_gc_objects[index].map;
+        if (map_id == 0) {
+            for (size_t offset = 0; offset + sizeof(uintptr_t) <= size; offset += sizeof(uintptr_t)) {
+                uintptr_t value;
+                memcpy(&value, (void*)(base + offset), sizeof(value));
+                if (value) lo_gc_push(value);
+            }
+        } else if (lo_gc_map_at(map_id)) {
+            const lo_gc_map *map = lo_gc_map_at(map_id);
+            size_t limit = size / sizeof(uintptr_t);
+            if ((size_t)map->words < limit) limit = map->words;
+            for (size_t word = 0; word < limit; word++) {
+                if (((map->bits[word / 8] >> (word % 8)) & 1) == 0) continue;
+                uintptr_t value = 0;
+                memcpy(&value, (void*)(base + word * sizeof(uintptr_t)), sizeof(value));
+                if (value) lo_gc_push(value);
+            }
         }
     }
     for (size_t i = lo_gc_count; i-- > 0;) {

@@ -363,13 +363,14 @@ impl CBackend {
         );
         header.push_str(QUANTUM_RUNTIME_C);
         header.push_str(GC_RUNTIME_C);
-        // Route the string/option kernels' heap allocations through the GC.
-        header.push_str("#define malloc(size) lo_alloc((size), 8)\n");
+        // Strings and I/O buffers are leaf objects (no pointers inside).
+        header.push_str("#define malloc(size) lo_alloc_typed((size), 8, LO_MAP_LEAF)\n");
         header.push_str(STRING_RUNTIME_C);
         header.push_str("#undef malloc\n");
-        header.push_str("#define malloc(size) lo_alloc((size), 8)\n");
+        header.push_str("#define malloc(size) lo_alloc_typed((size), 8, LO_MAP_LEAF)\n");
         header.push_str(STRING_KERNELS_C);
         header.push_str("#undef malloc\n");
+        // Option/result payloads may hold pointers: stay conservative.
         header.push_str("#define malloc(size) lo_alloc((size), 8)\n");
         header.push_str(OPTION_RUNTIME_C);
         header.push_str("#undef malloc\n");
@@ -483,12 +484,17 @@ impl CBackend {
                     {
                         current_body.push_str("}\n\n");
                         let sanitized = self.sanitize_ident(&func_name);
-                        let param_names: Vec<String> = sig
+                        let params: Vec<(CType, String)> = sig
                             .params
                             .iter()
-                            .map(|(_, name)| self.sanitize_ident(name))
+                            .map(|(ty, name)| (ty.clone(), self.sanitize_ident(name)))
                             .collect();
-                        let body = instrument_roots(&current_body, &param_names);
+                        let body = instrument_roots(
+                            &current_body,
+                            &params,
+                            &ctx.struct_types,
+                            &ctx.values,
+                        );
                         functions.push(format!(
                             "// Function: {}\nstatic {} lo_{}({}) {{\n{}",
                             func_name,
@@ -522,7 +528,7 @@ impl CBackend {
 
         // Build final C source.
         let mut result = self.emit_header();
-        result.push_str("#define malloc(size) lo_alloc((size), 8)\n");
+        result.push_str("#define malloc(size) lo_alloc_typed((size), 8, LO_MAP_LEAF)\n");
         result.push_str(include_str!("../../../../stdlib/io/io_kernels.c"));
         result.push_str("\n#undef malloc\n");
         result.push('\n');
@@ -2050,7 +2056,12 @@ impl Backend for CBackend {
 
 /// Register a function's locals as GC roots: one frame per call, a root entry
 /// after each register declaration, and a frame pop before every return.
-fn instrument_roots(body: &str, params: &[String]) -> String {
+fn instrument_roots(
+    body: &str,
+    params: &[(CType, String)],
+    structs: &HashMap<String, Vec<(String, CType)>>,
+    values: &HashMap<String, CType>,
+) -> String {
     let mut out = String::new();
     for line in body.lines() {
         let trimmed = line.trim();
@@ -2065,20 +2076,59 @@ fn instrument_roots(body: &str, params: &[String]) -> String {
         out.push('\n');
         if trimmed == "entry:" {
             out.push_str("    lo_gc_root_begin();\n");
-            for name in params {
-                out.push_str(&format!("    lo_gc_root_add(&{name}, sizeof({name}));\n"));
+            for (ty, name) in params {
+                root_lines(name, ty, structs, &mut out);
             }
             out.push_str("    lo_gc_safepoint();\n");
         } else if is_label(trimmed) {
             // Park at block boundaries so a collection can stop the world.
             out.push_str("    lo_gc_safepoint();\n");
         } else if let Some(register) = declared_register(line) {
-            out.push_str(&format!(
-                "    lo_gc_root_add(&{register}, sizeof({register}));\n"
-            ));
+            match values.get(&register) {
+                Some(ty) => root_lines(&register, ty, structs, &mut out),
+                // Unknown type: stay conservative (never under-mark).
+                None => out.push_str(&format!(
+                    "    lo_gc_root_add(&{register}, sizeof({register}));\n"
+                )),
+            }
         }
     }
     out
+}
+
+/// Emit root registrations for one slot. Pointer words are registered with a
+/// precise descriptor; aggregates are walked field by field; anything whose
+/// layout we cannot describe stays conservative.
+fn root_lines(
+    name: &str,
+    ty: &CType,
+    structs: &HashMap<String, Vec<(String, CType)>>,
+    out: &mut String,
+) {
+    match ty {
+        CType::Str | CType::Ptr(_) | CType::Option(_) | CType::Result(_, _) => {
+            out.push_str(&format!(
+                "    lo_gc_root_add_typed(&{name}, LO_MAP_POINTER);\n"
+            ));
+        }
+        CType::Struct(struct_name) => match structs.get(struct_name) {
+            Some(fields) => {
+                for (field, field_ty) in fields {
+                    root_lines(&format!("{name}.{field}"), field_ty, structs, out);
+                }
+            }
+            None => out.push_str(&format!(
+                "    lo_gc_root_add(&{name}, sizeof({name}));\n"
+            )),
+        },
+        CType::Array(_, _) | CType::I64 | CType::Opaque | CType::Simd(_, _) => {
+            out.push_str(&format!(
+                "    lo_gc_root_add(&{name}, sizeof({name}));\n"
+            ));
+        }
+        // Scalars with no pointer representation do not need a root at all.
+        _ => {}
+    }
 }
 
 fn is_label(trimmed: &str) -> bool {
@@ -2226,11 +2276,32 @@ mod tests {
     #[test]
     fn test_instrument_roots() {
         let body = "    entry:\n\n    int32_t r1 = 0;\n    return;\n}\n";
-        let out = instrument_roots(body, &["symbol_1".to_string()]);
+        let params = vec![(CType::Str, "symbol_1".to_string())];
+        let mut values = HashMap::new();
+        values.insert("r1".to_string(), CType::I32);
+        let out = instrument_roots(body, &params, &HashMap::new(), &values);
         assert!(out.contains("lo_gc_root_begin();"));
-        assert!(out.contains("lo_gc_root_add(&symbol_1, sizeof(symbol_1));"));
-        assert!(out.contains("lo_gc_root_add(&r1, sizeof(r1));"));
+        assert!(out.contains("lo_gc_root_add_typed(&symbol_1, LO_MAP_POINTER);"));
+        assert!(!out.contains("&r1"));
         assert!(out.contains("lo_gc_root_end();\n    return;"));
         assert!(out.trim_end().ends_with("lo_gc_root_end();\n}"));
+    }
+
+    #[test]
+    fn test_instrument_roots_struct_fields() {
+        let mut structs = HashMap::new();
+        structs.insert(
+            "Holder".to_string(),
+            vec![
+                ("text".to_string(), CType::Str),
+                ("count".to_string(), CType::I32),
+            ],
+        );
+        let mut values = HashMap::new();
+        values.insert("r2".to_string(), CType::Struct("Holder".to_string()));
+        let body = "    entry:\n\n    Holder r2 = {0};\n    return;\n}\n";
+        let out = instrument_roots(body, &[], &structs, &values);
+        assert!(out.contains("lo_gc_root_add_typed(&r2.text, LO_MAP_POINTER);"));
+        assert!(!out.contains("&r2.count"));
     }
 }

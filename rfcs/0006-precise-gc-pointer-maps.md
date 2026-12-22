@@ -256,3 +256,10 @@ Runtime tests cover: an integer lookalike is retained by a conservative root
 but collected under a precise leaf map; pointer fields are traced while data
 words are ignored; cycles are collected when unreachable; descriptor lookup
 and defaults. Codegen still emits conservative maps; that is milestone 2.
+
+Milestone 2 is implemented for the C backend: string and I/O objects use a
+leaf descriptor, root slots carry a one-word pointer descriptor for
+string/reference/option/result values, struct locals are walked field by field,
+and scalar locals are not registered at all. Arrays and 64-bit opaque values
+remain conservative, as does the FFI fallback. The C GC kernel table mirrors
+the Rust runtime.
