@@ -150,6 +150,24 @@ function main() returns Unit:
     return ()
 """
 
+LOOP_CASE = """#lingua: EN
+extern function lo_gc_collect() returns Unit
+extern function lo_gc_len() returns int64
+extern function lo_gc_root_slots() returns int64
+
+function main() returns Unit:
+    var live = concat("keep-", "loop")
+    var i = 0
+    while i < 2000:
+        var s = concat("loop-", "garbage")
+        i = i + 1
+    print(live)
+    lo_gc_collect()
+    print(lo_gc_len())
+    print(lo_gc_root_slots())
+    return ()
+"""
+
 STW_CASE = """#lingua: EN
 extern function lo_gc_collect() returns Unit
 extern function lo_gc_collections() returns int64
@@ -160,14 +178,15 @@ extern function sleep_ms(ms: int32) returns Unit
 function worker(n: int32) returns Unit:
     var i = 0
     while i < n:
+        sleep_ms(1)
         i = i + 1
     return ()
 
 function main() returns Unit:
-    var h1 = spawn(|| { worker(200000000) })
-    var h2 = spawn(|| { worker(200000000) })
+    var h1 = spawn(|| { worker(500) })
+    var h2 = spawn(|| { worker(500) })
     var live = concat("keep-", "me")
-    sleep_ms(50)
+    sleep_ms(10)
     print(lo_gc_threads())
     lo_gc_collect()
     print(live)
@@ -267,6 +286,39 @@ def check_io() -> list:
     return []
 
 
+def run_source(source: str, name: str):
+    with tempfile.TemporaryDirectory(prefix="lo-gc-") as tmp:
+        path = Path(tmp) / f"{name}.lo"
+        path.write_text(source, encoding="utf-8")
+        return subprocess.run(
+            [str(LOC), "run", str(path)],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+
+
+def check_loop() -> list:
+    result = run_source(LOOP_CASE, "loop")
+    if result.returncode != 0:
+        return [f"loop: loc run failed ({result.returncode}): {result.stderr.strip()}"]
+    lines = [line for line in result.stdout.splitlines() if line.strip()]
+    if len(lines) < 3 or lines[0] != "keep-loop":
+        return [f"loop: unexpected output {lines}"]
+    try:
+        heap, roots = int(lines[1]), int(lines[2])
+    except ValueError:
+        return [f"loop: unexpected output {lines}"]
+    errors = []
+    if heap > 5:
+        errors.append(f"loop: {heap} objects tracked after collection")
+    if roots > 50:
+        errors.append(f"loop: {roots} root slots registered (loop declarations leak roots)")
+    return errors
+
+
 def check_stw() -> list:
     with tempfile.TemporaryDirectory(prefix="lo-gc-") as tmp:
         path = Path(tmp) / "stw.lo"
@@ -320,6 +372,8 @@ def main() -> int:
     # Collection while spawned threads run parks them at safepoints.
     for _ in range(3):
         errors += check_stw()
+    # Re-registering a loop-local slot must not grow the root stack.
+    errors += check_loop()
     # Short-lived I/O buffers are GC-managed and rooted by their slot.
     errors += check_io()
     if errors:

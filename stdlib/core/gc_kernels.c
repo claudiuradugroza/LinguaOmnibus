@@ -8,6 +8,7 @@
 #include <windows.h>
 #else
 #include <sched.h>
+#include <time.h>
 #endif
 typedef struct { void *ptr; size_t size; int marked; uint32_t map; } lo_gc_object;
 static lo_gc_object *lo_gc_objects = 0;
@@ -127,6 +128,16 @@ static void lo_gc_yield(void) {
 #endif
 }
 
+static uint64_t lo_gc_now_ms(void) {
+#ifdef _WIN32
+    return (uint64_t)GetTickCount64();
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
+#endif
+}
+
 void lo_gc_safepoint(void);
 
 /* Called by a spawned thread when it enters/leaves Lingua Omnibus code. */
@@ -229,6 +240,15 @@ void lo_gc_root_add_typed(void *slot, uint32_t map) {
 
 static void lo_gc_root_add_typed_slot(void *slot, size_t size, uint32_t map) {
     lo_gc_acquire();
+    /* A slot declared inside a loop is registered on every iteration; keep
+     * one entry per frame so the root stack stays bounded. */
+    size_t frame_start = lo_gc_frame_count ? lo_gc_frames[lo_gc_frame_count - 1].start : 0;
+    for (size_t i = frame_start; i < lo_gc_root_count; i++) {
+        if (lo_gc_roots[i].slot == slot && lo_gc_roots[i].map == map) {
+            lo_gc_release();
+            return;
+        }
+    }
     if (lo_gc_root_count == lo_gc_root_capacity) {
         lo_gc_root_capacity = lo_gc_root_capacity ? lo_gc_root_capacity * 2 : 64;
         lo_gc_roots = (lo_gc_root_slot*)realloc(lo_gc_roots, lo_gc_root_capacity * sizeof(lo_gc_root_slot));
@@ -248,9 +268,9 @@ void lo_gc_root_end(void) {
     lo_gc_release();
 }
 
-size_t lo_gc_root_slots(void) {
+int64_t lo_gc_root_slots(void) {
     lo_gc_acquire();
-    size_t count = lo_gc_root_count;
+    int64_t count = (int64_t)lo_gc_root_count;
     lo_gc_release();
     return count;
 }
@@ -288,12 +308,13 @@ void lo_gc_collect(void) {
     lo_gc_release();
 
     long spins = 0;
+    uint64_t deadline = lo_gc_now_ms() + 250;
     for (;;) {
         lo_gc_acquire();
         long parked = lo_gc_threads_parked;
         lo_gc_release();
         if (parked >= expected) break;
-        if (spins++ > 100000) {
+        if (lo_gc_now_ms() > deadline || spins++ > 10000000) {
             lo_gc_acquire();
             lo_gc_stop_requested = 0;
             lo_gc_running = 0;
