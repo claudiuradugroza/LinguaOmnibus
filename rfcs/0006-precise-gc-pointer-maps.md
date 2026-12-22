@@ -240,3 +240,19 @@ payloads are described by their static map.
 4. x86_64 backend parity.
 5. Remove conservative scanning for compiler-generated data; keep FFI
    fallback; update SPEC-04 implementation notes.
+
+## 13. Implementation update (2026-12-22)
+
+Milestone 1 is implemented in `impl/runtime/src/lib.rs`:
+
+- `GcMap` (bitmask descriptor) and `register_gc_map` (id registry);
+- `lo_gc_root_push_typed(slots, maps, count)` with the conservative
+  `lo_gc_root_push` kept for FFI;
+- `lo_alloc_typed(size, align, map_id)`;
+- precise marking that follows only descriptor-marked words, with the
+  conservative fallback for map id 0.
+
+Runtime tests cover: an integer lookalike is retained by a conservative root
+but collected under a precise leaf map; pointer fields are traced while data
+words are ignored; cycles are collected when unreachable; descriptor lookup
+and defaults. Codegen still emits conservative maps; that is milestone 2.

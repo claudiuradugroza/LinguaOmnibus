@@ -46,25 +46,114 @@ fn gc_heap() -> &'static Mutex<GcHeap> {
     GC_HEAP.get_or_init(|| Mutex::new(GcHeap::new()))
 }
 
-/// Registered root frames: each frame holds the addresses of stack slots that
-/// may contain heap pointers. Codegen pushes one frame per live scope.
-static GC_ROOTS: OnceLock<Mutex<Vec<Vec<usize>>>> = OnceLock::new();
+/// Pointer-map descriptor for a heap object or a root slot (RFC-0006).
+/// `bits[i / 8] & (1 << (i % 8))` says whether word `i` holds a pointer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GcMap {
+    words: usize,
+    bits: Vec<u8>,
+}
 
-fn gc_roots() -> &'static Mutex<Vec<Vec<usize>>> {
+impl GcMap {
+    /// A map covering `words` words with no pointer words.
+    pub fn leaf(words: usize) -> Self {
+        Self {
+            words,
+            bits: vec![0; words.div_ceil(8)],
+        }
+    }
+
+    /// A map where the given word offsets are pointers.
+    pub fn from_offsets(words: usize, offsets: &[usize]) -> Self {
+        let mut map = Self::leaf(words);
+        for &offset in offsets {
+            if offset < words {
+                map.bits[offset / 8] |= 1 << (offset % 8);
+            }
+        }
+        map
+    }
+
+    pub fn words(&self) -> usize {
+        self.words
+    }
+
+    pub fn is_pointer_word(&self, word: usize) -> bool {
+        word < self.words && (self.bits[word / 8] >> (word % 8)) & 1 == 1
+    }
+}
+
+pub type GcMapId = u32;
+
+/// Id 0 scans every word conservatively (FFI/unknown data).
+pub const GC_MAP_CONSERVATIVE: GcMapId = 0;
+
+static GC_MAPS: OnceLock<Mutex<Vec<GcMap>>> = OnceLock::new();
+
+fn gc_maps() -> &'static Mutex<Vec<GcMap>> {
+    GC_MAPS.get_or_init(|| Mutex::new(vec![GcMap::leaf(0)]))
+}
+
+/// Register a descriptor and return its id. Descriptors are never removed.
+pub fn register_gc_map(map: GcMap) -> GcMapId {
+    let mut maps = gc_maps().lock().unwrap();
+    maps.push(map);
+    (maps.len() - 1) as GcMapId
+}
+
+fn gc_map(id: GcMapId) -> Option<GcMap> {
+    gc_maps().lock().unwrap().get(id as usize).cloned()
+}
+
+#[derive(Clone, Copy)]
+struct RootSlot {
+    address: usize,
+    map: GcMapId,
+}
+
+/// Registered root frames: each frame holds the addresses of stack slots and
+/// the descriptor describing which words in them are pointers.
+static GC_ROOTS: OnceLock<Mutex<Vec<Vec<RootSlot>>>> = OnceLock::new();
+
+fn gc_roots() -> &'static Mutex<Vec<Vec<RootSlot>>> {
     GC_ROOTS.get_or_init(|| Mutex::new(Vec::new()))
 }
 
-/// Register `count` stack slots as GC roots. Each element of `slots` is the
-/// address of a pointer-sized variable (a `void**` from C). Must be paired
-/// with `lo_gc_root_pop`.
+fn push_root_frame(slots: *const usize, maps: *const GcMapId, count: usize) {
+    let mut frame = Vec::with_capacity(count);
+    if count > 0 && !slots.is_null() {
+        let addresses = unsafe { std::slice::from_raw_parts(slots, count) };
+        let map_ids = if maps.is_null() {
+            None
+        } else {
+            Some(unsafe { std::slice::from_raw_parts(maps, count) })
+        };
+        for (index, &address) in addresses.iter().enumerate() {
+            frame.push(RootSlot {
+                address,
+                map: map_ids.map(|ids| ids[index]).unwrap_or(GC_MAP_CONSERVATIVE),
+            });
+        }
+    }
+    gc_roots().lock().unwrap().push(frame);
+}
+
+/// Register `count` stack slots as conservative GC roots. Each element of
+/// `slots` is the address of a pointer-sized variable (a `void**` from C).
+/// Must be paired with `lo_gc_root_pop`.
 #[no_mangle]
 pub extern "C" fn lo_gc_root_push(slots: *const usize, count: usize) {
-    let frame = if count == 0 || slots.is_null() {
-        Vec::new()
-    } else {
-        unsafe { std::slice::from_raw_parts(slots, count) }.to_vec()
-    };
-    gc_roots().lock().unwrap().push(frame);
+    push_root_frame(slots, std::ptr::null(), count);
+}
+
+/// Register `count` stack slots with one descriptor id per slot.
+#[no_mangle]
+pub extern "C" fn lo_gc_root_push_typed(
+    slots: *const usize,
+    maps: *const GcMapId,
+    count: usize,
+) {
+    push_root_frame(slots, maps, count);
 }
 
 /// Drop the most recently registered root frame.
@@ -83,10 +172,15 @@ pub extern "C" fn lo_gc_root_count() -> usize {
     gc_roots().lock().unwrap().iter().map(Vec::len).sum()
 }
 
-/// Heap allocation (Box<T> backend). Every allocation is tracked by the GC
-/// heap so `lo_gc_collect` can sweep unreachable objects.
+/// Heap allocation with a conservative descriptor (FFI/unknown data).
 #[no_mangle]
 pub unsafe fn lo_alloc(size: usize, align: usize) -> *mut u8 {
+    lo_alloc_typed(size, align, GC_MAP_CONSERVATIVE)
+}
+
+/// Heap allocation with an explicit pointer map (RFC-0006).
+#[no_mangle]
+pub unsafe fn lo_alloc_typed(size: usize, align: usize, map: GcMapId) -> *mut u8 {
     let layout = Layout::from_size_align(size, align).unwrap_or_else(|_| {
         eprintln!("PANIC: invalid allocation layout");
         std::process::abort();
@@ -101,6 +195,7 @@ pub unsafe fn lo_alloc(size: usize, align: usize) -> *mut u8 {
     heap.sizes.push(size);
     heap.aligns.push(align);
     heap.marked.push(false);
+    heap.maps.push(map);
     ptr
 }
 
@@ -118,6 +213,7 @@ pub unsafe fn lo_dealloc(ptr: *mut u8, size: usize, align: usize) {
             heap.sizes.remove(pos);
             heap.aligns.remove(pos);
             heap.marked.remove(pos);
+            heap.maps.remove(pos);
         }
     }
     alloc::dealloc(ptr, layout);
@@ -139,22 +235,37 @@ pub extern "C" fn lo_gc_collect() {
     heap.sweep();
 }
 
-/// Conservative mark phase: seed the worklist with every pointer-sized value
-/// found in a registered root slot, then scan each newly marked object's words
-/// for further pointers. Interior pointers mark their containing object.
-fn mark_reachable(heap: &mut GcHeap, roots: &[Vec<usize>]) {
+/// Mark phase: seed the worklist from the registered roots using each slot's
+/// descriptor (conservative for id 0), then follow only the pointer words of
+/// each marked object's descriptor (RFC-0006). Objects without a descriptor
+/// fall back to the conservative word scan.
+fn mark_reachable(heap: &mut GcHeap, roots: &[Vec<RootSlot>]) {
+    let word = std::mem::size_of::<usize>();
     let mut worklist: Vec<usize> = Vec::new();
     for frame in roots {
-        for &slot in frame {
-            // SAFETY: the code that registered the slot guarantees it is a
-            // live, pointer-sized variable for as long as the frame exists.
-            let value = unsafe { *(slot as *const usize) };
-            if value != 0 {
-                worklist.push(value);
+        for slot in frame {
+            let base = slot.address;
+            if slot.map == GC_MAP_CONSERVATIVE || gc_map(slot.map).is_none() {
+                // SAFETY: the code that registered the slot guarantees it is a
+                // live, pointer-sized variable for as long as the frame exists.
+                let value = unsafe { *(base as *const usize) };
+                if value != 0 {
+                    worklist.push(value);
+                }
+            } else if let Some(map) = gc_map(slot.map) {
+                for index in 0..map.words() {
+                    if !map.is_pointer_word(index) {
+                        continue;
+                    }
+                    // SAFETY: the descriptor says this word is a live pointer.
+                    let value = unsafe { *((base + index * word) as *const usize) };
+                    if value != 0 {
+                        worklist.push(value);
+                    }
+                }
             }
         }
     }
-    let word = std::mem::size_of::<usize>();
     while let Some(address) = worklist.pop() {
         let Some(index) = heap.object_index(address) else {
             continue;
@@ -165,14 +276,32 @@ fn mark_reachable(heap: &mut GcHeap, roots: &[Vec<usize>]) {
         heap.marked[index] = true;
         let base = heap.objects[index] as usize;
         let size = heap.sizes[index];
-        let mut offset = 0;
-        while offset + word <= size {
-            // SAFETY: offset is within the allocation, word-aligned.
-            let value = unsafe { *((base + offset) as *const usize) };
-            if value != 0 {
-                worklist.push(value);
+        let map_id = heap.maps[index];
+        match gc_map(map_id) {
+            Some(map) if map_id != GC_MAP_CONSERVATIVE => {
+                let limit = map.words().min(size / word);
+                for pointer_word in 0..limit {
+                    if !map.is_pointer_word(pointer_word) {
+                        continue;
+                    }
+                    // SAFETY: descriptor-marked word inside the allocation.
+                    let value = unsafe { *((base + pointer_word * word) as *const usize) };
+                    if value != 0 {
+                        worklist.push(value);
+                    }
+                }
             }
-            offset += word;
+            _ => {
+                let mut offset = 0;
+                while offset + word <= size {
+                    // SAFETY: offset is within the allocation, word-aligned.
+                    let value = unsafe { *((base + offset) as *const usize) };
+                    if value != 0 {
+                        worklist.push(value);
+                    }
+                    offset += word;
+                }
+            }
         }
     }
 }
@@ -363,6 +492,7 @@ pub struct GcHeap {
     pub sizes: Vec<usize>,
     pub aligns: Vec<usize>,
     pub marked: Vec<bool>,
+    pub maps: Vec<GcMapId>,
 }
 
 // SAFETY: the heap is only ever accessed while holding the GC_HEAP mutex,
@@ -372,12 +502,22 @@ unsafe impl Send for GcHeap {}
 
 impl GcHeap {
     pub fn new() -> Self {
-        GcHeap { objects: Vec::new(), sizes: Vec::new(), aligns: Vec::new(), marked: Vec::new() }
+        GcHeap {
+            objects: Vec::new(),
+            sizes: Vec::new(),
+            aligns: Vec::new(),
+            marked: Vec::new(),
+            maps: Vec::new(),
+        }
     }
 
-    /// Raw allocation tracked by this heap. Equivalent to a tracked
-    /// `lo_alloc` on the global heap; kept for direct use of a local heap.
+    /// Raw allocation tracked by this heap with a conservative descriptor.
     pub fn alloc(&mut self, size: usize, align: usize) -> *mut u8 {
+        self.alloc_typed(size, align, GC_MAP_CONSERVATIVE)
+    }
+
+    /// Raw allocation tracked by this heap with an explicit descriptor.
+    pub fn alloc_typed(&mut self, size: usize, align: usize, map: GcMapId) -> *mut u8 {
         let layout = Layout::from_size_align(size, align).unwrap_or_else(|_| {
             eprintln!("PANIC: invalid allocation layout");
             std::process::abort();
@@ -391,6 +531,7 @@ impl GcHeap {
         self.sizes.push(size);
         self.aligns.push(align);
         self.marked.push(false);
+        self.maps.push(map);
         ptr
     }
 
@@ -422,6 +563,7 @@ impl GcHeap {
                 self.sizes.remove(i);
                 self.aligns.remove(i);
                 self.marked.remove(i);
+                self.maps.remove(i);
             } else {
                 self.marked[i] = false;
                 i += 1;
@@ -568,5 +710,95 @@ mod tests {
         lo_gc_collect();
         assert_eq!(lo_gc_len(), 0);
         lo_gc_root_pop();
+    }
+
+    #[test]
+    fn gc_maps_register_and_describe_words() {
+        let _guard = gc_test_guard();
+        let map = GcMap::from_offsets(3, &[1]);
+        assert!(map.is_pointer_word(1));
+        assert!(!map.is_pointer_word(0));
+        assert!(!map.is_pointer_word(3));
+        let id = register_gc_map(map.clone());
+        assert_ne!(id, GC_MAP_CONSERVATIVE);
+        assert_eq!(gc_map(id), Some(map));
+    }
+
+    #[test]
+    fn gc_precise_root_ignores_integer_lookalike() {
+        let _guard = gc_test_guard();
+        unsafe {
+            let object = lo_alloc(16, 8);
+            let mut slot = object as usize;
+            let map = register_gc_map(GcMap::leaf(1));
+            let slots = [&mut slot as *mut usize as usize];
+            let maps = [map];
+            lo_gc_root_push_typed(slots.as_ptr(), maps.as_ptr(), 1);
+            lo_gc_collect();
+            assert_eq!(lo_gc_len(), 0, "a precise leaf map must not retain the object");
+            lo_gc_root_pop();
+        }
+    }
+
+    #[test]
+    fn gc_conservative_root_retains_integer_lookalike() {
+        let _guard = gc_test_guard();
+        unsafe {
+            let object = lo_alloc(16, 8);
+            let mut slot = object as usize;
+            let slots = [&mut slot as *mut usize as usize];
+            lo_gc_root_push(slots.as_ptr(), 1);
+            lo_gc_collect();
+            assert_eq!(lo_gc_len(), 1, "the conservative scan keeps the lookalike");
+            lo_gc_root_pop();
+            lo_gc_collect();
+            assert_eq!(lo_gc_len(), 0);
+        }
+    }
+
+    #[test]
+    fn gc_precise_object_map_traces_only_pointer_words() {
+        let _guard = gc_test_guard();
+        unsafe {
+            let object_map = register_gc_map(GcMap::from_offsets(2, &[0]));
+            let a = lo_alloc_typed(16, 8, object_map);
+            let b = lo_alloc(16, 8);
+            let c = lo_alloc(16, 8);
+            *(a as *mut usize) = b as usize; // pointer word
+            *((a as *mut usize).add(1)) = c as usize; // data word
+
+            let mut root = a;
+            let root_map = register_gc_map(GcMap::from_offsets(1, &[0]));
+            let slots = [&mut root as *mut *mut u8 as usize];
+            let maps = [root_map];
+            lo_gc_root_push_typed(slots.as_ptr(), maps.as_ptr(), 1);
+            lo_gc_collect();
+            assert_eq!(lo_gc_len(), 2, "a and its pointer field b survive; c does not");
+            lo_gc_root_pop();
+            lo_gc_collect();
+            assert_eq!(lo_gc_len(), 0);
+        }
+    }
+
+    #[test]
+    fn gc_collects_cycles() {
+        let _guard = gc_test_guard();
+        unsafe {
+            let map = register_gc_map(GcMap::from_offsets(1, &[0]));
+            let a = lo_alloc_typed(16, 8, map);
+            let b = lo_alloc_typed(16, 8, map);
+            *(a as *mut usize) = b as usize;
+            *(b as *mut usize) = a as usize;
+
+            let mut root = a;
+            let slots = [&mut root as *mut *mut u8 as usize];
+            let maps = [map];
+            lo_gc_root_push_typed(slots.as_ptr(), maps.as_ptr(), 1);
+            lo_gc_collect();
+            assert_eq!(lo_gc_len(), 2, "the cycle is reachable from the root");
+            lo_gc_root_pop();
+            lo_gc_collect();
+            assert_eq!(lo_gc_len(), 0, "an unreachable cycle is collected");
+        }
     }
 }
