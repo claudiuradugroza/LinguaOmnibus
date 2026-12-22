@@ -33,6 +33,14 @@ mirror  = "file:///srv/lopm-mirror"
 
 TOOL-005. Tooling MUST function offline-first (Principle 6): all operations MUST work with vendor/ directory or local cache, no network required.
 
+TOOL-011. A registry MUST serve a package at `GET /packages/{name}/{version}` as `application/tar+gzip`. `{name}` and `{version}` MUST each be a single path segment made of `[A-Za-z0-9._+-]`; `.` and `..` are forbidden.
+
+TOOL-012. A registry MAY accept publishes at `PUT /packages/{name}/{version}` with the package as the request body. When the package was signed, the registry MUST return that signature as the `X-LOPM-Signature` response header on subsequent downloads.
+
+TOOL-013. A registry SHOULD expose `GET /index.json` as `{"packages":[{"name":"...","versions":["..."]}]}`. The special version `latest` MUST resolve to the highest published version, or 404 when the package has none.
+
+TOOL-014. When a registry requires authentication for publishes, clients MUST send `Authorization: Bearer <token>` and unauthenticated publishes MUST be rejected with 401.
+
 TOOL-006. loc MUST: build, check, run, emit LIR (loc emit-lir), dump AST (loc dump-ast --canonical per GRAM-054).
 
 TOOL-007. lolsp MUST provide: autocomplete, goto definition, hover (type info), diagnostics (using LEX-013 error recovery, MEM/EFF error codes).
@@ -102,6 +110,7 @@ Minimum required at spec-0.1. Every file carries a # covers: TOOL-NNN header per
 |------|-----------|
 | TOOL-001 … TOOL-005 | conformance/tool/001/toolchain.lo |
 | TOOL-006 … TOOL-010 | conformance/tool/010/tool_contracts.lo |
+| TOOL-011 … TOOL-014 | ci/verify-registry.py (reference registry + lopm publish/install) |
 
 6. Interactions with other sections
 
@@ -126,5 +135,6 @@ Q3. Cross-compilation. How does loc cross-compile for ARM64 from x86_64? Proposa
 | Version | Date | Summary |
 |---------|------|---------|
 | 0.1 | 2026-11-20 | Initial draft. Defines toolchain tools, CONV-034 declaration, lopm registry modes, offline-first, CLI contracts. |
+| 0.1 | 2026-12-22 | Added the registry HTTP layout (TOOL-011…014) and the reference `loregistry` server. |
 
 End of SPEC-09 (spec-0.1).

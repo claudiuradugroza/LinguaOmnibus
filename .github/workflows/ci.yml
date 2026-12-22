@@ -77,6 +77,12 @@ jobs:
         run: python ci/verify-capabilities.py
       - name: Validate lofmt / lopm / lolsp
         run: python ci/verify-tools.py
+      - name: Build loregistry
+        run: cargo build --release --manifest-path impl/loregistry/Cargo.toml
+      - name: Run loregistry unit tests
+        run: cargo test --release --manifest-path impl/loregistry/Cargo.toml
+      - name: Validate registry publish/install
+        run: python ci/verify-registry.py
       - name: Build lodoc
         run: cargo build --release --manifest-path impl/lodoc/Cargo.toml
       - name: Validate lodoc

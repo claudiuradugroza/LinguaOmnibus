@@ -35,7 +35,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | ARM64 scalar emission | Partial | Scalar emission only | Yes (instruction patterns; clang `-c` where target available; no QEMU/cross-linker; rejects arrays/floats/quantum; not runnable) |
 | RISC-V scalar emission | Partial | Scalar emission only | Yes (instruction patterns; clang `-c` where target available; no QEMU/cross-linker; rejects arrays/floats/quantum; not runnable) |
 | PowerPC64 native emission | Partial | Scalar emission only | Yes (verify-powerpc.py; 38 checks; no PowerPC toolchain/QEMU; verified instruction patterns) |
-| Package manager (lopm) | Yes | Partial | Yes (local; remote registry no) |
+| Package manager (lopm) | Yes | Partial | Yes (local + HTTP registry; reference server in `impl/loregistry`) |
 | LSP (lolsp) | Yes | Partial | Yes (end-to-end tested) |
 | Runtime (GC, alloc) | Yes | Partial | No |
 | Pons framework | Yes (design) | Partial | No |
@@ -111,6 +111,7 @@ Notes:
 | lofmt (formatter) | ⚠️ Safe formatting + `--check` + `--ast` (re-parse verify); leading indentation preserved |
 | lodoc (doc generator) | ✅ Implemented (LEX-084 + LEX-085; `///` + `/** */`; fn/struct/enum/interface/impl; Markdown; `--output`; `--preserve-bidi`; BOM-free UTF-8; e2e tested) |
 | lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install/keygen/verify; local packaging + vendor + Ed25519 signing; HTTP registry client; end-to-end tested) |
+| loregistry (reference registry) | ✅ Implemented (HTTP `GET`/`PUT /packages/{name}/{version}`, `X-LOPM-Signature`, `/index.json`, `latest`, optional bearer token; unit tests + `lopm publish`→`install` e2e) |
 | lolsp (language server) | ⚠️ Implemented subset (diagnostics; completion; hover; definition; formatting; rename + prepareRename; end-to-end tested) |
 | runtime | ⚠️ Partial (panic handler, alloc/dealloc tracked by a mark-and-sweep GC heap with exported `lo_gc_collect`/`lo_gc_mark`, threading via FFI; generated code does not yet emit root marking) |
 | C backend | ✅ Functional for supported core (x86_64 via clang) |
@@ -152,7 +153,9 @@ Notes:
 6. **Async/await/spawn use real OS threads.** `spawn(closure)` creates an OS thread running the closure concurrently (via `spawn_thread`); `await`/`join()` waits via `join_thread` and returns its result. `async` auto-carries `[IO]`; `await` requires async (E0201). Spawn closures are checked for `'static` captures (E0301_non_static_spawn) and Send captures (E0302_non_send_spawn); there is no scheduler or async I/O suspension.
 7. **21 language packs** have translated keywords only.
 8. **Type checker, canonical AST, and LIR** remain partial.
-9. **`lopm test`, lolsp code-action refactors, and a hosted package registry** are not implemented (lopm has an HTTP registry client and opt-in Ed25519 package signing; there is no registry server).
+9. **`lopm test`, lolsp code-action refactors, and a hosted public registry**
+   are not implemented. `impl/loregistry` is a reference HTTP registry
+   (publish/install end-to-end tested), but it is not deployed publicly.
 10. **QASM is not integrated into `loc build`.** `--backend qasm3` currently
     selects the C backend; use the `qasm3` tool on `emit-lir` output.
 11. **No byte-identical machine-code guarantee.** Only normalized LIR structure

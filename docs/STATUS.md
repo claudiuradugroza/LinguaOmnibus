@@ -50,6 +50,7 @@ check requires `clang` as the assembler/linker driver.
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | Capability checking (SPEC-11) | `verify-capabilities.py` | sandbox + grants, lopm.toml, CLI, effect↔capability map, E0401 |
 | lofmt / lopm / lolsp | `verify-tools.py` | formatting + `--check` + `--ast`; package init/check/publish/install/keygen/verify (Ed25519 signing); LSP diagnostics/completion/hover/definition/formatting/rename; 63 checks |
+| Registry publish/install | `verify-registry.py` | `loregistry` HTTP server + `lopm publish`/`install`; Ed25519 signature verified; vendor extraction |
 | linguadb | `verify-linguadb.py` + `cargo test` | embedded persistent tables; WHERE; type checks; update/delete; Unicode; restart; ACID tx rollback/commit; concurrency; format; CLI |
 | lodoc | `verify-lodoc.py` + `cargo test` | `///` + `/** */`; rendering; `--output`; `--preserve-bidi`; Bidi strip; BOM-free UTF-8; multi-language keyword; no-docs |
 | macros | `verify-macros.py` | `macro` + `name!`; expression + block bodies; nested; shadowing; arity; unknown; recursion; C/LLVM/x86_64 |
@@ -73,7 +74,8 @@ check requires `clang` as the assembler/linker driver.
 | ARM64 scalar emission | ✅ Implemented (not runnable) | AArch64 AAPCS64; `clang -c` syntax checks where target available; no QEMU/cross-linker |
 | RISC-V scalar emission | ✅ Implemented (not runnable) | RV64 LP64; `clang -c` syntax checks where target available; no QEMU/cross-linker |
 | PowerPC64 scalar emission | ✅ Implemented (not runnable) | ELFv2; instruction patterns verified; no PowerPC toolchain/QEMU |
-| Package manager (lopm) | ⚠️ Partial | Local packaging + vendor + Ed25519 signing (keygen/verify); HTTP registry client; no hosted registry server; `publish` stages locally by default |
+| Package manager (lopm) | ⚠️ Partial | Local packaging + vendor + Ed25519 signing (keygen/verify); HTTP registry client; reference registry server in `impl/loregistry` (no public deployment); `publish` stages locally by default |
+| Registry (loregistry) | ✅ Implemented | `GET`/`PUT /packages/{name}/{version}`, `X-LOPM-Signature`, `/index.json`, `latest`, optional bearer token; unit tests + end-to-end publish/install |
 | LSP (lolsp) | ⚠️ Partial | Diagnostics, completion, hover, definition, formatting, rename (+prepareRename); no code-action refactors |
 | Runtime (GC, alloc) | ⚠️ Partial | Panic handler, alloc/dealloc tracked by a mark-and-sweep GC heap (`lo_gc_collect`/`lo_gc_mark` exported), threading via FFI; generated code does not yet emit root marking |
 | Pons framework | ⚠️ Partial | Design exists; implementation incomplete |

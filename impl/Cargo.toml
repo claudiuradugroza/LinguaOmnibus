@@ -7,6 +7,7 @@ members = [
     "lofmt",
     "lodoc",
     "lopm",
+    "loregistry",
     "lolsp",
     "backends",
     "qasm3",

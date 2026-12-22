@@ -299,6 +299,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | loc (compiler) | ✅ Functional | build, run, check, dump-ast, emit-lir |
 | lotest (test runner) | ✅ Functional | 157 tests (119 conformance + 38 negative), all passing |
 | lopm (package manager) | ✅ Implemented subset | `init`, `check`, `list`, `version`, `publish`, `install`, `keygen`, `verify`. `check`: loc.toml `[package]`, name, semver, BOM-free UTF-8, `.lo` `#lingua`. `publish`: verified local package staging `.lopm-packages/name-version/` with `CHECKSUMS.sha256` + Ed25519 signature; HTTP registry upload (tar.gz + `X-LOPM-Signature`). `install`: local directory → `vendor/`, verifying checksums and signatures (fail closed), `--vendor`/`--offline`, `--pubkey`, `list`. `lopm test` not implemented. End-to-end tested. |
+| loregistry (reference registry) | ✅ Implemented | HTTP registry for lopm: `GET`/`PUT /packages/{name}/{version}`, `X-LOPM-Signature` propagation, `/index.json`, `latest` resolution, optional bearer token for publishes. End-to-end tested with `lopm publish` → `lopm install` (signature verified). |
 | lolsp (language server) | ✅ Implemented subset | JSON-RPC (Content-Length); diagnostics; completion (keywords + builtins + std.string/std.db + async/match/spawn); hover (builtins + local fn/var + keyword); definition (fn/var/struct/enum); full-document formatting; rename + prepareRename (whole-document, word-boundary, Unicode-aware); shutdown. Real-time incremental sync is full-document sync; no code-action refactors; end-to-end tested. |
 | lofmt (formatter) | ✅ Safe formatting + `--check` + `--ast` | Trailing whitespace, leading/trailing blank lines, final newline, CRLF→LF. Leading indentation untouched. `--ast` verifies source + output re-parse. |
 | lodoc (doc generator) | ✅ Implemented | `///` + `/** */` doc-comments (LEX-084) attached to fn/struct/enum/interface/impl/const/var (multi-language keywords best-effort); Markdown rendering; `--output`; `--preserve-bidi` (LEX-085 Bidi strip by default); BOM-free UTF-8; `pub`, `async`, `extern`. Required public `///` per STD-008 can now be rendered. |
@@ -452,6 +453,7 @@ LinguaOmnibus/
 │   ├── lofmt/               Formatter
 │   ├── lodoc/               Doc generator
 │   ├── lopm/                Package manager
+│   ├── loregistry/          Reference package registry
 │   ├── lolsp/               Language server
 │   ├── runtime/             Minimal runtime
 │   ├── backends/            C, x86_64, WASM, OpenQASM

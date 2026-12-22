@@ -1,0 +1,16 @@
+[package]
+name = "loregistry"
+version = "0.1.0-rc2"
+edition = "2021"
+description = "Reference Lingua Omnibus package registry (lopm HTTP protocol)"
+
+[lib]
+name = "loregistry"
+path = "src/lib.rs"
+
+[[bin]]
+name = "loregistry"
+path = "src/main.rs"
+
+[dev-dependencies]
+ureq = "2"
