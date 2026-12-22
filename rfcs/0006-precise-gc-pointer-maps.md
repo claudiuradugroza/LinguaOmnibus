@@ -267,5 +267,10 @@ the Rust runtime.
 Milestone 3 is implemented for LLVM: each SSA definition is stored in a shadow
 slot and registered with its descriptor (one pointer word for pointer-bearing
 values, conservative for 64-bit opaque values, nothing for scalars); helper
-string allocations are leaf objects. The x86_64 whole-frame region remains
-conservative (milestone 4).
+string allocations are leaf objects.
+
+Milestone 4 is implemented for x86_64: every LIR slot is registered
+individually with its descriptor (pointer, conservative for integers/unknown
+values, or skipped for scalars), and array regions are registered
+conservatively when their element type can hold pointers. The whole-frame
+region is gone.

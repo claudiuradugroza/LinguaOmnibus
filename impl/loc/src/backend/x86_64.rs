@@ -245,12 +245,10 @@ impl X86_64Backend {
                 st.reg_ty.insert(norm(pname), ty.clone());
             }
 
-            // Register the whole frame as a conservative GC root region. Every
-            // LIR value already lives in a stack slot, so this covers them all.
+            // Register roots per slot once the body has been lowered (see
+            // frame_root_registrations); the insertion point is right here.
             asm.push_str("    call lo_gc_root_begin\n");
-            asm.push_str(&format!("    mov {}, rsp\n", ARG_REGS[0]));
-            asm.push_str(&format!("    mov {}, {}\n", ARG_REGS[1], FRAME_SIZE));
-            asm.push_str("    call lo_gc_root_add\n");
+            let root_insert_at = asm.len();
 
             while i < lines.len() {
                 let instr = lines[i].trim();
@@ -268,6 +266,11 @@ impl X86_64Backend {
                 }
                 self.emit_instr(&mut asm, &mut st, instr, &mut strings, &info)?;
             }
+
+            // Typed root registration for every pointer-bearing slot (the
+            // prologue was already emitted, so splice it in after the begin).
+            let roots = frame_root_registrations(&st);
+            asm.insert_str(root_insert_at, &roots);
 
             // Fallback terminator for blocks that fall through.
             asm.push_str("    call lo_gc_root_end\n");
@@ -1217,6 +1220,41 @@ fn decode_lir_escapes(raw: &str) -> Vec<u8> {
     out
 }
 
+/// Root registrations for one function frame. Pointer slots use the one-word
+/// pointer map; integer/unknown slots stay conservative; scalar slots are not
+/// registered. Array regions are registered conservatively when their element
+/// type may hold pointers.
+fn frame_root_registrations(st: &FnState) -> String {
+    let mut out = String::new();
+    let mut slots: Vec<(i32, &String)> = st.slots.iter().map(|(reg, &slot)| (slot, reg)).collect();
+    slots.sort_by_key(|(slot, _)| *slot);
+    for (slot, reg) in slots {
+        match st.value_ty(reg) {
+            XTy::Str | XTy::Ptr => {
+                out.push_str(&format!("    lea {}, {}\n", ARG_REGS[0], mem(slot)));
+                out.push_str(&format!("    mov {}, 1\n", ARG_REGS[1]));
+                out.push_str("    call lo_gc_root_add_typed\n");
+            }
+            XTy::Int | XTy::Unknown => {
+                out.push_str(&format!("    lea {}, {}\n", ARG_REGS[0], mem(slot)));
+                out.push_str(&format!("    mov {}, 8\n", ARG_REGS[1]));
+                out.push_str("    call lo_gc_root_add\n");
+            }
+            _ => {}
+        }
+    }
+    let mut arrays: Vec<&ArrayInfo> = st.array_info.values().collect();
+    arrays.sort_by_key(|info| info.base_slot);
+    for info in arrays {
+        if matches!(info.elem_ty, XTy::Str | XTy::Ptr | XTy::Int | XTy::Unknown) {
+            out.push_str(&format!("    lea {}, {}\n", ARG_REGS[0], mem(info.base_slot)));
+            out.push_str(&format!("    mov {}, {}\n", ARG_REGS[1], info.len * 8));
+            out.push_str("    call lo_gc_root_add\n");
+        }
+    }
+    out
+}
+
 impl Backend for X86_64Backend {
     fn name(&self) -> &'static str {
         "x86_64"
@@ -1330,5 +1368,25 @@ mod tests {
         let asm = backend.emit_asm(lir).expect("assembly");
         assert!(asm.contains("mov qword ptr [rbp - 16], 42"));
         assert!(asm.contains("mov rax, qword ptr [rbp - 8]"));
+    }
+
+    #[test]
+    fn test_frame_root_registrations() {
+        let sig = FnSig {
+            params: vec![],
+            ret: XTy::Unit,
+        };
+        let mut st = FnState::new("f", &sig);
+        st.slots.insert("r1".into(), -8);
+        st.reg_ty.insert("r1".into(), XTy::Str);
+        st.slots.insert("r2".into(), -16);
+        st.reg_ty.insert("r2".into(), XTy::Int);
+        st.slots.insert("r3".into(), -24);
+        st.reg_ty.insert("r3".into(), XTy::Bool);
+        let out = frame_root_registrations(&st);
+        assert!(out.contains("lo_gc_root_add_typed"));
+        assert!(out.contains("lo_gc_root_add\n"));
+        assert!(!out.contains("[rbp - 24]"));
+        assert_eq!(out.matches("call lo_gc_root").count(), 2);
     }
 }
