@@ -85,6 +85,8 @@ pub struct LirEmitter {
     /// Set of builtin function names that must keep their original names.
     builtin_names: std::collections::HashSet<String>,
     fn_returns: std::collections::HashMap<String, String>,
+    /// Function name -> (parameter types, return type), for first-class values.
+    fn_sigs: std::collections::HashMap<String, (Vec<Type>, Type)>,
     closure_fns: Vec<String>,
     closure_vars: std::collections::HashMap<String, ClosureInfo>,
     closure_counter: usize,
@@ -138,6 +140,7 @@ impl LirEmitter {
             symbol_counter: 0,
             builtin_names,
             fn_returns: std::collections::HashMap::new(),
+            fn_sigs: std::collections::HashMap::new(),
             closure_fns: Vec::new(),
             closure_vars: std::collections::HashMap::new(),
             closure_counter: 0,
@@ -175,13 +178,18 @@ impl LirEmitter {
         for item in &file.items {
             match item {
                 Item::FunctionDecl(f) => {
-                    let ret = f.return_type.as_ref().map(|t| t.lir_name()).unwrap_or_else(|| "unit".into());
-                    self.fn_returns.insert(f.name.clone(), ret);
+                    let ret_ty = f.return_type.clone().unwrap_or(Type::Unit);
+                    let params: Vec<Type> = f.params.iter().map(|p| p.ty.clone()).collect();
+                    self.fn_sigs.insert(f.name.clone(), (params, ret_ty.clone()));
+                    self.fn_returns.insert(f.name.clone(), ret_ty.lir_name());
                 }
                 Item::ImplDecl(im) => {
                     for m in &im.methods {
-                        let ret = m.return_type.as_ref().map(|t| t.lir_name()).unwrap_or_else(|| "unit".into());
-                        self.fn_returns.insert(format!("{}_{}", im.target, m.name), ret);
+                        let ret_ty = m.return_type.clone().unwrap_or(Type::Unit);
+                        let params: Vec<Type> = m.params.iter().map(|p| p.ty.clone()).collect();
+                        let name = format!("{}_{}", im.target, m.name);
+                        self.fn_sigs.insert(name.clone(), (params, ret_ty.clone()));
+                        self.fn_returns.insert(name, ret_ty.lir_name());
                     }
                 }
                 _ => {}
@@ -416,6 +424,12 @@ impl LirEmitter {
                 .as_ref()
                 .map(|r| subst_type(r, &subst))
                 .unwrap_or(Type::Unit);
+            let params: Vec<Type> = decl
+                .params
+                .iter()
+                .map(|p| subst_type(&p.ty, &subst))
+                .collect();
+            self.fn_sigs.insert(mangled.clone(), (params, ret.clone()));
             self.fn_returns.insert(mangled.clone(), ret.lir_name());
             self.pending_instantiations
                 .push((mangled.clone(), decl, subst));
@@ -904,7 +918,16 @@ impl LirEmitter {
             Expr::Literal(Literal::Byte(_), _) => Type::Byte,
             Expr::Literal(Literal::Null, _) => Type::Path("null".into()),
             Expr::Literal(Literal::Unit, _) => Type::Unit,
-            Expr::Ident(name, _) => self.var_types.get(name).cloned().unwrap_or(Type::Int32),
+            Expr::Ident(name, _) => self
+                .var_types
+                .get(name)
+                .cloned()
+                .or_else(|| {
+                    self.fn_sigs.get(name).map(|(params, ret)| {
+                        Type::Function(params.clone(), Box::new(ret.clone()))
+                    })
+                })
+                .unwrap_or(Type::Int32),
             Expr::BinaryOp { op, left, right, .. } => {
                 let lt = self.infer_expr_type(left);
                 let rt = self.infer_expr_type(right);
@@ -973,6 +996,9 @@ impl LirEmitter {
             }
             Expr::Call { callee, args, .. } => {
                 if let Expr::Ident(name, _) = callee.as_ref() {
+                    if let Some(Type::Function(_, ret)) = self.var_types.get(name) {
+                        return (**ret).clone();
+                    }
                     if let Some(info) = self.closure_vars.get(name) {
                         return info.ret.clone();
                     }
@@ -1158,6 +1184,11 @@ impl LirEmitter {
                     let reg = self.new_reg();
                     self.output.push_str(&format!("    {} = load {}\n", reg, slot));
                     reg
+                } else if self.fn_sigs.contains_key(name) {
+                    // A named function used as a value (TYPE-017).
+                    let reg = self.new_reg();
+                    self.output.push_str(&format!("    {} = const.fn {}\n", reg, name));
+                    reg
                 } else {
                     // Unknown identifier — create a new register reference.
                     // Use canonical symbol so parameter names match those in
@@ -1307,6 +1338,31 @@ impl LirEmitter {
                                 reg,
                                 info.fn_name,
                                 all_args.join(", ")
+                            ));
+                        }
+                        return reg;
+                    }
+                }
+                // Higher-order call: the callee is a variable of function type.
+                if let Expr::Ident(name, _) = callee.as_ref() {
+                    if let Some(Type::Function(_, ret)) = self.var_types.get(name).cloned() {
+                        let fn_reg = self.emit_expr(callee);
+                        let arg_strs: Vec<String> =
+                            args.iter().map(|a| self.emit_expr(a)).collect();
+                        let reg = self.new_reg();
+                        if *ret == Type::Unit {
+                            self.output.push_str(&format!(
+                                "    call.indirect {}({})\n",
+                                fn_reg,
+                                arg_strs.join(", ")
+                            ));
+                            self.output.push_str(&format!("    {} = const.int 0\n", reg));
+                        } else {
+                            self.output.push_str(&format!(
+                                "    {} = call.indirect {}({})\n",
+                                reg,
+                                fn_reg,
+                                arg_strs.join(", ")
                             ));
                         }
                         return reg;

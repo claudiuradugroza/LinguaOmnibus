@@ -4,7 +4,7 @@
 
 **Program in any human language. Compile to the same program.**
 
-**157/157 tests · 189 AST-parity variants in 7 languages · 9 packs end-to-end · 115 C↔LLVM equivalent examples**
+**158/158 tests · 189 AST-parity variants in 7 languages · 9 packs end-to-end · 115 C↔LLVM equivalent examples**
 
 ## Paradigm
 
@@ -14,7 +14,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 
 [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-2c5282?style=flat-square)](LICENSE)
 [![spec-0.1](https://img.shields.io/badge/spec-0.1-2c5282?style=flat-square)](spec/00-conventions.md)
-[![tests](https://img.shields.io/badge/tests-157%20passing-2d6a4f?style=flat-square)](tests/)
+[![tests](https://img.shields.io/badge/tests-158%20passing-2d6a4f?style=flat-square)](tests/)
 [![backends](https://img.shields.io/badge/backends-7-2d6a4f?style=flat-square)](#backends)
 [![langpacks](https://img.shields.io/badge/langpacks-30-c9a961?style=flat-square)](langpacks/)
 [![Rust](https://img.shields.io/badge/Rust-1.75%2B-a8482a?style=flat-square)](impl/loc/)
@@ -29,7 +29,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 
 | Evidence | Result |
 |---|---|
-| Conformance + negative tests (`lotest`) | **157 / 157** (119 conformance + 38 negative) |
+| Conformance + negative tests (`lotest`) | **158 / 158** (120 conformance + 38 negative) |
 | Examples passing `loc check` | **127 / 127** |
 | Cross-language AST parity (27 programs × 7 languages) | **189 variants, 27/27 groups identical** |
 | Cross-language AST/LIR parity over examples | **22 / 22 groups** (hello-world: 9 languages) |
@@ -37,7 +37,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 | Backend equivalence C ↔ LLVM | **115 examples agree**, 11 outside the subset, 0 disagreements |
 | Backend equivalence C ↔ native x86_64 | **99 examples agree**, 27 outside the subset, 0 disagreements |
 | WASM backend (`WebAssembly.validate` + WASI run) | **16 / 16 checks** |
-| UTF-8 validity | **769 files**, no BOM/mojibake |
+| UTF-8 validity | **770 files**, no BOM/mojibake |
 
 Every number is reproducible from the commands in [docs/proof.md](docs/proof.md); limitations are listed there and in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). Release notes: [docs/RELEASE_NOTES_RC2.md](docs/RELEASE_NOTES_RC2.md) (v0.1.0-rc2); RC1 archived in [docs/RELEASE_NOTES_RC1.md](docs/RELEASE_NOTES_RC1.md).
 
@@ -77,7 +77,7 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 
 ### Verified capabilities
 
-- **157 tests** — 119 conformance + 38 negative, all passing (`lotest`)
+- **158 tests** — 120 conformance + 38 negative, all passing (`lotest`)
 - **Cross-language parity** — 22 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
 - **Backend equivalence** — C and LLVM agree on stdout and exit code for 115 supported-core examples; C and native x86_64 agree on 99 scalar-core examples
 - **30 language packs** — English, Romanian, French, Arabic, Chinese, Russian, German, Japanese, and Spanish are exercised by examples; 21 packs have translated keywords only
@@ -297,7 +297,7 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | Tool | Status | Notes |
 |---|---|---|
 | loc (compiler) | ✅ Functional | build, run, check, dump-ast, emit-lir |
-| lotest (test runner) | ✅ Functional | 157 tests (119 conformance + 38 negative), all passing |
+| lotest (test runner) | ✅ Functional | 158 tests (120 conformance + 38 negative), all passing |
 | lopm (package manager) | ✅ Implemented subset | `init`, `check`, `list`, `version`, `publish`, `install`, `keygen`, `verify`. `check`: loc.toml `[package]`, name, semver, BOM-free UTF-8, `.lo` `#lingua`. `publish`: verified local package staging `.lopm-packages/name-version/` with `CHECKSUMS.sha256` + Ed25519 signature; HTTP registry upload (tar.gz + `X-LOPM-Signature`). `install`: local directory → `vendor/`, verifying checksums and signatures (fail closed), `--vendor`/`--offline`, `--pubkey`, `list`. `lopm test` not implemented. End-to-end tested. |
 | loregistry (reference registry) | ✅ Implemented | HTTP registry for lopm: `GET`/`PUT /packages/{name}/{version}`, `X-LOPM-Signature` propagation, `/index.json`, `latest` resolution, optional bearer token for publishes. End-to-end tested with `lopm publish` → `lopm install` (signature verified). |
 | lolsp (language server) | ✅ Implemented subset | JSON-RPC (Content-Length); diagnostics; completion (keywords + builtins + std.string/std.db + async/match/spawn); hover (builtins + local fn/var + keyword); definition (fn/var/struct/enum); full-document formatting; rename + prepareRename (whole-document, word-boundary, Unicode-aware); shutdown. Real-time incremental sync is full-document sync; no code-action refactors; end-to-end tested. |
@@ -469,7 +469,7 @@ LinguaOmnibus/
 │   ├── pons/                Web framework (RFC-0002)
 │   └── llm/                 Language model package
 ├── tests/
-│   ├── conformance/         119 conformance tests
+│   ├── conformance/         120 conformance tests
 │   └── negative/            38 negative tests
 ├── examples/                24 programs, 127 .lo files (EN/RO/FR/AR/ZH/DE/JA/ES/RU)
 ├── docs/                    Quick start, proof, book, tutorials

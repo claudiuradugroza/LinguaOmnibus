@@ -300,7 +300,7 @@ impl TypeChecker {
             | Type::String | Type::Unit | Type::Option(_) | Type::Result(_, _)
             | Type::Map(_, _) | Type::Array(_) | Type::Generic(_) => true,
             Type::Path(name) => self.structs.contains_key(name) || self.enums.contains_key(name),
-            Type::Function(_, _) => false,
+            Type::Function(_, _) => true,
             Type::Ref(_) | Type::MutRef(_) => true,
             Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2
             | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2 => true,
@@ -1209,8 +1209,8 @@ impl TypeChecker {
                     }
                 }
                 // Check if it's a function name
-                if self.functions.contains_key(name) {
-                    return Type::Path(name.clone());
+                if let Some((params, ret, _)) = self.functions.get(name).cloned() {
+                    return Type::Function(params, Box::new(ret));
                 }
                 // Option constructor without a payload (STD-007).
                 if name == "None" {
@@ -1446,6 +1446,28 @@ impl TypeChecker {
                         }
                     }
                     return substitute_type(&ret, &subst);
+                }
+                // TYPE-017: calling a value of function type (higher-order).
+                if !name.is_empty() {
+                    let indirect = self
+                        .env
+                        .iter()
+                        .rev()
+                        .find_map(|scope| scope.get(&name))
+                        .map(|(ty, _)| ty.clone());
+                    if let Some(Type::Function(params, ret)) = indirect {
+                        let arg_types: Vec<Type> =
+                            args.iter().map(|a| self.infer_expr(a)).collect();
+                        if arg_types.len() != params.len() {
+                            self.errors.push(LocError::ReturnTypeMismatch);
+                        }
+                        for (i, arg_ty) in arg_types.iter().enumerate() {
+                            if params.get(i).map_or(false, |param| param != arg_ty) {
+                                self.errors.push(LocError::ReturnTypeMismatch);
+                            }
+                        }
+                        return *ret;
+                    }
                 }
                 // Extern/builtin/stdlib known functions
                 let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr(a)).collect();

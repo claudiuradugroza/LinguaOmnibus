@@ -1,0 +1,17 @@
+# conformance/eff/033/higher_order.lo
+# covers: TYPE-017 (function types, first-class functions)
+#lingua: EN
+
+function add(a: int32, b: int32) returns int32:
+    return a + b
+
+function apply(f: function<(int32, int32)> returns int32, a: int32, b: int32) returns int32:
+    return f(a, b)
+
+function main() returns Unit:
+    var f: function<(int32, int32)> returns int32 = add
+    var r = f(2, 3)
+    print(r)
+    var s = apply(add, 4, 5)
+    print(s)
+    return ()

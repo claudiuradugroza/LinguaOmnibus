@@ -815,6 +815,43 @@ impl Parser {
                     self.expect(&Token::Gt)?;
                     Ok(Type::Map(Box::new(k), Box::new(v)))
                 }
+                // TYPE-017: function<(T1, ..., Tn)> returns U
+                "KW_FUNCTION" => {
+                    self.expect(&Token::Lt)?;
+                    let mut params = Vec::new();
+                    if matches!(self.peek(), Token::LParen) {
+                        self.advance();
+                        if !matches!(self.peek(), Token::RParen) {
+                            loop {
+                                params.push(self.parse_type()?);
+                                if matches!(self.peek(), Token::Comma) {
+                                    self.advance();
+                                } else {
+                                    break;
+                                }
+                            }
+                        }
+                        self.expect(&Token::RParen)?;
+                    } else if !matches!(self.peek(), Token::Gt) {
+                        // Tolerate the bare list form function<T1, T2>.
+                        loop {
+                            params.push(self.parse_type()?);
+                            if matches!(self.peek(), Token::Comma) {
+                                self.advance();
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                    self.expect(&Token::Gt)?;
+                    let ret = if matches!(self.peek(), Token::Keyword(k) if k == "KW_RETURNS") {
+                        self.advance();
+                        self.parse_type()?
+                    } else {
+                        Type::Unit
+                    };
+                    Ok(Type::Function(params, Box::new(ret)))
+                }
                 other => Ok(Type::Path(other.to_string())),
             },
             Token::Ident(s) => {

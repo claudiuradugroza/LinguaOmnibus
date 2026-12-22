@@ -46,6 +46,11 @@ enum XTy {
 impl XTy {
     fn from_lir(raw: &str) -> XTy {
         let t = raw.trim();
+        if t.starts_with("fn(") {
+            // Function values are one machine word; treat them as scalars so
+            // an alloca gives a normal slot instead of an aggregate.
+            return XTy::Int;
+        }
         if t.starts_with('[') {
             return XTy::Ptr;
         }
@@ -381,6 +386,21 @@ impl X86_64Backend {
                     ));
                     st.reg_ty.insert(lhs, XTy::Int);
                 }
+                "const.fn" => {
+                    // TYPE-017: address of a named function.
+                    let fname = rest.trim();
+                    let callee = if fname == "main" {
+                        "main".to_string()
+                    } else if info.defined.contains(fname) {
+                        format!("lo_{}", self.sanitize(fname))
+                    } else {
+                        self.sanitize(fname)
+                    };
+                    let slot = st.alloc_slot(&lhs)?;
+                    asm.push_str(&format!("    lea rax, [rip + {}]\n", callee));
+                    asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(slot)));
+                    st.reg_ty.insert(lhs, XTy::Int);
+                }
                 "const.bool" => {
                     let value: i32 = rest.parse().unwrap_or(0);
                     let slot = st.alloc_slot(&lhs)?;
@@ -680,6 +700,9 @@ impl X86_64Backend {
                 "call" => {
                     self.emit_call(asm, st, Some(&lhs), instr, info)?;
                 }
+                "call.indirect" => {
+                    self.emit_call(asm, st, Some(&lhs), instr, info)?;
+                }
                 _ => {
                     return Err(BackendError::UnsupportedInstruction(format!(
                         "x86_64 backend does not support `{}`",
@@ -916,6 +939,62 @@ impl X86_64Backend {
         Ok(())
     }
 
+    fn emit_indirect_call(
+        &self,
+        asm: &mut String,
+        st: &mut FnState,
+        lhs: Option<&str>,
+        rest: &str,
+        _info: &GenInfo,
+    ) -> Result<(), BackendError> {
+        let paren = rest.find('(').ok_or_else(|| {
+            BackendError::ParseError(format!("malformed indirect call: {}", rest))
+        })?;
+        let callee = norm(rest[..paren].trim());
+        let callee_slot = st.slot(&callee)?;
+        let args_inner = rest[paren + 1..]
+            .trim_end()
+            .trim_end_matches(')')
+            .trim();
+        let args = split_args(args_inner);
+        if args.len() > ARG_REGS.len() {
+            return Err(BackendError::UnsupportedInstruction(format!(
+                "x86_64 backend: indirect call has {} arguments (max {})",
+                args.len(),
+                ARG_REGS.len()
+            )));
+        }
+        for (idx, arg) in args.iter().enumerate() {
+            let reg = norm(arg);
+            let slot = st.slot(&reg)?;
+            let ty = st.value_ty(&reg);
+            if ty.is_float() {
+                asm.push_str(&format!(
+                    "    movsd xmm{}, qword ptr {}\n",
+                    idx,
+                    mem(slot)
+                ));
+            } else {
+                asm.push_str(&format!(
+                    "    mov {}, qword ptr {}\n",
+                    ARG_REGS[idx],
+                    mem(slot)
+                ));
+            }
+        }
+        asm.push_str(&format!(
+            "    mov rax, qword ptr {}\n",
+            mem(callee_slot)
+        ));
+        asm.push_str("    call rax\n");
+        if let Some(lhs) = lhs {
+            let dst = st.alloc_slot(lhs)?;
+            asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
+            st.reg_ty.insert(lhs.to_string(), XTy::Int);
+        }
+        Ok(())
+    }
+
     fn emit_call(
         &self,
         asm: &mut String,
@@ -924,6 +1003,15 @@ impl X86_64Backend {
         instr: &str,
         info: &GenInfo,
     ) -> Result<(), BackendError> {
+        if let Some(pos) = instr.find("call.indirect") {
+            return self.emit_indirect_call(
+                asm,
+                st,
+                lhs,
+                instr[pos + "call.indirect".len()..].trim(),
+                info,
+            );
+        }
         let call_start = instr.find("call").ok_or_else(|| {
             BackendError::ParseError(format!("malformed call: {}", instr))
         })?;
@@ -1093,6 +1181,35 @@ fn split_args(raw: &str) -> Vec<String> {
         .collect()
 }
 
+/// Split on top-level commas, respecting `<...>`, `(...)` and `[...]`.
+fn split_top_level(s: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0;
+    for (index, ch) in s.char_indices() {
+        match ch {
+            '<' | '(' | '[' => depth += 1,
+            '>' => {
+                // `->` is an arrow, not a closing angle bracket.
+                if !(index > 0 && s.as_bytes()[index - 1] == b'-') {
+                    depth -= 1;
+                }
+            }
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(s[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    let last = s[start..].trim();
+    if !last.is_empty() {
+        parts.push(last);
+    }
+    parts
+}
+
 fn two_args(rest: &str) -> (String, String) {
     let args = split_args(rest);
     (
@@ -1109,12 +1226,26 @@ fn parse_fn_header(line: &str, include_prefix: bool) -> Option<(String, FnSig)> 
     };
     let (name, after) = rest.split_once(" : ")?;
     let open = after.find('(')?;
-    let close = after.find(')')?;
+    let mut depth = 0i32;
+    let mut close = None;
+    for (offset, ch) in after[open..].char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(open + offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close?;
     let params_inner = after[open + 1..close].trim();
     let mut params = Vec::new();
     if !params_inner.is_empty() {
-        for (idx, p) in params_inner.split(',').enumerate() {
-            let p = p.trim();
+        for (idx, p) in split_top_level(params_inner).into_iter().enumerate() {
             if p.is_empty() {
                 continue;
             }
@@ -1125,7 +1256,7 @@ fn parse_fn_header(line: &str, include_prefix: bool) -> Option<(String, FnSig)> 
             params.push((ty, pname));
         }
     }
-    let arrow = after.find("->")?;
+    let arrow = after[close..].find("->")? + close;
     let ret_raw = after[arrow + 2..].trim().trim_end_matches('{').trim();
     Some((
         name.trim().to_string(),

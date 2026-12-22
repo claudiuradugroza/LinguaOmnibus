@@ -219,3 +219,17 @@ their types. This is exactly the descriptor mechanism already implemented.
 
 Milestone 1 is the smallest useful slice: it enables `map`/`filter` with named
 functions and lays the LIR/ABI groundwork for the rest.
+
+## 12. Implementation update (2026-12-22)
+
+Milestone 1 is implemented:
+
+- function types parse as `function<(T1, T2)> returns U`;
+- named functions are values (`const.fn`);
+- calls through a function-typed variable or parameter lower to
+  `call.indirect`;
+- the C, LLVM and x86_64 backends emit both direct and indirect calls
+  (`tests/conformance/eff/033/higher_order.lo` passes on all three).
+
+Closures with captured environments are still lowered to direct calls; that is
+milestone 2.

@@ -538,6 +538,9 @@ enum LlTy {
     F64,
     Str,
     Ptr(Box<LlTy>),
+    /// First-class function value (TYPE-017): stored as `i8*`, with the
+    /// signature kept for indirect calls.
+    Fn(Vec<LlTy>, Box<LlTy>),
     Array(Box<LlTy>, usize),
     Vec(usize, Box<LlTy>),
     Opaque,
@@ -556,6 +559,7 @@ impl LlTy {
             LlTy::F64 => "double".into(),
             LlTy::Str => "i8*".into(),
             LlTy::Ptr(inner) => format!("{}*", inner.ir()),
+            LlTy::Fn(_, _) => "i8*".into(),
             LlTy::Array(elem, len) => format!("[{} x {}]", (*len).max(1), elem.ir()),
             LlTy::Vec(len, elem) => format!("<{} x {}>", (*len).max(1), elem.ir()),
             LlTy::Opaque => "i32".into(),
@@ -590,7 +594,7 @@ impl LlTy {
             LlTy::I1 => "false".into(),
             LlTy::I8 | LlTy::I16 | LlTy::I32 | LlTy::I64 | LlTy::Opaque => "0".into(),
             LlTy::F32 | LlTy::F64 => "0.0".into(),
-            LlTy::Str | LlTy::Ptr(_) => "null".into(),
+            LlTy::Str | LlTy::Ptr(_) | LlTy::Fn(_, _) => "null".into(),
             LlTy::Array(_, _) | LlTy::Vec(_, _) => "zeroinitializer".into(),
         }
     }
@@ -602,7 +606,7 @@ impl LlTy {
             LlTy::I1 | LlTy::I8 => 1,
             LlTy::I16 => 2,
             LlTy::I32 | LlTy::F32 | LlTy::Opaque => 4,
-            LlTy::I64 | LlTy::F64 | LlTy::Str | LlTy::Ptr(_) => 8,
+            LlTy::I64 | LlTy::F64 | LlTy::Str | LlTy::Ptr(_) | LlTy::Fn(_, _) => 8,
             LlTy::Array(elem, len) => elem.byte_size() * (*len).max(1),
             LlTy::Vec(len, elem) => elem.byte_size() * (*len).max(1),
         }
@@ -910,6 +914,39 @@ impl<'a> FnGen<'a> {
                     ));
                     self.values.insert(lhs, LlTy::I64);
                 }
+                "const.fn" => {
+                    // TYPE-017: a named function used as a value.
+                    let fname = rhs["const.fn".len()..].trim();
+                    let sig = self.sigs.get(fname).cloned().ok_or_else(|| {
+                        BackendError::UnsupportedInstruction(format!(
+                            "unknown function `{}` in const.fn",
+                            fname
+                        ))
+                    })?;
+                    let closure_ty = LlTy::Fn(
+                        sig.params.iter().map(|(ty, _)| ty.clone()).collect(),
+                        Box::new(sig.ret.clone()),
+                    );
+                    let fn_ir = format!(
+                        "{} ({})*",
+                        sig.ret.ir(),
+                        sig.params
+                            .iter()
+                            .map(|(ty, _)| ty.ir())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                    let symbol = if self.externs.contains(fname) {
+                        sanitize_ident(fname)
+                    } else {
+                        format!("lo_{}", sanitize_ident(fname))
+                    };
+                    out.push_str(&format!(
+                        "  %{} = bitcast {} @{} to i8*\n",
+                        lhs, fn_ir, symbol
+                    ));
+                    self.values.insert(lhs, closure_ty);
+                }
                 "alloca" => {
                     let ty = parse_ll_type(rhs["alloca".len()..].trim());
                     out.push_str(&format!("  %{} = alloca {}\n", lhs, ty.ir()));
@@ -1168,6 +1205,9 @@ impl<'a> FnGen<'a> {
                 "call" => {
                     self.emit_call(Some(&lhs), line, out)?;
                 }
+                "call.indirect" => {
+                    self.emit_call(Some(&lhs), line, out)?;
+                }
                 "vconst" => {
                     let args = split_args(rhs[op.len()..].trim());
                     if args.is_empty() {
@@ -1360,6 +1400,7 @@ impl<'a> FnGen<'a> {
                 }
             }
             "call" => self.emit_call(None, line, out)?,
+            "call.indirect" => self.emit_call(None, line, out)?,
             "effect.enter" | "effect.exit" => {
                 // Compile-time quantum scope marker; the simulator tracks
                 // allocated qubits independently.
@@ -1677,12 +1718,83 @@ impl<'a> FnGen<'a> {
         Ok(())
     }
 
+    fn emit_indirect_call(
+        &mut self,
+        lhs: Option<&str>,
+        rest: &str,
+        out: &mut String,
+    ) -> Result<(), BackendError> {
+        let Some(paren) = rest.find('(') else {
+            return Err(BackendError::ParseError(format!(
+                "malformed indirect call: {}",
+                rest
+            )));
+        };
+        let callee = sanitize_reg(rest[..paren].trim());
+        let args_inner = rest[paren + 1..]
+            .trim_end()
+            .trim_end_matches(')')
+            .trim();
+        let arg_names: Vec<String> = split_args(args_inner)
+            .into_iter()
+            .map(sanitize_reg)
+            .collect();
+        let callee_ty = self.value_type(&callee)?;
+        let (params, ret) = match callee_ty {
+            LlTy::Fn(params, ret) => (params, *ret),
+            other => {
+                return Err(BackendError::UnsupportedInstruction(format!(
+                    "call.indirect on non-function value `%{}` ({})",
+                    callee,
+                    other.ir()
+                )))
+            }
+        };
+        let fn_ir = format!(
+            "{} ({})*",
+            ret.ir(),
+            params
+                .iter()
+                .map(|param| param.ir())
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        let fp = self.fresh();
+        out.push_str(&format!("  %{} = bitcast i8* %{} to {}\n", fp, callee, fn_ir));
+        let mut call_args = Vec::new();
+        for (index, arg) in arg_names.iter().enumerate() {
+            let actual = self.value_type(arg)?;
+            let target = params.get(index).cloned().unwrap_or_else(|| actual.clone());
+            let expr = self.convert(out, arg, &actual, &target)?;
+            call_args.push(format!("{} {}", target.ir(), expr));
+        }
+        let call = format!("call {} %{}({})", ret.ir(), fp, call_args.join(", "));
+        if let Some(lhs) = lhs {
+            if ret == LlTy::Void {
+                out.push_str(&format!("  {}\n", call));
+            } else {
+                out.push_str(&format!("  %{} = {}\n", lhs, call));
+                self.values.insert(lhs.to_string(), ret);
+            }
+        } else {
+            out.push_str(&format!("  {}\n", call));
+        }
+        Ok(())
+    }
+
     fn emit_call(
         &mut self,
         lhs: Option<&str>,
         line: &str,
         out: &mut String,
     ) -> Result<(), BackendError> {
+        if let Some(pos) = line.find("call.indirect") {
+            return self.emit_indirect_call(
+                lhs,
+                line[pos + "call.indirect".len()..].trim(),
+                out,
+            );
+        }
         let rest = if let Some(pos) = line.find("call") {
             line[pos + "call".len()..].trim()
         } else {
@@ -1776,6 +1888,7 @@ impl<'a> FnGen<'a> {
                     ".fmt_ptr",
                     format!("i8* %{}", self.convert(out, &arg, &ty, &LlTy::Str)?),
                 ),
+                LlTy::Fn(_, _) => (".fmt_ptr", format!("i8* %{}", arg)),
                 LlTy::Void | LlTy::Vec(_, _) => (".fmt_i32", "i32 0".into()),
             };
             if let Some(lhs) = lhs {
@@ -2157,6 +2270,23 @@ fn emit_default_ret(ret: &LlTy, ir: &mut String) {
 
 fn parse_ll_type(raw: &str) -> LlTy {
     let t = raw.trim();
+    if let Some(rest) = t.strip_prefix("fn(") {
+        if let Some(close) = rest.find(") -> ") {
+            let params = split_top_level(&rest[..close])
+                .into_iter()
+                .map(parse_ll_type)
+                .collect();
+            let ret = parse_ll_type(&rest[close + 5..]);
+            return LlTy::Fn(params, Box::new(ret));
+        }
+        if let Some(close) = rest.find(')') {
+            let params = split_top_level(&rest[..close])
+                .into_iter()
+                .map(parse_ll_type)
+                .collect();
+            return LlTy::Fn(params, Box::new(LlTy::Void));
+        }
+    }
     if t.starts_with('[') && t.ends_with(']') {
         let inner = &t[1..t.len() - 1];
         if let Some(semi) = inner.rfind(';') {
@@ -2218,7 +2348,7 @@ fn type_size_bytes(ty: &LlTy) -> usize {
         LlTy::I1 | LlTy::I8 => 1,
         LlTy::I16 => 2,
         LlTy::I32 | LlTy::F32 | LlTy::Opaque => 4,
-        LlTy::I64 | LlTy::F64 | LlTy::Str | LlTy::Ptr(_) => 8,
+        LlTy::I64 | LlTy::F64 | LlTy::Str | LlTy::Ptr(_) | LlTy::Fn(_, _) => 8,
         LlTy::Array(elem, len) => type_size_bytes(elem) * (*len).max(1),
         LlTy::Vec(len, elem) => type_size_bytes(elem) * (*len).max(1),
         LlTy::Void => 0,
@@ -2239,6 +2369,35 @@ fn split_args(s: &str) -> Vec<&str> {
         .map(|a| a.trim())
         .filter(|a| !a.is_empty())
         .collect()
+}
+
+/// Split on top-level commas, respecting `<...>`, `(...)` and `[...]`.
+fn split_top_level(s: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0;
+    for (index, ch) in s.char_indices() {
+        match ch {
+            '<' | '(' | '[' => depth += 1,
+            '>' => {
+                // `->` is an arrow, not a closing angle bracket.
+                if !(index > 0 && s.as_bytes()[index - 1] == b'-') {
+                    depth -= 1;
+                }
+            }
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(s[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    let last = s[start..].trim();
+    if !last.is_empty() {
+        parts.push(last);
+    }
+    parts
 }
 
 /// Expected parameter type for the shared std.string kernels, by position.
@@ -2275,12 +2434,28 @@ fn parse_fn_header(line: &str) -> Option<(String, LlFnSig)> {
     let name = rest[..colon].trim().to_string();
 
     let paren_start = rest.find('(')?;
-    let paren_end = rest.find(')')?;
+    // Find the matching ')' - parameter types may themselves contain
+    // parentheses, e.g. fn(i32, i32) -> i32.
+    let mut depth = 0i32;
+    let mut paren_end = None;
+    for (offset, ch) in rest[paren_start..].char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    paren_end = Some(paren_start + offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let paren_end = paren_end?;
     let params_inner = rest[paren_start + 1..paren_end].trim();
     let mut params = Vec::new();
     if !params_inner.is_empty() {
-        for (i, p) in params_inner.split(',').enumerate() {
-            let p = p.trim();
+        for (i, p) in split_top_level(params_inner).into_iter().enumerate() {
             if p.is_empty() {
                 continue;
             }
@@ -2289,7 +2464,7 @@ fn parse_fn_header(line: &str) -> Option<(String, LlFnSig)> {
         }
     }
 
-    let arrow = rest.find("->")?;
+    let arrow = rest[paren_end..].find("->")? + paren_end;
     let ret = rest[arrow + 2..].trim().trim_end_matches('{').trim();
 
     Some((
@@ -2568,7 +2743,7 @@ fn emit_root_store(out: &mut String, index: usize, array: usize, name: &str, ty:
         out.push_str(&format!("  store i8* {value}, i8** %lo_root_{name}\n"));
     };
     match ty {
-        LlTy::Str => store(out, &format!("%{name}")),
+        LlTy::Str | LlTy::Fn(_, _) => store(out, &format!("%{name}")),
         LlTy::Ptr(_) => {
             out.push_str(&format!(
                 "  %lo_val_{name} = bitcast {} %{name} to i8*\n",
@@ -2629,7 +2804,7 @@ fn emit_root_store(out: &mut String, index: usize, array: usize, name: &str, ty:
 /// scalars.
 fn emit_root_register(out: &mut String, name: &str, ty: &LlTy) {
     let map = match ty {
-        LlTy::Str | LlTy::Ptr(_) => Some(1),
+        LlTy::Str | LlTy::Ptr(_) | LlTy::Fn(_, _) => Some(1),
         LlTy::I64 => Some(0),
         _ => None,
     };

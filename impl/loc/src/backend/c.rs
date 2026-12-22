@@ -317,6 +317,8 @@ enum CType {
     Result(Box<CType>, Box<CType>),
     /// User-defined struct type (by name).
     Struct(String),
+    /// First-class function value (TYPE-017): a code pointer.
+    Function(Vec<CType>, Box<CType>),
 }
 
 #[derive(Clone, Debug)]
@@ -711,6 +713,23 @@ impl CBackend {
                     ctx.values.insert(lhs.clone(), CType::Unit);
                     return Ok(format!("    int32_t {} = 0; /* unit */", lhs));
                 }
+                "const.fn" => {
+                    // TYPE-017: a named function used as a value.
+                    let fname = rhs["const.fn".len()..].trim();
+                    let ty = match ctx.sigs.get(fname).cloned() {
+                        Some(sig) => CType::Function(
+                            sig.params.iter().map(|(ty, _)| ty.clone()).collect(),
+                            Box::new(sig.ret.clone()),
+                        ),
+                        None => CType::Function(Vec::new(), Box::new(CType::Void)),
+                    };
+                    ctx.values.insert(lhs.clone(), ty);
+                    return Ok(format!(
+                        "    void* {} = (void*)lo_{};",
+                        lhs,
+                        self.sanitize_ident(fname)
+                    ));
+                }
                 "const.null" => {
                     // None: the option/result representation uses 0.
                     ctx.values.insert(lhs.clone(), CType::I64);
@@ -1071,6 +1090,9 @@ impl CBackend {
                 "call" => {
                     return self.emit_call(Some(&lhs), instr, ctx);
                 }
+                "call.indirect" => {
+                    return self.emit_call(Some(&lhs), instr, ctx);
+                }
                 "vconst" | "vadd" | "vsub" | "vmul" | "vdiv" => {
                     let args = split_args(rhs[op.len()..].trim());
 
@@ -1397,13 +1419,77 @@ impl CBackend {
         Err(BackendError::UnsupportedInstruction(instr.to_string()))
     }
 
+    fn emit_indirect_call(
+        &self,
+        lhs: Option<&str>,
+        rhs: &str,
+        ctx: &mut GenCtx,
+    ) -> Result<String, BackendError> {
+        let Some(paren_start) = rhs.find('(') else {
+            return Err(BackendError::ParseError(format!(
+                "malformed indirect call: {}",
+                rhs
+            )));
+        };
+        let Some(paren_end) = rhs.rfind(')') else {
+            return Err(BackendError::ParseError(format!(
+                "malformed indirect call: {}",
+                rhs
+            )));
+        };
+        let callee = self.sanitize_reg(rhs[..paren_start].trim());
+        let args: Vec<String> = split_args(&rhs[paren_start + 1..paren_end])
+            .iter()
+            .map(|arg| self.sanitize_reg(arg))
+            .collect();
+        let fn_ty = ctx.values.get(&callee).cloned().ok_or_else(|| {
+            BackendError::UnsupportedInstruction(format!(
+                "unknown type for indirect callee `%{}`",
+                callee
+            ))
+        })?;
+        let (params, ret) = match fn_ty {
+            CType::Function(params, ret) => (params, *ret),
+            other => (Vec::new(), other),
+        };
+        let param_list = params
+            .iter()
+            .map(c_type_name)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let call = format!(
+            "(({} (*)({})){})({})",
+            c_return_type(&ret),
+            param_list,
+            callee,
+            args.join(", ")
+        );
+        match lhs {
+            Some(lhs) if ret == CType::Unit || ret == CType::Void => {
+                ctx.values.insert(lhs.to_string(), CType::I32);
+                Ok(format!("    {};\n    int32_t {} = 0;", call, lhs))
+            }
+            Some(lhs) => {
+                ctx.values.insert(lhs.to_string(), ret.clone());
+                Ok(format!("    {} = {};", c_decl(lhs, &ret), call))
+            }
+            None => Ok(format!("    {};", call)),
+        }
+    }
+
     fn emit_call(
         &self,
         lhs: Option<&str>,
         instr: &str,
         ctx: &mut GenCtx,
     ) -> Result<String, BackendError> {
-        let rhs = if let Some(pos) = instr.find("call") {
+        let rhs = if let Some(pos) = instr.find("call.indirect") {
+            return self.emit_indirect_call(
+                lhs,
+                instr[pos + "call.indirect".len()..].trim(),
+                ctx,
+            );
+        } else if let Some(pos) = instr.find("call") {
             instr[pos + "call".len()..].trim()
         } else {
             return Err(BackendError::ParseError(format!("malformed call: {}", instr)));
@@ -1664,6 +1750,23 @@ impl CBackend {
 
 fn parse_lir_type(raw: &str) -> CType {
     let t = raw.trim();
+    if let Some(rest) = t.strip_prefix("fn(") {
+        if let Some(close) = rest.find(") -> ") {
+            let params = split_top_level(&rest[..close])
+                .into_iter()
+                .map(parse_lir_type)
+                .collect();
+            let ret = parse_lir_type(&rest[close + 5..]);
+            return CType::Function(params, Box::new(ret));
+        }
+        if let Some(close) = rest.find(')') {
+            let params = split_top_level(&rest[..close])
+                .into_iter()
+                .map(parse_lir_type)
+                .collect();
+            return CType::Function(params, Box::new(CType::Void));
+        }
+    }
     if t.starts_with('[') && t.ends_with(']') {
         let inner = &t[1..t.len() - 1];
         if let Some(semi) = inner.rfind(';') {
@@ -1770,6 +1873,7 @@ fn c_type_name(ty: &CType) -> String {
         CType::Opaque => "int64_t".into(),
         CType::Option(_) | CType::Result(_, _) => "int64_t".into(),
         CType::Struct(name) => name.clone(),
+        CType::Function(_, _) => "void*".into(),
     }
 }
 
@@ -1819,6 +1923,7 @@ fn c_return_type(ty: &CType) -> &'static str {
         CType::Opaque => "int64_t",
         CType::Option(_) | CType::Result(_, _) => "int64_t",
         CType::Struct(_) => "void*",
+        CType::Function(_, _) => "void*",
     }
 }
 
@@ -1900,6 +2005,7 @@ fn c_print_format(ty: &CType, name: &str) -> (String, String) {    match ty {
         CType::Option(_) | CType::Result(_, _) => {
             ("%lld\\n".into(), format!("(long long){}", name))
         }
+        CType::Function(_, _) => ("%p\\n".into(), format!("(void*){}", name)),
     }
 }
 
@@ -1950,6 +2056,35 @@ fn split_args(s: &str) -> Vec<&str> {
         .collect()
 }
 
+/// Split on top-level commas, respecting `<...>`, `(...)` and `[...]`.
+fn split_top_level(s: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0;
+    for (index, ch) in s.char_indices() {
+        match ch {
+            '<' | '(' | '[' => depth += 1,
+            '>' => {
+                // `->` is an arrow, not a closing angle bracket.
+                if !(index > 0 && s.as_bytes()[index - 1] == b'-') {
+                    depth -= 1;
+                }
+            }
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(s[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    let last = s[start..].trim();
+    if !last.is_empty() {
+        parts.push(last);
+    }
+    parts
+}
+
 fn extract_string_literal(rhs: &str) -> String {
     if let (Some(start), Some(end)) = (rhs.find('"'), rhs.rfind('"')) {
         if end > start {
@@ -1969,12 +2104,28 @@ fn parse_fn_header(line: &str) -> Option<(String, FnSig)> {
     let name = rest[..colon].trim().to_string();
 
     let paren_start = rest.find('(')?;
-    let paren_end = rest.find(')')?;
+    // Find the matching ')' - parameter types may themselves contain
+    // parentheses, e.g. fn(i32, i32) -> i32.
+    let mut depth = 0i32;
+    let mut paren_end = None;
+    for (offset, ch) in rest[paren_start..].char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    paren_end = Some(paren_start + offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let paren_end = paren_end?;
     let params_inner = rest[paren_start + 1..paren_end].trim();
     let mut params = Vec::new();
     if !params_inner.is_empty() {
-        for (i, p) in params_inner.split(',').enumerate() {
-            let p = p.trim();
+        for (i, p) in split_top_level(params_inner).into_iter().enumerate() {
             if p.is_empty() {
                 continue;
             }
@@ -1983,7 +2134,7 @@ fn parse_fn_header(line: &str) -> Option<(String, FnSig)> {
         }
     }
 
-    let arrow = rest.find("->")?;
+    let arrow = rest[paren_end..].find("->")? + paren_end;
     let ret = rest[arrow + 2..].trim().trim_end_matches('{').trim();
 
     Some((
@@ -2123,7 +2274,7 @@ fn root_lines(
     out: &mut String,
 ) {
     match ty {
-        CType::Str | CType::Ptr(_) | CType::Option(_) | CType::Result(_, _) => {
+        CType::Str | CType::Ptr(_) | CType::Option(_) | CType::Result(_, _) | CType::Function(_, _) => {
             out.push_str(&format!(
                 "    lo_gc_root_add_typed(&{name}, LO_MAP_POINTER);\n"
             ));
@@ -2302,6 +2453,21 @@ mod tests {
         let result = backend.emit_instruction("    ret unit", "test", &mut ctx());
         assert!(result.is_ok());
         assert!(result.unwrap().contains("return;"));
+    }
+
+    #[test]
+    fn test_parse_fn_header_with_function_param() {
+        let (name, sig) =
+            parse_fn_header("fn apply : (fn(i32, i32) -> i32 symbol_3, i32 symbol_1) -> i32")
+                .expect("header");
+        assert_eq!(name, "apply");
+        assert_eq!(sig.params.len(), 2);
+        assert_eq!(sig.params[0].1, "symbol_3");
+        assert_eq!(
+            sig.params[0].0,
+            CType::Function(vec![CType::I32, CType::I32], Box::new(CType::I32))
+        );
+        assert_eq!(sig.ret, CType::I32);
     }
 
     #[test]

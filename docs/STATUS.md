@@ -40,13 +40,13 @@ check requires `clang` as the assembler/linker driver.
 
 | Check | Command | Result (2026-12-18) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **157 / 157 pass** (119 conformance + 38 negative) |
+| Conformance + negative tests | `lotest` | **158 / 158 pass** (120 conformance + 38 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **22 / 22** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **22 / 22** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **115 agree**, 11 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **99 agree**, 27 skipped |
 | `loc check` over examples | `loc check` loop | **127 / 127** files |
-| UTF-8 validity | `verify-utf8.py` | **769 files valid**, no BOM/mojibake |
+| UTF-8 validity | `verify-utf8.py` | **770 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | Capability checking (SPEC-11) | `verify-capabilities.py` | sandbox + grants, lopm.toml, CLI, effect↔capability map, E0401 |
 | lofmt / lopm / lolsp | `verify-tools.py` | formatting + `--check` + `--ast`; package init/check/publish/install/keygen/verify (Ed25519 signing); LSP diagnostics/completion/hover/definition/formatting/rename; 63 checks |
