@@ -46,6 +46,43 @@ fn gc_heap() -> &'static Mutex<GcHeap> {
     GC_HEAP.get_or_init(|| Mutex::new(GcHeap::new()))
 }
 
+/// Registered root frames: each frame holds the addresses of stack slots that
+/// may contain heap pointers. Codegen pushes one frame per live scope.
+static GC_ROOTS: OnceLock<Mutex<Vec<Vec<usize>>>> = OnceLock::new();
+
+fn gc_roots() -> &'static Mutex<Vec<Vec<usize>>> {
+    GC_ROOTS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Register `count` stack slots as GC roots. Each element of `slots` is the
+/// address of a pointer-sized variable (a `void**` from C). Must be paired
+/// with `lo_gc_root_pop`.
+#[no_mangle]
+pub extern "C" fn lo_gc_root_push(slots: *const usize, count: usize) {
+    let frame = if count == 0 || slots.is_null() {
+        Vec::new()
+    } else {
+        unsafe { std::slice::from_raw_parts(slots, count) }.to_vec()
+    };
+    gc_roots().lock().unwrap().push(frame);
+}
+
+/// Drop the most recently registered root frame.
+#[no_mangle]
+pub extern "C" fn lo_gc_root_pop() {
+    let mut roots = gc_roots().lock().unwrap();
+    if roots.pop().is_none() {
+        eprintln!("PANIC: lo_gc_root_pop without a matching lo_gc_root_push");
+        std::process::abort();
+    }
+}
+
+/// Number of root slots currently registered (diagnostics/tests).
+#[no_mangle]
+pub extern "C" fn lo_gc_root_count() -> usize {
+    gc_roots().lock().unwrap().iter().map(Vec::len).sum()
+}
+
 /// Heap allocation (Box<T> backend). Every allocation is tracked by the GC
 /// heap so `lo_gc_collect` can sweep unreachable objects.
 pub unsafe fn lo_alloc(size: usize, align: usize) -> *mut u8 {
@@ -84,12 +121,58 @@ pub unsafe fn lo_dealloc(ptr: *mut u8, size: usize, align: usize) {
     alloc::dealloc(ptr, layout);
 }
 
-/// Run one mark-and-sweep GC cycle: free every tracked object that is not
-/// marked, then clear marks for the next cycle.
+/// Run one mark-and-sweep GC cycle: mark every object reachable from the
+/// registered roots (conservatively tracing pointer words), free the rest,
+/// then clear marks for the next cycle.
+///
+/// Collection is stop-the-world: callers must ensure other threads are not
+/// running or have parked with their roots registered.
 #[no_mangle]
 pub extern "C" fn lo_gc_collect() {
     let mut heap = gc_heap().lock().unwrap();
+    {
+        let roots = gc_roots().lock().unwrap();
+        mark_reachable(&mut heap, &roots[..]);
+    }
     heap.sweep();
+}
+
+/// Conservative mark phase: seed the worklist with every pointer-sized value
+/// found in a registered root slot, then scan each newly marked object's words
+/// for further pointers. Interior pointers mark their containing object.
+fn mark_reachable(heap: &mut GcHeap, roots: &[Vec<usize>]) {
+    let mut worklist: Vec<usize> = Vec::new();
+    for frame in roots {
+        for &slot in frame {
+            // SAFETY: the code that registered the slot guarantees it is a
+            // live, pointer-sized variable for as long as the frame exists.
+            let value = unsafe { *(slot as *const usize) };
+            if value != 0 {
+                worklist.push(value);
+            }
+        }
+    }
+    let word = std::mem::size_of::<usize>();
+    while let Some(address) = worklist.pop() {
+        let Some(index) = heap.object_index(address) else {
+            continue;
+        };
+        if heap.marked[index] {
+            continue;
+        }
+        heap.marked[index] = true;
+        let base = heap.objects[index] as usize;
+        let size = heap.sizes[index];
+        let mut offset = 0;
+        while offset + word <= size {
+            // SAFETY: offset is within the allocation, word-aligned.
+            let value = unsafe { *((base + offset) as *const usize) };
+            if value != 0 {
+                worklist.push(value);
+            }
+            offset += word;
+        }
+    }
 }
 
 /// Mark a tracked object (by index) as reachable for the next GC cycle.
@@ -315,6 +398,14 @@ impl GcHeap {
         }
     }
 
+    /// Index of the tracked object containing `address` (base or interior).
+    fn object_index(&self, address: usize) -> Option<usize> {
+        self.objects.iter().enumerate().find_map(|(index, &object)| {
+            let base = object as usize;
+            (address >= base && address < base + self.sizes[index]).then_some(index)
+        })
+    }
+
     /// Free every unmarked object and clear marks. Frees memory directly:
     /// callers hold the global heap lock, so re-entering `lo_dealloc` would
     /// deadlock.
@@ -341,8 +432,18 @@ impl GcHeap {
 mod tests {
     use super::*;
 
+    /// The GC heap is global; serialize tests that observe its length.
+    static GC_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn gc_test_guard() -> std::sync::MutexGuard<'static, ()> {
+        GC_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
     #[test]
     fn alloc_dealloc_roundtrip() {
+        let _guard = gc_test_guard();
         unsafe {
             let ptr = lo_alloc(16, 8);
             assert!(!ptr.is_null());
@@ -354,6 +455,7 @@ mod tests {
 
     #[test]
     fn gc_collect_frees_unmarked() {
+        let _guard = gc_test_guard();
         unsafe {
             let p1 = lo_alloc(16, 8);
             let _p2 = lo_alloc(32, 8);
@@ -368,6 +470,7 @@ mod tests {
 
     #[test]
     fn gc_collect_preserves_marked() {
+        let _guard = gc_test_guard();
         unsafe {
             let p1 = lo_alloc(16, 8);
             let p2 = lo_alloc(32, 8);
@@ -383,7 +486,85 @@ mod tests {
 
     #[test]
     fn gc_collect_empty_is_noop() {
+        let _guard = gc_test_guard();
         lo_gc_collect();
         assert_eq!(lo_gc_len(), 0);
+    }
+
+    #[test]
+    fn gc_traces_from_registered_roots() {
+        let _guard = gc_test_guard();
+        unsafe {
+            let a = lo_alloc(16, 8);
+            let b = lo_alloc(16, 8);
+            // a references b
+            *(a as *mut usize) = b as usize;
+
+            let mut root = a;
+            let slot = (&mut root as *mut *mut u8) as usize;
+            let slots = [slot];
+            lo_gc_root_push(slots.as_ptr(), 1);
+            assert_eq!(lo_gc_root_count(), 1);
+
+            lo_gc_collect();
+            assert_eq!(lo_gc_len(), 2, "root a must keep its referent b alive");
+
+            lo_gc_root_pop();
+            assert_eq!(lo_gc_root_count(), 0);
+            lo_gc_collect();
+            assert_eq!(lo_gc_len(), 0);
+        }
+    }
+
+    #[test]
+    fn gc_reads_the_slot_at_collection_time() {
+        let _guard = gc_test_guard();
+        unsafe {
+            let a = lo_alloc(16, 8);
+            let b = lo_alloc(16, 8);
+            let mut root = a;
+            let slot = (&mut root as *mut *mut u8) as usize;
+            let slots = [slot];
+            lo_gc_root_push(slots.as_ptr(), 1);
+
+            root = b; // the slot, not its old value, is the root
+            lo_gc_collect();
+            assert_eq!(lo_gc_len(), 1, "only b is reachable now");
+
+            lo_gc_root_pop();
+            lo_gc_collect();
+            assert_eq!(lo_gc_len(), 0);
+        }
+    }
+
+    #[test]
+    fn gc_marks_interior_pointers() {
+        let _guard = gc_test_guard();
+        unsafe {
+            let object = lo_alloc(32, 8);
+            let mut root = object.add(8);
+            let slot = (&mut root as *mut *mut u8) as usize;
+            let slots = [slot];
+            lo_gc_root_push(slots.as_ptr(), 1);
+
+            lo_gc_collect();
+            assert_eq!(lo_gc_len(), 1, "an interior pointer keeps the object");
+
+            lo_gc_root_pop();
+            lo_gc_collect();
+            assert_eq!(lo_gc_len(), 0);
+        }
+    }
+
+    #[test]
+    fn gc_ignores_unknown_root_values() {
+        let _guard = gc_test_guard();
+        let mut root = 0xdead_beef as *mut u8;
+        let slot = (&mut root as *mut *mut u8) as usize;
+        let slots = [slot];
+        lo_gc_root_push(slots.as_ptr(), 1);
+        lo_gc_collect();
+        assert_eq!(lo_gc_len(), 0);
+        lo_gc_root_pop();
     }
 }
