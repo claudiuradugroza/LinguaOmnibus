@@ -83,6 +83,34 @@ function main() returns Unit:
     return ()
 """
 
+STW_CASE = """#lingua: EN
+extern function lo_gc_collect() returns Unit
+extern function lo_gc_collections() returns int64
+extern function lo_gc_timeouts() returns int64
+extern function lo_gc_threads() returns int64
+extern function sleep_ms(ms: int32) returns Unit
+
+function worker(n: int32) returns Unit:
+    var i = 0
+    while i < n:
+        i = i + 1
+    return ()
+
+function main() returns Unit:
+    var h1 = spawn(|| { worker(200000000) })
+    var h2 = spawn(|| { worker(200000000) })
+    var live = concat("keep-", "me")
+    sleep_ms(50)
+    print(lo_gc_threads())
+    lo_gc_collect()
+    print(live)
+    print(lo_gc_collections())
+    print(lo_gc_timeouts())
+    h1.join()
+    h2.join()
+    return ()
+"""
+
 THREAD_CASE = """#lingua: EN
 extern function lo_gc_collect() returns Unit
 extern function lo_gc_len() returns int64
@@ -141,6 +169,39 @@ def run_case(name: str, source: str, expected: list, max_heap: int, backend: str
     return errors
 
 
+def check_stw() -> list:
+    with tempfile.TemporaryDirectory(prefix="lo-gc-") as tmp:
+        path = Path(tmp) / "stw.lo"
+        path.write_text(STW_CASE, encoding="utf-8")
+        result = subprocess.run(
+            [str(LOC), "run", str(path)],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    if result.returncode != 0:
+        return [f"stw: loc run failed ({result.returncode}): {result.stderr.strip()}"]
+    lines = [line for line in result.stdout.splitlines() if line.strip()]
+    if len(lines) < 4:
+        return [f"stw: unexpected output {lines}"]
+    try:
+        threads, collections, timeouts = int(lines[0]), int(lines[2]), int(lines[3])
+    except ValueError:
+        return [f"stw: unexpected output {lines}"]
+    errors = []
+    if threads < 1:
+        errors.append(f"stw: no running thread at collection time ({threads})")
+    if lines[1] != "keep-me":
+        errors.append(f"stw: live value lost: {lines[1]!r}")
+    if collections < 1:
+        errors.append("stw: no collection completed")
+    if timeouts != 0:
+        errors.append(f"stw: {timeouts} collection(s) timed out")
+    return errors
+
+
 def main() -> int:
     if not LOC.exists():
         print(f"warning: {LOC} missing; skipping GC checks")
@@ -155,6 +216,9 @@ def main() -> int:
     # Concurrent allocations must not corrupt the shared heap.
     for i in range(5):
         errors += run_case(f"gc_threads_{i}", THREAD_CASE, ["keep-me"], 8)
+    # Collection while spawned threads run parks them at safepoints.
+    for _ in range(3):
+        errors += check_stw()
     if errors:
         print("FAIL: GC root registration")
         for error in errors:

@@ -524,7 +524,9 @@ impl CBackend {
         let mut result = self.emit_header();
         result.push_str(include_str!("../../../../stdlib/io/io_kernels.c"));
         result.push('\n');
+        result.push_str("#define LO_GC 1\n");
         result.push_str(include_str!("../../../../stdlib/thread/thread_kernels.c"));
+        result.push_str("#undef LO_GC\n");
         result.push('\n');
         if has_simd {
             result.push_str("#include <immintrin.h>\n");
@@ -2045,6 +2047,7 @@ fn instrument_roots(body: &str, params: &[String]) -> String {
     for line in body.lines() {
         let trimmed = line.trim();
         if trimmed == "}" || trimmed == "return;" {
+            out.push_str("    lo_gc_safepoint();\n");
             out.push_str("    lo_gc_root_end();\n");
             out.push_str(line);
             out.push('\n');
@@ -2057,6 +2060,10 @@ fn instrument_roots(body: &str, params: &[String]) -> String {
             for name in params {
                 out.push_str(&format!("    lo_gc_root_add(&{name}, sizeof({name}));\n"));
             }
+            out.push_str("    lo_gc_safepoint();\n");
+        } else if is_label(trimmed) {
+            // Park at block boundaries so a collection can stop the world.
+            out.push_str("    lo_gc_safepoint();\n");
         } else if let Some(register) = declared_register(line) {
             out.push_str(&format!(
                 "    lo_gc_root_add(&{register}, sizeof({register}));\n"
@@ -2064,6 +2071,13 @@ fn instrument_roots(body: &str, params: &[String]) -> String {
         }
     }
     out
+}
+
+fn is_label(trimmed: &str) -> bool {
+    trimmed.len() > 1
+        && trimmed.ends_with(':')
+        && !trimmed.contains(' ')
+        && !trimmed.contains('=')
 }
 
 /// Name of a register declared by this C line (`int32_t r1 = ...;`,

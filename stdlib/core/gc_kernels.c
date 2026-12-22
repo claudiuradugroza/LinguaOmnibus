@@ -2,6 +2,8 @@
 /* --- conservative mark-and-sweep GC (mirrors impl/runtime) --- */
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <sched.h>
 #endif
 typedef struct { void *ptr; size_t size; int marked; } lo_gc_object;
 static lo_gc_object *lo_gc_objects = 0;
@@ -33,6 +35,64 @@ static void lo_gc_release(void) {
     __sync_lock_release(&lo_gc_lock);
 #endif
 }
+
+/* Thread rendezvous for stop-the-world collection. */
+#if defined(_MSC_VER)
+#define LO_THREAD_LOCAL __declspec(thread)
+#elif defined(__GNUC__)
+#define LO_THREAD_LOCAL __thread
+#else
+#define LO_THREAD_LOCAL
+#endif
+static volatile long lo_gc_thread_count = 0;
+static volatile long lo_gc_threads_parked = 0;
+static volatile long lo_gc_stop_requested = 0;
+static volatile long lo_gc_collection_count = 0;
+static volatile long lo_gc_timeout_count = 0;
+static LO_THREAD_LOCAL int lo_gc_registered_thread = 0;
+
+static void lo_gc_yield(void) {
+#ifdef _WIN32
+    Sleep(0);
+#else
+    sched_yield();
+#endif
+}
+
+void lo_gc_safepoint(void);
+
+/* Called by a spawned thread when it enters/leaves Lingua Omnibus code. */
+void lo_gc_thread_enter(void) {
+    lo_gc_acquire();
+    lo_gc_thread_count++;
+    lo_gc_release();
+    lo_gc_registered_thread = 1;
+}
+
+void lo_gc_thread_leave(void) {
+    lo_gc_safepoint();
+    lo_gc_acquire();
+    lo_gc_thread_count--;
+    lo_gc_release();
+    lo_gc_registered_thread = 0;
+}
+
+/* Park while a collection is in progress. Generated code calls this at
+ * function entry and at basic-block boundaries. */
+void lo_gc_safepoint(void) {
+    if (!lo_gc_stop_requested) return;
+    lo_gc_acquire();
+    lo_gc_threads_parked++;
+    lo_gc_release();
+    while (lo_gc_stop_requested) { lo_gc_yield(); }
+    lo_gc_acquire();
+    lo_gc_threads_parked--;
+    lo_gc_release();
+}
+
+int64_t lo_gc_collections(void) { return (int64_t)lo_gc_collection_count; }
+int64_t lo_gc_timeouts(void) { return (int64_t)lo_gc_timeout_count; }
+int64_t lo_gc_threads(void) { return (int64_t)lo_gc_thread_count; }
 
 static void lo_gc_die(const char *message) {
     fprintf(stderr, "PANIC: %s\n", message);
@@ -121,9 +181,9 @@ static void lo_gc_push(uintptr_t value) {
     lo_gc_work[lo_gc_work_count++] = value;
 }
 
-/* Stop-the-world by contract: the caller must ensure no other thread is
- * running with references that are not registered as roots. The lock
- * serializes the collector against allocations and root registration. */
+/* Stop-the-world collection: ask registered threads to park at a safepoint,
+ * wait for them (bounded), mark and sweep, then release them. If a thread does
+ * not park in time (e.g. blocked on a mutex), the collection is skipped. */
 void lo_gc_collect(void) {
     lo_gc_acquire();
     if (lo_gc_running) {
@@ -131,6 +191,29 @@ void lo_gc_collect(void) {
         return;
     }
     lo_gc_running = 1;
+    lo_gc_stop_requested = 1;
+    long expected = lo_gc_thread_count - (lo_gc_registered_thread ? 1 : 0);
+    if (expected < 0) expected = 0;
+    lo_gc_release();
+
+    long spins = 0;
+    for (;;) {
+        lo_gc_acquire();
+        long parked = lo_gc_threads_parked;
+        lo_gc_release();
+        if (parked >= expected) break;
+        if (spins++ > 100000) {
+            lo_gc_acquire();
+            lo_gc_stop_requested = 0;
+            lo_gc_running = 0;
+            lo_gc_timeout_count++;
+            lo_gc_release();
+            return;
+        }
+        lo_gc_yield();
+    }
+
+    lo_gc_acquire();
     lo_gc_work_count = 0;
     for (size_t i = 0; i < lo_gc_root_count; i++) {
         char *slot = (char*)lo_gc_roots[i].slot;
@@ -165,6 +248,8 @@ void lo_gc_collect(void) {
         }
     }
     lo_gc_threshold = lo_gc_count * 2 + 256;
+    lo_gc_collection_count++;
+    lo_gc_stop_requested = 0;
     lo_gc_running = 0;
     lo_gc_release();
 }

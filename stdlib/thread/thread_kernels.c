@@ -26,8 +26,54 @@ typedef pthread_mutex_t mutex_t;
 /* Thread function type: int (*)(void*) */
 typedef int (*thread_func_t)(void*);
 
+#ifdef LO_GC
+/* Register spawned threads with the GC so a collection can park them. */
+extern void lo_gc_thread_enter(void);
+extern void lo_gc_thread_leave(void);
+typedef struct { thread_func_t func; void *arg; } lo_thread_start;
+
+#ifdef _WIN32
+static DWORD WINAPI lo_thread_entry(LPVOID data) {
+    lo_thread_start *start = (lo_thread_start*)data;
+    thread_func_t func = start->func;
+    void *arg = start->arg;
+    free(start);
+    lo_gc_thread_enter();
+    int result = func(arg);
+    lo_gc_thread_leave();
+    return (DWORD)result;
+}
+#else
+static void *lo_thread_entry(void *data) {
+    lo_thread_start *start = (lo_thread_start*)data;
+    thread_func_t func = start->func;
+    void *arg = start->arg;
+    free(start);
+    lo_gc_thread_enter();
+    int result = func(arg);
+    lo_gc_thread_leave();
+    return (void*)(intptr_t)result;
+}
+#endif
+#endif
+
 /* Spawn a thread. Returns thread handle (as int). */
 intptr_t spawn_thread(thread_func_t func, void* arg) {
+#ifdef LO_GC
+    lo_thread_start *start = (lo_thread_start*)malloc(sizeof(lo_thread_start));
+    if (!start) return 0;
+    start->func = func;
+    start->arg = arg;
+#ifdef _WIN32
+    HANDLE h = CreateThread(NULL, 0, lo_thread_entry, start, 0, NULL);
+    if (!h) { free(start); return 0; }
+    return (intptr_t)h;
+#else
+    pthread_t t;
+    if (pthread_create(&t, NULL, lo_thread_entry, start) != 0) { free(start); return 0; }
+    return (intptr_t)t;
+#endif
+#else
 #ifdef _WIN32
     HANDLE h = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE)func, arg, 0, NULL);
     return (intptr_t)h;
@@ -35,6 +81,7 @@ intptr_t spawn_thread(thread_func_t func, void* arg) {
     pthread_t t;
     if (pthread_create(&t, NULL, (void*(*)(void*))func, arg) != 0) return 0;
     return (intptr_t)t;
+#endif
 #endif
 }
 
