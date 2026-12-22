@@ -737,8 +737,16 @@ impl CBackend {
                                     instr
                                 )));
                             }
+                            let map = if may_hold_pointer(&src_ty) {
+                                "LO_MAP_BOX_POINTER"
+                            } else {
+                                "LO_MAP_BOX_LEAF"
+                            };
                             ctx.values.insert(lhs.clone(), target);
-                            return Ok(format!("    int64_t {} = lo_box(1, {});", lhs, src));
+                            return Ok(format!(
+                                "    int64_t {} = lo_box_typed(1, {}, {});",
+                                lhs, src, map
+                            ));
                         }
                         _ => {
                             return Err(BackendError::UnsupportedInstruction(format!(
@@ -1474,19 +1482,28 @@ impl CBackend {
             // Option/Result constructors: box the payload.
             let tag = if raw_name == "Err" { 0 } else { 1 };
             let payload = args.first().cloned().unwrap_or_else(|| "0".to_string());
-            let ty = if raw_name == "Some" {
-                CType::Option(Box::new(CType::I64))
+            let payload_ty = ctx.values.get(&payload).cloned().unwrap_or(CType::I64);
+            let ty = match raw_name {
+                "Some" => CType::Option(Box::new(payload_ty.clone())),
+                "Ok" => CType::Result(Box::new(payload_ty.clone()), Box::new(CType::I64)),
+                _ => CType::Result(Box::new(CType::I64), Box::new(payload_ty.clone())),
+            };
+            let map = if may_hold_pointer(&payload_ty) {
+                "LO_MAP_BOX_POINTER"
             } else {
-                CType::Result(Box::new(CType::I64), Box::new(CType::I64))
+                "LO_MAP_BOX_LEAF"
             };
             if let Some(lhs) = lhs {
                 ctx.values.insert(lhs.to_string(), ty);
                 return Ok(format!(
-                    "    int64_t {} = lo_box({}, (int64_t)(intptr_t){});",
-                    lhs, tag, payload
+                    "    int64_t {} = lo_box_typed({}, (int64_t)(intptr_t){}, {});",
+                    lhs, tag, payload, map
                 ));
             }
-            return Ok(format!("    lo_box({}, (int64_t)(intptr_t){});", tag, payload));
+            return Ok(format!(
+                "    lo_box_typed({}, (int64_t)(intptr_t){}, {});",
+                tag, payload, map
+            ));
         }
 
         let sanitized = self.sanitize_ident(call_name);
@@ -2121,7 +2138,12 @@ fn root_lines(
                 "    lo_gc_root_add(&{name}, sizeof({name}));\n"
             )),
         },
-        CType::Array(_, _) | CType::I64 | CType::Opaque | CType::Simd(_, _) => {
+        CType::Array(elem, len) => {
+            for index in 0..*len {
+                root_lines(&format!("{name}[{index}]"), elem, structs, out);
+            }
+        }
+        CType::I64 | CType::Opaque | CType::Simd(_, _) => {
             out.push_str(&format!(
                 "    lo_gc_root_add(&{name}, sizeof({name}));\n"
             ));
@@ -2129,6 +2151,26 @@ fn root_lines(
         // Scalars with no pointer representation do not need a root at all.
         _ => {}
     }
+}
+
+/// Could a value of this C type contain a GC pointer? Used to choose the
+/// option/result box descriptor. Only scalars answer `false`.
+fn may_hold_pointer(ty: &CType) -> bool {
+    !matches!(
+        ty,
+        CType::Void
+            | CType::Unit
+            | CType::Bool
+            | CType::I8
+            | CType::I16
+            | CType::I32
+            | CType::U8
+            | CType::U16
+            | CType::U32
+            | CType::F32
+            | CType::F64
+            | CType::Char
+    )
 }
 
 fn is_label(trimmed: &str) -> bool {

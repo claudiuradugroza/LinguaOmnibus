@@ -278,3 +278,9 @@ region is gone.
 The two GC implementations are now unified (Q4): `impl/runtime` compiles
 `stdlib/core/gc_kernels.c` through `build.rs` and exposes it with Rust types,
 so the runtime, the tests and every code generator share one collector.
+
+Further precision work: the C backend registers array elements individually
+and chooses the option/result box descriptor from the payload type (pointer vs
+leaf); LLVM registers every alloca region as a root, fixing previously
+unrooted array contents. Integer (`i64`) slots remain conservative because
+their representation can carry boxed values depending on the backend.

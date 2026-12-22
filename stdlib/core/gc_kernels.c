@@ -17,14 +17,20 @@ typedef struct { void *slot; size_t size; uint32_t map; } lo_gc_root_slot;
 /* Pointer maps (RFC-0006). Id 0 is conservative and handled separately. */
 typedef struct { uint32_t words; const uint8_t *bits; } lo_gc_map;
 static const uint8_t lo_gc_pointer_bits[] = { 1 };
+static const uint8_t lo_gc_box_pointer_bits[] = { 2 }; /* word 1 = payload */
+static const uint8_t lo_gc_box_leaf_bits[] = { 0 };
 static const lo_gc_map lo_gc_static_maps[] = {
-    { 0, 0 },                  /* 0: conservative (special-cased) */
-    { 1, lo_gc_pointer_bits },  /* 1: one pointer word */
-    { 0, 0 },                  /* 2: leaf object, no pointer words */
+    { 0, 0 },                       /* 0: conservative (special-cased) */
+    { 1, lo_gc_pointer_bits },       /* 1: one pointer word */
+    { 0, 0 },                       /* 2: leaf object, no pointer words */
+    { 2, lo_gc_box_pointer_bits },   /* 3: option/result box with a pointer payload */
+    { 2, lo_gc_box_leaf_bits },      /* 4: option/result box with a scalar payload */
 };
 #define LO_MAP_POINTER 1
 #define LO_MAP_LEAF 2
-#define LO_MAP_STATIC_COUNT 3
+#define LO_MAP_BOX_POINTER 3
+#define LO_MAP_BOX_LEAF 4
+#define LO_MAP_STATIC_COUNT 5
 #define LO_MAP_MAX 256
 
 static lo_gc_map lo_gc_dynamic_maps[LO_MAP_MAX];

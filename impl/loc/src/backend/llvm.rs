@@ -594,6 +594,19 @@ impl LlTy {
             LlTy::Array(_, _) | LlTy::Vec(_, _) => "zeroinitializer".into(),
         }
     }
+
+    /// Size in bytes (used to register alloca regions as GC roots).
+    fn byte_size(&self) -> usize {
+        match self {
+            LlTy::Void => 0,
+            LlTy::I1 | LlTy::I8 => 1,
+            LlTy::I16 => 2,
+            LlTy::I32 | LlTy::F32 | LlTy::Opaque => 4,
+            LlTy::I64 | LlTy::F64 | LlTy::Str | LlTy::Ptr(_) => 8,
+            LlTy::Array(elem, len) => elem.byte_size() * (*len).max(1),
+            LlTy::Vec(len, elem) => elem.byte_size() * (*len).max(1),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -2661,6 +2674,20 @@ fn instrument_llvm_roots(
                 if let (Some(index), Some(ty)) = (slots.get(name), values.get(name)) {
                     emit_root_store(&mut out, *index, array, name, ty);
                     emit_root_register(&mut out, name, ty);
+                    // The alloca's memory (array elements, spilled structs) is
+                    // not an SSA value: register its region conservatively.
+                    if trimmed.contains(" = alloca ") {
+                        if let LlTy::Ptr(inner) = ty {
+                            out.push_str(&format!(
+                                "  %lo_alloca_{name} = bitcast {} %{name} to i8*\n",
+                                ty.ir()
+                            ));
+                            out.push_str(&format!(
+                                "  call void @lo_gc_root_add(i8* %lo_alloca_{name}, i64 {})\n",
+                                inner.byte_size()
+                            ));
+                        }
+                    }
                 }
             }
         }
@@ -2701,6 +2728,23 @@ mod tests {
         let body = instrument_llvm_roots("  %r1 = add i32 0, 1\n  ret void\n", &values, &slots, 2);
         assert!(body.contains("store i8*"));
         assert!(body.contains("call void @lo_gc_root_end()"));
+
+        // alloca memory is not an SSA value: its whole region must be a root.
+        let mut alloca_values = HashMap::new();
+        alloca_values.insert(
+            "r1".to_string(),
+            LlTy::Ptr(Box::new(LlTy::Array(Box::new(LlTy::I32), 4))),
+        );
+        let alloca_slots = collect_root_slots(&sig, &["%r1 = alloca [4 x i32]", "}"]);
+        let alloca_array = alloca_slots.len();
+        let alloca_body = instrument_llvm_roots(
+            "  %r1 = alloca [4 x i32]\n  ret void\n",
+            &alloca_values,
+            &alloca_slots,
+            alloca_array,
+        );
+        assert!(alloca_body.contains("call void @lo_gc_root_add(i8*"));
+        assert!(alloca_body.contains("i64 16"));
     }
 
     #[test]

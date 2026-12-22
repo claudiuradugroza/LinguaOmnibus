@@ -103,6 +103,53 @@ function main() returns Unit with [FILESYSTEM]:
     return ()
 """
 
+BOX_CASE = """#lingua: EN
+extern function lo_gc_collect() returns Unit
+extern function lo_gc_len() returns int64
+
+function churn() returns Unit:
+    var s = concat("garbage-", "text")
+    return ()
+
+function pick() returns option<string>:
+    var box: option<string> = Some(concat("keep-", "box"))
+    var i = 0
+    while i < 400:
+        churn()
+        i = i + 1
+    lo_gc_collect()
+    var text: string = box?
+    print(text)
+    print(lo_gc_len())
+    return Some(text)
+
+function main() returns Unit:
+    var got: option<string> = pick()
+    return ()
+"""
+
+ARRAY_CASE = """#lingua: EN
+extern function lo_gc_collect() returns Unit
+extern function lo_gc_len() returns int64
+
+function churn() returns Unit:
+    var s = concat("garbage-", "text")
+    return ()
+
+function main() returns Unit:
+    var words: [string] = [concat("keep-", "a"), concat("keep-", "b")]
+    var first: string = words[0]
+    var i = 0
+    while i < 400:
+        churn()
+        i = i + 1
+    lo_gc_collect()
+    print(first)
+    print(words[1])
+    print(lo_gc_len())
+    return ()
+"""
+
 STW_CASE = """#lingua: EN
 extern function lo_gc_collect() returns Unit
 extern function lo_gc_collections() returns int64
@@ -260,6 +307,9 @@ def main() -> int:
     errors = []
     errors += run_case("gc_string", STRING_CASE, ["keep-me"], 5)
     errors += run_case("gc_struct", STRUCT_CASE, ["keep-a", "keep-b"], 5)
+    # Option boxes and array elements are rooted through their descriptors.
+    errors += run_case("gc_box", BOX_CASE, ["keep-box"], 5)
+    errors += run_case("gc_array", ARRAY_CASE, ["keep-a", "keep-b"], 5)
     # The LLVM backend has the same GC runtime and root instrumentation
     # (struct field stores are a separate LLVM gap, so use two plain roots).
     errors += run_case("gc_string_llvm", STRING_CASE, ["keep-me"], 5, backend="llvm")
