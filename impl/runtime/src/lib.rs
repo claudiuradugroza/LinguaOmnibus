@@ -85,6 +85,7 @@ pub extern "C" fn lo_gc_root_count() -> usize {
 
 /// Heap allocation (Box<T> backend). Every allocation is tracked by the GC
 /// heap so `lo_gc_collect` can sweep unreachable objects.
+#[no_mangle]
 pub unsafe fn lo_alloc(size: usize, align: usize) -> *mut u8 {
     let layout = Layout::from_size_align(size, align).unwrap_or_else(|_| {
         eprintln!("PANIC: invalid allocation layout");
@@ -104,6 +105,7 @@ pub unsafe fn lo_alloc(size: usize, align: usize) -> *mut u8 {
 }
 
 /// Heap deallocation. Untracks the pointer, then frees it.
+#[no_mangle]
 pub unsafe fn lo_dealloc(ptr: *mut u8, size: usize, align: usize) {
     let layout = Layout::from_size_align(size, align).unwrap_or_else(|_| {
         eprintln!("PANIC: invalid deallocation layout");

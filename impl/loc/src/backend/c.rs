@@ -25,6 +25,146 @@ pub const OPTION_RUNTIME_C: &str = include_str!("../../../../stdlib/core/option_
 /// x86_64 backends.
 pub const PROFILE_KERNELS_C: &str = include_str!("../../../../stdlib/profile/profile_kernels.c");
 
+/// Conservative mark-and-sweep GC emitted into every C program (mirrors
+/// `impl/runtime`). Allocations go through `lo_alloc`; generated functions
+/// register their locals as roots with `lo_gc_root_add`.
+const GC_RUNTIME_C: &str = r#"
+/* --- conservative mark-and-sweep GC (mirrors impl/runtime) --- */
+typedef struct { void *ptr; size_t size; int marked; } lo_gc_object;
+static lo_gc_object *lo_gc_objects = 0;
+static size_t lo_gc_count = 0, lo_gc_capacity = 0;
+typedef struct { void *slot; size_t size; } lo_gc_root_slot;
+static lo_gc_root_slot *lo_gc_roots = 0;
+static size_t lo_gc_root_count = 0, lo_gc_root_capacity = 0;
+typedef struct { size_t start; } lo_gc_frame;
+static lo_gc_frame lo_gc_frames[4096];
+static size_t lo_gc_frame_count = 0;
+static uintptr_t *lo_gc_work = 0;
+static size_t lo_gc_work_count = 0, lo_gc_work_capacity = 0;
+static int lo_gc_running = 0;
+static size_t lo_gc_threshold = 256;
+
+static void lo_gc_die(const char *message) {
+    fprintf(stderr, "PANIC: %s\n", message);
+    abort();
+}
+
+void *lo_alloc(size_t size, size_t align) {
+    (void)align;
+    if (size == 0) size = 1;
+    void *ptr = malloc(size);
+    if (!ptr) lo_gc_die("out of memory");
+    if (lo_gc_count == lo_gc_capacity) {
+        lo_gc_capacity = lo_gc_capacity ? lo_gc_capacity * 2 : 64;
+        lo_gc_objects = (lo_gc_object*)realloc(lo_gc_objects, lo_gc_capacity * sizeof(lo_gc_object));
+        if (!lo_gc_objects) lo_gc_die("out of memory");
+    }
+    lo_gc_objects[lo_gc_count].ptr = ptr;
+    lo_gc_objects[lo_gc_count].size = size;
+    lo_gc_objects[lo_gc_count].marked = 0;
+    lo_gc_count++;
+    return ptr;
+}
+
+void lo_dealloc_any(void *ptr) {
+    if (!ptr) return;
+    for (size_t i = 0; i < lo_gc_count; i++) {
+        if (lo_gc_objects[i].ptr == ptr) {
+            free(ptr);
+            lo_gc_objects[i] = lo_gc_objects[--lo_gc_count];
+            return;
+        }
+    }
+    free(ptr);
+}
+
+void lo_gc_root_begin(void) {
+    if (lo_gc_frame_count >= sizeof(lo_gc_frames) / sizeof(lo_gc_frames[0])) {
+        lo_gc_die("GC root frames overflow");
+    }
+    lo_gc_frames[lo_gc_frame_count++].start = lo_gc_root_count;
+}
+
+void lo_gc_root_add(void *slot, size_t size) {
+    if (lo_gc_root_count == lo_gc_root_capacity) {
+        lo_gc_root_capacity = lo_gc_root_capacity ? lo_gc_root_capacity * 2 : 64;
+        lo_gc_roots = (lo_gc_root_slot*)realloc(lo_gc_roots, lo_gc_root_capacity * sizeof(lo_gc_root_slot));
+        if (!lo_gc_roots) lo_gc_die("out of memory");
+    }
+    lo_gc_roots[lo_gc_root_count].slot = slot;
+    lo_gc_roots[lo_gc_root_count].size = size;
+    lo_gc_root_count++;
+}
+
+void lo_gc_root_end(void) {
+    if (lo_gc_frame_count == 0) lo_gc_die("lo_gc_root_end without lo_gc_root_begin");
+    lo_gc_root_count = lo_gc_frames[--lo_gc_frame_count].start;
+}
+
+static long lo_gc_find(uintptr_t address) {
+    for (size_t i = 0; i < lo_gc_count; i++) {
+        uintptr_t base = (uintptr_t)lo_gc_objects[i].ptr;
+        if (address >= base && address < base + lo_gc_objects[i].size) return (long)i;
+    }
+    return -1;
+}
+
+static void lo_gc_push(uintptr_t value) {
+    if (lo_gc_work_count == lo_gc_work_capacity) {
+        lo_gc_work_capacity = lo_gc_work_capacity ? lo_gc_work_capacity * 2 : 64;
+        lo_gc_work = (uintptr_t*)realloc(lo_gc_work, lo_gc_work_capacity * sizeof(uintptr_t));
+        if (!lo_gc_work) lo_gc_die("out of memory");
+    }
+    lo_gc_work[lo_gc_work_count++] = value;
+}
+
+void lo_gc_collect(void) {
+    if (lo_gc_running) return;
+    lo_gc_running = 1;
+    lo_gc_work_count = 0;
+    for (size_t i = 0; i < lo_gc_root_count; i++) {
+        char *slot = (char*)lo_gc_roots[i].slot;
+        size_t size = lo_gc_roots[i].size;
+        for (size_t offset = 0; offset < size; offset += sizeof(uintptr_t)) {
+            uintptr_t value = 0;
+            size_t chunk = size - offset;
+            if (chunk > sizeof(uintptr_t)) chunk = sizeof(uintptr_t);
+            memcpy(&value, slot + offset, chunk);
+            if (value) lo_gc_push(value);
+        }
+    }
+    while (lo_gc_work_count > 0) {
+        uintptr_t address = lo_gc_work[--lo_gc_work_count];
+        long index = lo_gc_find(address);
+        if (index < 0 || lo_gc_objects[index].marked) continue;
+        lo_gc_objects[index].marked = 1;
+        uintptr_t base = (uintptr_t)lo_gc_objects[index].ptr;
+        size_t size = lo_gc_objects[index].size;
+        for (size_t offset = 0; offset + sizeof(uintptr_t) <= size; offset += sizeof(uintptr_t)) {
+            uintptr_t value;
+            memcpy(&value, (void*)(base + offset), sizeof(value));
+            if (value) lo_gc_push(value);
+        }
+    }
+    for (size_t i = lo_gc_count; i-- > 0;) {
+        if (!lo_gc_objects[i].marked) {
+            free(lo_gc_objects[i].ptr);
+            lo_gc_objects[i] = lo_gc_objects[--lo_gc_count];
+        } else {
+            lo_gc_objects[i].marked = 0;
+        }
+    }
+    lo_gc_threshold = lo_gc_count * 2 + 256;
+    lo_gc_running = 0;
+}
+
+int64_t lo_gc_len(void) { return (int64_t)lo_gc_count; }
+
+void lo_gc_maybe_collect(void) {
+    if (!lo_gc_running && lo_gc_count > lo_gc_threshold) lo_gc_collect();
+}
+"#;
+
 /// Embedded string kernels for `std.string`. Returned strings are freshly
 /// allocated (never freed in spec-0.1; process-lifetime allocations).
 const STRING_RUNTIME_C: &str = r#"
@@ -356,9 +496,17 @@ impl CBackend {
              #include <math.h>\n"
         );
         header.push_str(QUANTUM_RUNTIME_C);
+        header.push_str(GC_RUNTIME_C);
+        // Route the string/option kernels' heap allocations through the GC.
+        header.push_str("#define malloc(size) lo_alloc((size), 8)\n");
         header.push_str(STRING_RUNTIME_C);
+        header.push_str("#undef malloc\n");
+        header.push_str("#define malloc(size) lo_alloc((size), 8)\n");
         header.push_str(STRING_KERNELS_C);
+        header.push_str("#undef malloc\n");
+        header.push_str("#define malloc(size) lo_alloc((size), 8)\n");
         header.push_str(OPTION_RUNTIME_C);
+        header.push_str("#undef malloc\n");
         header.push_str(DB_RUNTIME_C);
         header.push_str(PROFILE_KERNELS_C);
         header
@@ -469,13 +617,19 @@ impl CBackend {
                     {
                         current_body.push_str("}\n\n");
                         let sanitized = self.sanitize_ident(&func_name);
+                        let param_names: Vec<String> = sig
+                            .params
+                            .iter()
+                            .map(|(_, name)| self.sanitize_ident(name))
+                            .collect();
+                        let body = instrument_roots(&current_body, &param_names);
                         functions.push(format!(
                             "// Function: {}\nstatic {} lo_{}({}) {{\n{}",
                             func_name,
                             c_return_type(&sig.ret),
                             sanitized,
                             c_param_list(&sig.params),
-                            current_body
+                            body
                         ));
                         current_body.clear();
                     }
@@ -2018,6 +2172,90 @@ impl Backend for CBackend {
     }
 }
 
+/// Register a function's locals as GC roots: one frame per call, a root entry
+/// after each register declaration, and a frame pop before every return.
+fn instrument_roots(body: &str, params: &[String]) -> String {
+    let mut out = String::new();
+    for line in body.lines() {
+        let trimmed = line.trim();
+        if trimmed == "}" || trimmed == "return;" {
+            out.push_str("    lo_gc_root_end();\n");
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+        if trimmed == "entry:" {
+            out.push_str("    lo_gc_root_begin();\n");
+            for name in params {
+                out.push_str(&format!("    lo_gc_root_add(&{name}, sizeof({name}));\n"));
+            }
+            out.push_str("    lo_gc_maybe_collect();\n");
+        } else if let Some(register) = declared_register(line) {
+            out.push_str(&format!(
+                "    lo_gc_root_add(&{register}, sizeof({register}));\n"
+            ));
+        }
+    }
+    out
+}
+
+/// Name of a register declared by this C line (`int32_t r1 = ...;`,
+/// `const char* r2;`, ...), ignoring assignments and control flow.
+fn declared_register(line: &str) -> Option<String> {
+    let trimmed = line.trim_start();
+    if trimmed.starts_with("//")
+        || trimmed.starts_with("goto")
+        || trimmed.starts_with("return")
+        || trimmed.starts_with("if ")
+        || trimmed.starts_with("while ")
+        || trimmed.starts_with("case ")
+        || trimmed.starts_with('}')
+    {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    // Assignments start with the register itself: `r1 = r2;`.
+    if bytes.first() == Some(&b'r') && bytes.get(1).map_or(false, u8::is_ascii_digit) {
+        return None;
+    }
+    // A register never appears at the very start of a declaration.
+    for i in 1..bytes.len().saturating_sub(1) {
+        if bytes[i] != b'r'
+            || !bytes[i + 1].is_ascii_digit()
+            || bytes[i - 1].is_ascii_alphanumeric()
+            || bytes[i - 1] == b'_'
+        {
+            continue;
+        }
+        let mut end = i + 1;
+        while end < bytes.len() && bytes[end].is_ascii_digit() {
+            end += 1;
+        }
+        let mut next = end;
+        loop {
+            while next < bytes.len() && bytes[next] == b' ' {
+                next += 1;
+            }
+            if next < bytes.len() && bytes[next] == b'[' {
+                while next < bytes.len() && bytes[next] != b']' {
+                    next += 1;
+                }
+                if next < bytes.len() {
+                    next += 1;
+                }
+            } else {
+                break;
+            }
+        }
+        if next < bytes.len() && (bytes[next] == b'=' || bytes[next] == b';') {
+            return Some(trimmed[i..end].to_string());
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2085,5 +2323,27 @@ mod tests {
         let result = backend.emit_instruction("    ret unit", "test", &mut ctx());
         assert!(result.is_ok());
         assert!(result.unwrap().contains("return;"));
+    }
+
+    #[test]
+    fn test_declared_register() {
+        assert_eq!(declared_register("    int32_t r1 = 0;").as_deref(), Some("r1"));
+        assert_eq!(declared_register("    const char* r2 = \"x\";").as_deref(), Some("r2"));
+        assert_eq!(declared_register("    int64_t r3;").as_deref(), Some("r3"));
+        assert_eq!(declared_register("    int64_t r4[8];").as_deref(), Some("r4"));
+        assert_eq!(declared_register("    r1 = r2;"), None);
+        assert_eq!(declared_register("    if (r1) goto L1;"), None);
+        assert_eq!(declared_register("    printf(\"%d\", r1);"), None);
+    }
+
+    #[test]
+    fn test_instrument_roots() {
+        let body = "    entry:\n\n    int32_t r1 = 0;\n    return;\n}\n";
+        let out = instrument_roots(body, &["symbol_1".to_string()]);
+        assert!(out.contains("lo_gc_root_begin();"));
+        assert!(out.contains("lo_gc_root_add(&symbol_1, sizeof(symbol_1));"));
+        assert!(out.contains("lo_gc_root_add(&r1, sizeof(r1));"));
+        assert!(out.contains("lo_gc_root_end();\n    return;"));
+        assert!(out.trim_end().ends_with("lo_gc_root_end();\n}"));
     }
 }
