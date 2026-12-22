@@ -27,6 +27,8 @@ Effects and capabilities are opt-in. Without `--sandbox`, the capability checker
 
 **ERR-003.** Each error code MUST have a human-readable message.
 
+**ERR-004.** Human-readable messages MAY be localized by language packs (`langpacks/{iso}/errors.json`, SPEC-00 CONV-065). The error code is normative and MUST NOT change with the language; when no translation exists the English message is used.
+
 ### 2.2 Lexical errors (L)
 
 | Code | Meaning |

@@ -224,7 +224,7 @@ Three layers. Natural language stops at layer 1. Everything below sees only the 
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-A language pack is pure data — a `keywords.json` file plus tests. No compiler changes needed. Per CONV-061, if adding a language requires touching the compiler, that's a spec bug.
+A language pack is pure data — a `keywords.json` file plus tests. No compiler changes needed. Per CONV-061, if adding a language requires touching the compiler, that's a spec bug. Packs may also ship `errors.json` to localize compiler diagnostics (Romanian does); missing catalogs fall back to English.
 
 ---
 

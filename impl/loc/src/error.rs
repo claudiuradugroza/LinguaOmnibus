@@ -235,6 +235,49 @@ impl LocError {
     pub fn docs_url(&self) -> String {
         format!("https://lingua-omnibus.dev/errors/{}", self.code())
     }
+
+    /// Dynamic values used by localized message templates
+    /// (`langpacks/{iso}/errors.json`). Names must stay stable.
+    pub fn params(&self) -> Vec<(&'static str, String)> {
+        use LocError::*;
+        match self {
+            BomForbidden { offset }
+            | NulByte { offset }
+            | BidiInIdentifier { offset }
+            | BadDigitSeparator { offset }
+            | BadEscape { offset }
+            | InvalidUtf8InString { offset }
+            | UnterminatedComment { offset }
+            | BadDirective { offset } => vec![("offset", offset.to_string())],
+            InvalidUtf8 { byte_offset } => vec![("offset", byte_offset.to_string())],
+            IntegerOverflow { literal } => vec![("literal", literal.clone())],
+            UnknownLangpack { code } => vec![("code", code.clone())],
+            AmbiguousLingua { packs } => vec![("packs", packs.join(", "))],
+            TabOrUnicodeIndent { line }
+            | UnexpectedIndent { line }
+            | InconsistentDedent { line } => vec![("line", line.to_string())],
+            BadGrammarJson { reason } => vec![("reason", reason.clone())],
+            KeywordPrefixConflict { phrase1, phrase2 } => {
+                vec![("phrase1", phrase1.clone()), ("phrase2", phrase2.clone())]
+            }
+            UseAfterMove { binding }
+            | ReborrowConflict { binding }
+            | EscapingClosure { binding }
+            | NonStaticSpawn { binding }
+            | NonSendSpawn { binding } => vec![("binding", binding.clone())],
+            UnsupportedPattern { kind } => vec![("kind", kind.clone())],
+            UnsupportedTarget { target } => vec![("target", target.clone())],
+            IoError(message) | Unicode(message) | Internal(message) => {
+                vec![("detail", message.clone())]
+            }
+            Io(error) => vec![("detail", error.to_string())],
+            SerdeJson(error) => vec![("detail", error.to_string())],
+            TestFailure { test, reason } => {
+                vec![("test", test.clone()), ("reason", reason.clone())]
+            }
+            _ => Vec::new(),
+        }
+    }
 }
 
 impl std::error::Error for LocError {}

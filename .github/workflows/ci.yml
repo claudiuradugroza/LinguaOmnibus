@@ -73,6 +73,8 @@ jobs:
           }
       - name: Validate keyword collisions
         run: python ci/keyword_collision_check.py
+      - name: Validate localized error catalogs
+        run: python ci/verify-errors.py
       - name: Validate capability checking (SPEC-11)
         run: python ci/verify-capabilities.py
       - name: Validate lofmt / lopm / lolsp

@@ -18,6 +18,8 @@ pub struct LanguagePack {
     pub types: HashMap<String, Vec<String>>,
     pub number_format: NumberFormat,
     pub grammar: GrammarJson,
+    /// Error code -> localized message template (`errors.json`).
+    pub messages: HashMap<String, String>,
 }
 
 /// Number format hints (used by lofmt, not lexing per LEX-064).
@@ -46,7 +48,17 @@ impl LanguagePack {
         let dir = root.join("langpacks").join(iso);
         let keywords_json = read_json(&dir.join("keywords.json"))?;
         let grammar_json = read_json(&dir.join("grammar.json")).ok();
-        Self::from_json(iso, &keywords_json, grammar_json.as_ref())
+        let mut pack = Self::from_json(iso, &keywords_json, grammar_json.as_ref())?;
+        if let Ok(errors_json) = read_json(&dir.join("errors.json")) {
+            if let Some(messages) = errors_json.get("messages").and_then(|m| m.as_object()) {
+                for (code, text) in messages {
+                    if let Some(text) = text.as_str() {
+                        pack.messages.insert(code.clone(), text.to_string());
+                    }
+                }
+            }
+        }
+        Ok(pack)
     }
 
     /// Build a pack from already-parsed keywords/grammar JSON. Used by the
@@ -104,6 +116,7 @@ impl LanguagePack {
             types,
             number_format,
             grammar,
+            messages: HashMap::new(),
         })
     }
 

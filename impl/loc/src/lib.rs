@@ -7,5 +7,6 @@ pub mod langpack;
 pub mod macros;
 pub mod lexer;
 pub mod lir;
+pub mod localize;
 pub mod parser;
 pub mod type_checker;

@@ -8,6 +8,7 @@ use loc::{
     backend, capabilities, canonical::dump_ast_canonical, error, langpack, lexer, lir, macros,
     parser, type_checker,
 };
+use loc::localize::format_error;
 
 #[derive(Parser, Debug)]
 #[command(author, version, about = "Lingua Omnibus compiler (loc)")]
@@ -302,11 +303,29 @@ fn scan_lingua_code(source: &str) -> Option<String> {
 fn main() {
     let cli = Cli::parse();
     if let Some(cmd) = cli.command {
+        let pack = pack_for_command(&cmd);
         if let Err(e) = run_command(cmd) {
-            eprintln!("error: {}", e);
+            eprintln!("error: {}", format_error(&e, pack.as_ref()));
             std::process::exit(1);
         }
     } else {
         print_version_declaration();
     }
+}
+
+/// Best-effort language pack for rendering command errors, taken from the
+/// source file's `#lingua:` directive.
+fn pack_for_command(cmd: &Commands) -> Option<langpack::LanguagePack> {
+    let file = match cmd {
+        Commands::Check { file, .. }
+        | Commands::Build { file, .. }
+        | Commands::Run { file, .. }
+        | Commands::EmitLir { file, .. }
+        | Commands::DumpAst { file, .. } => file,
+        Commands::Version => return None,
+    };
+    let source = std::fs::read_to_string(file).ok()?;
+    let root = find_repo_root(&std::env::current_dir().unwrap_or_default());
+    let code = scan_lingua_code(&source).unwrap_or_else(|| "en".to_string());
+    langpack::LanguagePack::load(&code, &root).ok()
 }

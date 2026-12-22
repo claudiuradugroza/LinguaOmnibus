@@ -152,7 +152,7 @@ Notes:
    public Markdown/HTML documents.
 5. **Effects enforced** at type-check time: undeclared effects rejected (E0501), effect mismatch on assignment rejected (E0101). Quantum blocks require [QUANTUM]; `read_file`/`write_file` require [FILESYSTEM] (SPEC-05 EFF-007, SPEC-06 STD-003); `print` requires [IO] but is capability-gated only in `--sandbox` mode (E0401_missing_capability).
 6. **Async/await/spawn use real OS threads.** `spawn(closure)` creates an OS thread running the closure concurrently (via `spawn_thread`); `await`/`join()` waits via `join_thread` and returns its result. `async` auto-carries `[IO]`; `await` requires async (E0201). Spawn closures are checked for `'static` captures (E0301_non_static_spawn) and Send captures (E0302_non_send_spawn); there is no scheduler or async I/O suspension.
-7. **21 language packs** have translated keywords only.
+7. **21 language packs** have translated keywords only. Romanian additionally ships an `errors.json` catalog that localizes compiler diagnostics; packs without one fall back to English messages.
 8. **Type checker, canonical AST, and LIR** remain partial.
 9. **`lopm test`, lolsp code-action refactors, and a hosted public registry**
    are not implemented. `impl/loregistry` is a reference HTTP registry
