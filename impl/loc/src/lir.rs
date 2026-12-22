@@ -495,6 +495,26 @@ impl LirEmitter {
                         cap_types.push(ty);
                     }
                     let info = self.lower_closure(params, &captured, body, &cap_types, cap_regs);
+                    if captured.is_empty() {
+                        // No environment: the closure is an ordinary function
+                        // pointer and can be used as a first-class value.
+                        let fn_ty = Type::Function(
+                            params.iter().map(|p| p.ty.clone()).collect(),
+                            Box::new(info.ret.clone()),
+                        );
+                        let slot = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = alloca {}\n",
+                            slot,
+                            fn_ty.lir_name()
+                        ));
+                        let reg = self.new_reg();
+                        self.output
+                            .push_str(&format!("    {} = const.fn {}\n", reg, info.fn_name));
+                        self.output.push_str(&format!("    store {}, {}\n", slot, reg));
+                        self.var_map.insert(v.name.clone(), slot);
+                        self.var_types.insert(v.name.clone(), fn_ty);
+                    }
                     self.closure_vars.insert(v.name.clone(), info);
                     return;
                 }
@@ -1174,6 +1194,13 @@ impl LirEmitter {
             }
             Expr::Ident(name, _) => {
                 if self.closure_vars.contains_key(name) {
+                    // A closure with a real function-pointer slot (no
+                    // environment) loads it; capturing closures have none.
+                    if let Some(slot) = self.var_map.get(name).cloned() {
+                        let reg = self.new_reg();
+                        self.output.push_str(&format!("    {} = load {}\n", reg, slot));
+                        return reg;
+                    }
                     let reg = self.new_reg();
                     self.output.push_str(&format!("    {} = const.int 0\n", reg));
                     return reg;
@@ -1418,6 +1445,14 @@ impl LirEmitter {
                 reg
             }
             Expr::Closure { capture_mode, params, captured_vars, body, .. } => {
+                // A closure with no captures is just a function pointer.
+                if self.closure_captures(params, captured_vars, body).is_empty() {
+                    let info = self.lower_closure(params, &[], body, &[], Vec::new());
+                    let reg = self.new_reg();
+                    self.output
+                        .push_str(&format!("    {} = const.fn {}\n", reg, info.fn_name));
+                    return reg;
+                }
                 // Emit closure as an anonymous function with captured environment
                 let closure_reg = self.new_reg();
                 let cap_str = match capture_mode {

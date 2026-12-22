@@ -1,0 +1,13 @@
+# conformance/eff/034/first_class_lambda.lo
+# covers: TYPE-017 (non-capturing lambdas are first-class function values)
+#lingua: EN
+
+function apply(f: function<(int32)> returns int32, x: int32) returns int32:
+    return f(x)
+
+function main() returns Unit:
+    var f = |x: int32| x + 1
+    print(f(5))
+    print(apply(f, 6))
+    print(apply(|x: int32| x * 2, 7))
+    return ()

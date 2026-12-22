@@ -793,6 +793,34 @@ impl TypeChecker {
         captured
     }
 
+    /// Return type of a closure body, inferred in a scope containing its
+    /// parameters. Used for first-class (non-capturing) closures.
+    fn infer_closure_return(&mut self, params: &[Param], body: &Block) -> Type {
+        self.env.push(std::collections::HashMap::new());
+        if let Some(scope) = self.env.last_mut() {
+            for param in params {
+                scope.insert(param.name.clone(), (param.ty.clone(), Ownership::Owned));
+            }
+        }
+        let ret = match body.statements.last() {
+            Some(Statement::ExprStmt(expr, _)) => self.infer_expr(expr),
+            _ => {
+                let mut found = Type::Unit;
+                for stmt in &body.statements {
+                    if let Statement::ReturnStmt(r) = stmt {
+                        if let Some(value) = &r.value {
+                            found = self.infer_expr(value);
+                        }
+                        break;
+                    }
+                }
+                found
+            }
+        };
+        self.env.pop();
+        ret
+    }
+
     /// Find a binding in the scoped environment. The third value is true when
     /// the binding comes from the global scope (constants and top-level vars),
     /// which outlive any spawned thread.
@@ -1713,7 +1741,7 @@ impl TypeChecker {
                     }
                 }
             }
-            Expr::Closure { params: _, captured_vars, .. } => {
+            Expr::Closure { params, captured_vars, body, .. } => {
                 // Closure type inference:
                 // - Check that captured variables exist and are not moved
                 for (var_name, _) in captured_vars {
@@ -1731,9 +1759,16 @@ impl TypeChecker {
                         self.errors.push(LocError::InferenceFailed);
                     }
                 }
-                // Closure type: for now, return Path("closure"). 
-                // Full function type inference (Fn/FnMut/FnOnce) is Faza 2+.
-                Type::Path("closure".into())
+                // A closure with no captures is a plain function value
+                // (TYPE-017). Capturing closures still use the non-escaping
+                // direct-call subset.
+                if captured_vars.is_empty() && self.closure_free_vars(params, body).is_empty() {
+                    let param_types: Vec<Type> = params.iter().map(|p| p.ty.clone()).collect();
+                    let ret = self.infer_closure_return(params, body);
+                    Type::Function(param_types, Box::new(ret))
+                } else {
+                    Type::Path("closure".into())
+                }
             }
         }
     }

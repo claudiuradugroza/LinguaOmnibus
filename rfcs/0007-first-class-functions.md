@@ -231,5 +231,7 @@ Milestone 1 is implemented:
 - the C, LLVM and x86_64 backends emit both direct and indirect calls
   (`tests/conformance/eff/033/higher_order.lo` passes on all three).
 
-Closures with captured environments are still lowered to direct calls; that is
-milestone 2.
+Capturing closures with environments are still lowered to direct calls
+(milestone 2). As a first slice of it, non-capturing lambdas are now
+first-class too: they lower to a function pointer and can be stored, passed and
+called indirectly (`tests/conformance/eff/034/first_class_lambda.lo`).

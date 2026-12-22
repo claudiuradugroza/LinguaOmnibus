@@ -9,13 +9,13 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Check | Result (2026-12-18) |
 |---|---|
-| `lotest` | **158 / 158 pass** (120 conformance + 38 negative) |
+| `lotest` | **159 / 159 pass** (121 conformance + 38 negative) |
 | Cross-language LIR parity | **22 / 22** groups |
 | Cross-language AST/LIR parity | **22 / 22** groups |
 | C vs LLVM backend equivalence | **115 agree**, 11 skipped |
 | C vs native x86_64 equivalence | **99 agree**, 27 skipped |
 | `loc check` over examples | **127 / 127** files |
-| UTF-8 validity | **770 files valid, no BOM/mojibake** |
+| UTF-8 validity | **771 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
@@ -43,7 +43,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | INDENT/DEDENT tokens | Yes | Yes | Yes |
 | `#lingua:` case-insensitive | Yes | Yes | Yes |
 | Pattern matching (match) | Yes | Yes | Yes (literal patterns, `_`, or-patterns; tuple/struct/enum patterns not implemented) |
-| Closures / lambdas | Yes | Partial | Function types (TYPE-017) and named function values work, including indirect calls; closures remain non-escaping (no environment), lowered to `__closure_N` direct calls |
+| Closures / lambdas | Yes | Partial | Non-capturing lambdas are first-class function values (TYPE-017) and named functions work through indirect calls; capturing closures remain non-escaping (no environment), lowered to `__closure_N` direct calls |
 | Async / await / spawn | Yes | Yes | Yes (real OS threads; spawn creates OS thread via spawn_thread, await/join waits via join_thread; no scheduling; spawn closures are checked for 'static and Send captures, E0301/E0302) |
 | `#version` directive | Planned | No | No |
 
@@ -74,13 +74,13 @@ Notes:
 |---|---:|---|---:|
 | `conv` | 37 | `mem` | 8 |
 | `gram` | 22 | `lir` | 5 |
-| `lex` | 19 | `eff` | 7 |
+| `lex` | 19 | `eff` | 8 |
 | `type` | 9 | `tool` | 2 |
 | `back` | 1 | `comp` | 1 |
 | `gov` | 1 | `ldb` | 2 |
 | `sec` | 2 | `std` | 3 |
 
-- **120** conformance tests, all passing (119 in the prefix directories above
+- **121** conformance tests, all passing (120 in the prefix directories above
   plus `031_reborrow_after_block.lo` at the `conformance/` root).
 - **38** negative tests, all correctly rejected:
   `001_type_mismatch`, `002_undefined_var`, `003_missing_colon`,
@@ -100,14 +100,14 @@ Notes:
   `034_move_is_global`, `035_two_shared_captures_assign`,
   `036_conservative_mutation_shadow`,
   `038_field_assign_borrowed`, `039_spawn_non_static`, `040_spawn_non_send`.
-- **Total: 158 / 158.**
+- **Total: 159 / 159.**
 
 ## Toolchain
 
 | Component | Status |
 |---|---|
 | loc (compiler) | ✅ Functional (check, run, build, emit-lir, dump-ast) |
-| lotest (test runner) | ✅ Functional (158 tests) |
+| lotest (test runner) | ✅ Functional (159 tests) |
 | lofmt (formatter) | ⚠️ Safe formatting + `--check` + `--ast` (re-parse verify); leading indentation preserved |
 | lodoc (doc generator) | ✅ Implemented (LEX-084 + LEX-085; `///` + `/** */`; fn/struct/enum/interface/impl; Markdown; `--output`; `--preserve-bidi`; BOM-free UTF-8; e2e tested) |
 | lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install/keygen/verify; local packaging + vendor + Ed25519 signing; HTTP registry client; end-to-end tested) |
