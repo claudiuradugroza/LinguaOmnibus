@@ -114,7 +114,7 @@ Notes:
 | loregistry (reference registry) | ✅ Implemented (HTTP `GET`/`PUT /packages/{name}/{version}`, `X-LOPM-Signature`, `/index.json`, `latest`, optional bearer token; unit tests + `lopm publish`→`install` e2e) |
 | loc-wasm / playground | ✅ Implemented (front-end in `wasm32-unknown-unknown`; parity-tested against native `loc` on all examples and negative tests; compiled programs run in a Web Worker with a minimal WASI shim) |
 | lolsp (language server) | ⚠️ Implemented subset (diagnostics; completion; hover; definition; formatting; rename + prepareRename; end-to-end tested) |
-| runtime | ⚠️ Partial (panic handler, mark-and-sweep GC heap with conservative root marking and tracing via `lo_gc_root_push`/`lo_gc_root_pop`/`lo_gc_collect`, threading via FFI; the C and LLVM backends route string/option allocations through the GC, register values as roots and lock the shared heap, while x86_64 codegen still uses malloc; collection is stop-the-world by contract, without thread suspension) |
+| runtime | ⚠️ Partial (panic handler, mark-and-sweep GC heap with conservative root marking and tracing via `lo_gc_root_push`/`lo_gc_root_pop`/`lo_gc_collect`, threading via FFI; the C, LLVM and x86_64 backends register values as roots and lock the shared heap, with string/option allocations routed through the GC, while some kernel allocations still use malloc; collection is stop-the-world by contract, without thread suspension) |
 | C backend | ✅ Functional for supported core (x86_64 via clang) |
 | LLVM backend | ✅ Functional for supported core (via clang) |
 | x86_64 native backend | ✅ Functional for scalar subset (hello, fib, while, functions, variables, closure, borrow); rejects arrays/quantum with explicit error |

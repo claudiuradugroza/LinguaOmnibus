@@ -245,6 +245,13 @@ impl X86_64Backend {
                 st.reg_ty.insert(norm(pname), ty.clone());
             }
 
+            // Register the whole frame as a conservative GC root region. Every
+            // LIR value already lives in a stack slot, so this covers them all.
+            asm.push_str("    call lo_gc_root_begin\n");
+            asm.push_str(&format!("    mov {}, rsp\n", ARG_REGS[0]));
+            asm.push_str(&format!("    mov {}, {}\n", ARG_REGS[1], FRAME_SIZE));
+            asm.push_str("    call lo_gc_root_add\n");
+
             while i < lines.len() {
                 let instr = lines[i].trim();
                 i += 1;
@@ -263,6 +270,7 @@ impl X86_64Backend {
             }
 
             // Fallback terminator for blocks that fall through.
+            asm.push_str("    call lo_gc_root_end\n");
             asm.push_str("    xor eax, eax\n");
             asm.push_str("    mov rsp, rbp\n");
             asm.push_str("    pop rbp\n");
@@ -660,6 +668,7 @@ impl X86_64Backend {
                     asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
                     asm.push_str(&format!("    jmp {}\n", cont));
                     asm.push_str(&format!("{}:\n", prop));
+                    asm.push_str("    call lo_gc_root_end\n");
                     asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(src_slot)));
                     asm.push_str("    mov rsp, rbp\n    pop rbp\n    ret\n");
                     asm.push_str(&format!("{}:\n", cont));
@@ -734,6 +743,9 @@ impl X86_64Backend {
                 }
             }
             "ret" => {
+                // Pop the root frame before clobbering rax/xmm0 with the
+                // return value (the call is not value-preserving).
+                asm.push_str("    call lo_gc_root_end\n");
                 let value = instr["ret".len()..].trim();
                 if value.is_empty() || value == "unit" {
                     asm.push_str("    xor eax, eax\n");
@@ -1254,12 +1266,20 @@ impl Backend for X86_64Backend {
         if kernels_path.exists() {
             args.push(kernels_path.to_str().unwrap());
         }
-        // Link option/result kernels (lo_box) - same C file as C/LLVM.
-        let option_kernels_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../stdlib/core/option_kernels.c");
-        if option_kernels_path.exists() {
-            args.push(option_kernels_path.to_str().unwrap());
-        }
+        // Link the GC runtime and option/result kernels together, routing
+        // lo_box allocations through lo_alloc (the frame is registered as roots).
+        let combined_kernels = td.path().join("gc_option_kernels.c");
+        fs::write(
+            &combined_kernels,
+            format!(
+                "#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n{}\n\
+                 #define malloc(size) lo_alloc((size), 8)\n{}\n#undef malloc\n",
+                crate::backend::c::GC_RUNTIME_C,
+                crate::backend::c::OPTION_RUNTIME_C
+            ),
+        )
+        .map_err(BackendError::IoError)?;
+        args.push(combined_kernels.to_str().unwrap());
         // Link profile kernels (monotonic clock for std.profile).
         let profile_kernels_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../stdlib/profile/profile_kernels.c");
