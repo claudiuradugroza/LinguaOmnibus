@@ -8,7 +8,7 @@ rationale: [RFC-0005](../rfcs/0005-wasm-playground.md).
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo build --release -p loc-wasm --target wasm32-unknown-unknown
+cargo build --release --manifest-path impl/Cargo.toml -p loc-wasm --target wasm32-unknown-unknown
 node playground/build-packs.mjs
 ```
 

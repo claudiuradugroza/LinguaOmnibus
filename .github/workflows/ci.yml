@@ -127,7 +127,7 @@ jobs:
       - name: Build WASM playground module
         run: |
           rustup target add wasm32-unknown-unknown
-          cargo build --release -p loc-wasm --target wasm32-unknown-unknown
+          cargo build --release --manifest-path impl/Cargo.toml -p loc-wasm --target wasm32-unknown-unknown
           node playground/build-packs.mjs
           Copy-Item impl/target/wasm32-unknown-unknown/release/loc_wasm.wasm playground/
       - name: Validate WASM playground parity
