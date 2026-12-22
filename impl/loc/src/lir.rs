@@ -971,7 +971,7 @@ impl LirEmitter {
                     _ => Type::VecF32x4,
                 }
             }
-            Expr::Call { callee, .. } => {
+            Expr::Call { callee, args, .. } => {
                 if let Expr::Ident(name, _) = callee.as_ref() {
                     if let Some(info) = self.closure_vars.get(name) {
                         return info.ret.clone();
@@ -984,6 +984,29 @@ impl LirEmitter {
                         "create_mutex" | "new_mutex" => Type::Int64,
                         "cpu_count" => Type::Int32,
                         "now_ms" => Type::Int64,
+                        // Option/Result constructors: the payload type is the
+                        // first argument's type, not a default int.
+                        "Some" => Type::Option(Box::new(
+                            args.first()
+                                .map(|arg| self.infer_expr_type(arg))
+                                .unwrap_or(Type::Int32),
+                        )),
+                        "Ok" => Type::Result(
+                            Box::new(
+                                args.first()
+                                    .map(|arg| self.infer_expr_type(arg))
+                                    .unwrap_or(Type::Int32),
+                            ),
+                            Box::new(Type::Int32),
+                        ),
+                        "Err" => Type::Result(
+                            Box::new(Type::Int32),
+                            Box::new(
+                                args.first()
+                                    .map(|arg| self.infer_expr_type(arg))
+                                    .unwrap_or(Type::Int32),
+                            ),
+                        ),
                         // std.string
                         "concat" | "to_upper" | "to_lower" => Type::String,
                         "contains" => Type::Bool,
@@ -2108,5 +2131,29 @@ function main() returns Unit:
             "outer y must be free exactly once despite shadowing: {free:?}"
         );
         assert!(!free.contains(&"x".to_string()), "x is a parameter: {free:?}");
+    }
+
+    #[test]
+    fn infers_option_and_result_constructor_payloads() {
+        let emitter = LirEmitter::new();
+        let span = Span::default();
+        let string = || Expr::Literal(Literal::String("x".into()), span.clone());
+        let call = |name: &str, arg: Expr| Expr::Call {
+            callee: Box::new(Expr::Ident(name.into(), span.clone())),
+            args: vec![arg],
+            span: span.clone(),
+        };
+        assert_eq!(
+            emitter.infer_expr_type(&call("Some", string())),
+            Type::Option(Box::new(Type::String))
+        );
+        assert_eq!(
+            emitter.infer_expr_type(&call("Ok", string())),
+            Type::Result(Box::new(Type::String), Box::new(Type::Int32))
+        );
+        assert_eq!(
+            emitter.infer_expr_type(&call("Err", string())),
+            Type::Result(Box::new(Type::Int32), Box::new(Type::String))
+        );
     }
 }
