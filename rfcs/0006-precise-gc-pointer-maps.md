@@ -274,3 +274,7 @@ individually with its descriptor (pointer, conservative for integers/unknown
 values, or skipped for scalars), and array regions are registered
 conservatively when their element type can hold pointers. The whole-frame
 region is gone.
+
+The two GC implementations are now unified (Q4): `impl/runtime` compiles
+`stdlib/core/gc_kernels.c` through `build.rs` and exposes it with Rust types,
+so the runtime, the tests and every code generator share one collector.

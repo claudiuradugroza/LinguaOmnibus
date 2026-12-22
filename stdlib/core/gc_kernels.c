@@ -1,5 +1,9 @@
 
 /* --- conservative mark-and-sweep GC (mirrors impl/runtime) --- */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -13,17 +17,58 @@ typedef struct { void *slot; size_t size; uint32_t map; } lo_gc_root_slot;
 /* Pointer maps (RFC-0006). Id 0 is conservative and handled separately. */
 typedef struct { uint32_t words; const uint8_t *bits; } lo_gc_map;
 static const uint8_t lo_gc_pointer_bits[] = { 1 };
-static const lo_gc_map lo_gc_maps[] = {
+static const lo_gc_map lo_gc_static_maps[] = {
     { 0, 0 },                  /* 0: conservative (special-cased) */
     { 1, lo_gc_pointer_bits },  /* 1: one pointer word */
     { 0, 0 },                  /* 2: leaf object, no pointer words */
 };
 #define LO_MAP_POINTER 1
 #define LO_MAP_LEAF 2
-#define LO_MAP_COUNT 3
+#define LO_MAP_STATIC_COUNT 3
+#define LO_MAP_MAX 256
+
+static lo_gc_map lo_gc_dynamic_maps[LO_MAP_MAX];
+static uint32_t lo_gc_dynamic_count = 0;
+
+static void lo_gc_acquire(void);
+static void lo_gc_release(void);
+static void lo_gc_die(const char *message);
 
 static const lo_gc_map *lo_gc_map_at(uint32_t id) {
-    return id < LO_MAP_COUNT ? &lo_gc_maps[id] : 0;
+    if (id < LO_MAP_STATIC_COUNT) return &lo_gc_static_maps[id];
+    uint32_t index = id - LO_MAP_STATIC_COUNT;
+    return index < lo_gc_dynamic_count ? &lo_gc_dynamic_maps[index] : 0;
+}
+
+/* Register a descriptor (copying its bits) and return its id. */
+uint32_t lo_gc_register_map(const uint8_t *bits, uint32_t words) {
+    lo_gc_acquire();
+    if (lo_gc_dynamic_count >= LO_MAP_MAX) lo_gc_die("GC map table overflow");
+    uint32_t bytes = (words + 7) / 8;
+    uint8_t *copy = (uint8_t*)malloc(bytes ? bytes : 1);
+    if (!copy) lo_gc_die("out of memory");
+    if (bytes) memcpy(copy, bits, bytes);
+    uint32_t index = lo_gc_dynamic_count++;
+    lo_gc_dynamic_maps[index].words = words;
+    lo_gc_dynamic_maps[index].bits = copy;
+    lo_gc_release();
+    return LO_MAP_STATIC_COUNT + index;
+}
+
+uint32_t lo_gc_map_words(uint32_t id) {
+    lo_gc_acquire();
+    const lo_gc_map *map = lo_gc_map_at(id);
+    uint32_t words = map ? map->words : 0;
+    lo_gc_release();
+    return words;
+}
+
+int lo_gc_map_bit(uint32_t id, uint32_t word) {
+    lo_gc_acquire();
+    const lo_gc_map *map = lo_gc_map_at(id);
+    int bit = (map && word < map->words) ? ((map->bits[word / 8] >> (word % 8)) & 1) : 0;
+    lo_gc_release();
+    return bit;
 }
 
 static lo_gc_root_slot *lo_gc_roots = 0;
@@ -195,6 +240,13 @@ void lo_gc_root_end(void) {
     if (lo_gc_frame_count == 0) lo_gc_die("lo_gc_root_end without lo_gc_root_begin");
     lo_gc_root_count = lo_gc_frames[--lo_gc_frame_count].start;
     lo_gc_release();
+}
+
+size_t lo_gc_root_slots(void) {
+    lo_gc_acquire();
+    size_t count = lo_gc_root_count;
+    lo_gc_release();
+    return count;
 }
 
 static long lo_gc_find(uintptr_t address) {

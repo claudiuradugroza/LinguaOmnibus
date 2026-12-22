@@ -9,4 +9,7 @@ name = "runtime"
 path = "src/lib.rs"
 crate-type = ["staticlib", "rlib"]
 
+[build-dependencies]
+cc = "1"
+
 [dependencies]
