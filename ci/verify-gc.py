@@ -83,6 +83,26 @@ function main() returns Unit:
     return ()
 """
 
+IO_CASE = """#lingua: EN
+extern function lo_gc_collect() returns Unit
+extern function lo_gc_len() returns int64
+
+function churn() returns Unit:
+    var s = concat("garbage-", "text")
+    return ()
+
+function main() returns Unit with [FILESYSTEM]:
+    var text = read_file("{path}")
+    var i = 0
+    while i < 400:
+        churn()
+        i = i + 1
+    lo_gc_collect()
+    print(text)
+    print(lo_gc_len())
+    return ()
+"""
+
 STW_CASE = """#lingua: EN
 extern function lo_gc_collect() returns Unit
 extern function lo_gc_collections() returns int64
@@ -169,6 +189,37 @@ def run_case(name: str, source: str, expected: list, max_heap: int, backend: str
     return errors
 
 
+def check_io() -> list:
+    with tempfile.TemporaryDirectory(prefix="lo-gc-io-") as tmp:
+        data = Path(tmp) / "input.txt"
+        data.write_text("hello from io\n", encoding="utf-8")
+        source = IO_CASE.replace("{path}", data.as_posix())
+        with tempfile.TemporaryDirectory(prefix="lo-gc-") as tmp2:
+            path = Path(tmp2) / "io.lo"
+            path.write_text(source, encoding="utf-8")
+            result = subprocess.run(
+                [str(LOC), "run", str(path)],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+    if result.returncode != 0:
+        return [f"io: loc run failed ({result.returncode}): {result.stderr.strip()}"]
+    lines = [line for line in result.stdout.splitlines() if line.strip()]
+    if not lines or lines[0] != "hello from io":
+        return [f"io: unexpected output {lines}"]
+    try:
+        heap = int(lines[1])
+    except (IndexError, ValueError):
+        return [f"io: missing heap length in {lines}"]
+    # Exactly the live string: proves read_file's buffer went through the GC.
+    if heap != 1:
+        return [f"io: expected 1 tracked object after collection, got {heap}"]
+    return []
+
+
 def check_stw() -> list:
     with tempfile.TemporaryDirectory(prefix="lo-gc-") as tmp:
         path = Path(tmp) / "stw.lo"
@@ -219,6 +270,8 @@ def main() -> int:
     # Collection while spawned threads run parks them at safepoints.
     for _ in range(3):
         errors += check_stw()
+    # Short-lived I/O buffers are GC-managed and rooted by their slot.
+    errors += check_io()
     if errors:
         print("FAIL: GC root registration")
         for error in errors:

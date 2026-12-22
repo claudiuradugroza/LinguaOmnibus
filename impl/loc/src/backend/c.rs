@@ -522,7 +522,9 @@ impl CBackend {
 
         // Build final C source.
         let mut result = self.emit_header();
+        result.push_str("#define malloc(size) lo_alloc((size), 8)\n");
         result.push_str(include_str!("../../../../stdlib/io/io_kernels.c"));
+        result.push_str("\n#undef malloc\n");
         result.push('\n');
         result.push_str("#define LO_GC 1\n");
         result.push_str(include_str!("../../../../stdlib/thread/thread_kernels.c"));
@@ -573,19 +575,25 @@ impl CBackend {
 
         result.push_str("// Entry point\n");
         result.push_str("int main(void) {\n");
+        // Globals with program lifetime are roots: the DB tables/rows live
+        // outside the stack and may point into the GC heap.
+        result.push_str("    lo_gc_root_begin();\n");
+        result.push_str("    lo_gc_root_add(lo_db_tables, sizeof(lo_db_tables));\n");
+        result.push_str("    lo_gc_root_add(lo_db_tbl, sizeof(lo_db_tbl));\n");
+        result.push_str("    lo_gc_root_add(lo_db_key, sizeof(lo_db_key));\n");
+        result.push_str("    lo_gc_root_add(lo_db_val, sizeof(lo_db_val));\n");
+        result.push_str("    int lo_status = 0;\n");
         if let Some(main_sig) = ctx.sigs.get("main") {
             if c_return_type(&main_sig.ret) == "void" {
                 result.push_str("    lo_main();\n");
-                result.push_str("    return 0;\n");
             } else {
-                result.push_str("    return lo_main();\n");
+                result.push_str("    lo_status = lo_main();\n");
             }
         } else if let Some(first) = function_order.first() {
             result.push_str(&format!("    lo_{}();\n", self.sanitize_ident(first)));
-            result.push_str("    return 0;\n");
-        } else {
-            result.push_str("    return 0;\n");
         }
+        result.push_str("    lo_gc_root_end();\n");
+        result.push_str("    return lo_status;\n");
         result.push_str("}\n");
 
         Ok(result)
