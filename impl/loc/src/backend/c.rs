@@ -27,8 +27,9 @@ pub const PROFILE_KERNELS_C: &str = include_str!("../../../../stdlib/profile/pro
 
 /// Conservative mark-and-sweep GC emitted into every C program (mirrors
 /// `impl/runtime`). Allocations go through `lo_alloc`; generated functions
-/// register their locals as roots with `lo_gc_root_add`.
-const GC_RUNTIME_C: &str = r#"
+/// register their locals as roots with `lo_gc_root_add`. Also used by the
+/// LLVM backend.
+pub const GC_RUNTIME_C: &str = r#"
 /* --- conservative mark-and-sweep GC (mirrors impl/runtime) --- */
 #ifdef _WIN32
 #include <windows.h>

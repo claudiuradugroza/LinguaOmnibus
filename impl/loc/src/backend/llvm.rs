@@ -26,6 +26,7 @@ declare i32 @lo_str_parse_int(i8*)
 const STRING_RUNTIME_LLVM: &str = r#"
 declare i64 @strlen(i8*)
 declare i8* @malloc(i64)
+declare i8* @lo_alloc(i64, i64)
 declare i8* @strstr(i8*, i8*)
 
 define i32 @lo_str_len(i8* %s) {
@@ -65,7 +66,7 @@ entry:
   %lb = call i64 @strlen(i8* %b)
   %total = add i64 %la, %lb
   %total1 = add i64 %total, 1
-  %mem = call i8* @malloc(i64 %total1)
+  %mem = call i8* @lo_alloc(i64 %total1, i64 8)
   call void @llvm.memcpy.p0i8.p0i8.i64(i8* %mem, i8* %a, i64 %la, i1 false)
   %dst1 = getelementptr inbounds i8, i8* %mem, i64 %la
   call void @llvm.memcpy.p0i8.p0i8.i64(i8* %dst1, i8* %b, i64 %lb, i1 false)
@@ -85,7 +86,7 @@ define i8* @lo_str_to_upper(i8* %s) {
 entry:
   %n = call i64 @strlen(i8* %s)
   %n1 = add i64 %n, 1
-  %mem = call i8* @malloc(i64 %n1)
+  %mem = call i8* @lo_alloc(i64 %n1, i64 8)
   call void @llvm.memcpy.p0i8.p0i8.i64(i8* %mem, i8* %s, i64 %n1, i1 false)
   br label %loop
 loop:
@@ -113,7 +114,7 @@ define i8* @lo_str_to_lower(i8* %s) {
 entry:
   %n = call i64 @strlen(i8* %s)
   %n1 = add i64 %n, 1
-  %mem = call i8* @malloc(i64 %n1)
+  %mem = call i8* @lo_alloc(i64 %n1, i64 8)
   call void @llvm.memcpy.p0i8.p0i8.i64(i8* %mem, i8* %s, i64 %n1, i1 false)
   br label %loop
 loop:
@@ -154,7 +155,7 @@ define i8* @lo_db_dup(i8* %s) {
 entry:
   %n = call i64 @strlen(i8* %s)
   %n1 = add i64 %n, 1
-  %mem = call i8* @malloc(i64 %n1)
+  %mem = call i8* @lo_alloc(i64 %n1, i64 8)
   call void @llvm.memcpy.p0i8.p0i8.i64(i8* %mem, i8* %s, i64 %n1, i1 false)
   ret i8* %mem
 }
@@ -1893,6 +1894,10 @@ impl LlvmBackend {
         ir.push_str("declare i32 @printf(i8*, ...)\n");
         ir.push_str("declare i32 @strcmp(i8*, i8*)\n");
         ir.push_str("declare void @llvm.memcpy.p0i8.p0i8.i64(i8*, i8*, i64, i1)\n");
+        ir.push_str("declare void @llvm.memset.p0i8.i64(i8*, i8, i64, i1)\n");
+        ir.push_str("declare void @lo_gc_root_begin()\n");
+        ir.push_str("declare void @lo_gc_root_add(i8*, i64)\n");
+        ir.push_str("declare void @lo_gc_root_end()\n");
         ir.push_str(QUANTUM_RUNTIME_LLVM);
         ir.push_str(STRING_RUNTIME_LLVM);
         ir.push_str(STRING_KERNELS_DECL_LLVM);
@@ -2026,6 +2031,10 @@ impl LlvmBackend {
                 params
             ));
             ir.push_str("entry:\n");
+            let root_slots = collect_root_slots(&sig, &lines[i..]);
+            let root_array = root_slots.len().max(1);
+            emit_root_prologue(&mut ir, &sig, &root_slots, root_array);
+            let fn_body_start = ir.len();
 
             let mut gen = FnGen::new(&sig, &sigs, &externs, &strings_by_line, &strings);
             let mut terminated = false;
@@ -2073,6 +2082,13 @@ impl LlvmBackend {
             if !body_closed && !terminated {
                 emit_default_ret(&sig.ret, &mut ir);
             }
+            let body = ir.split_off(fn_body_start);
+            ir.push_str(&instrument_llvm_roots(
+                &body,
+                &gen.values,
+                &root_slots,
+                root_array,
+            ));
             ir.push_str("}\n\n");
         }
 
@@ -2415,16 +2431,22 @@ impl Backend for LlvmBackend {
         // Extended std.string kernels and option/result runtime: the same C
         // files the C backend embeds.
         let kernels_path = td.path().join("string_kernels.c");
-        fs::write(
-            &kernels_path,
-            format!(
-                "{}{}{}",
-                crate::backend::c::STRING_KERNELS_C,
-                crate::backend::c::OPTION_RUNTIME_C,
-                crate::backend::c::PROFILE_KERNELS_C
-            ),
-        )
-        .map_err(BackendError::IoError)?;
+        let kernels = format!(
+            "#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\
+             {}\n\
+             #define malloc(size) lo_alloc((size), 8)\n\
+             {}\n\
+             #undef malloc\n\
+             #define malloc(size) lo_alloc((size), 8)\n\
+             {}\n\
+             #undef malloc\n\
+             {}",
+            crate::backend::c::GC_RUNTIME_C,
+            crate::backend::c::STRING_KERNELS_C,
+            crate::backend::c::OPTION_RUNTIME_C,
+            crate::backend::c::PROFILE_KERNELS_C
+        );
+        fs::write(&kernels_path, kernels).map_err(BackendError::IoError)?;
         fs::write(&ll_path, &ir).map_err(BackendError::IoError)?;
         let mut compiled = false;
         for compiler in crate::backend::compiler_candidates() {
@@ -2474,9 +2496,185 @@ impl Backend for LlvmBackend {
     }
 }
 
+/// Assign a root slot to every parameter and every register defined in the
+/// function. The slot array is registered once at entry; definitions store
+/// their current value into it.
+fn collect_root_slots(sig: &LlFnSig, lines: &[&str]) -> HashMap<String, usize> {
+    let mut slots: HashMap<String, usize> = HashMap::new();
+    for (_, name) in &sig.params {
+        let key = sanitize_ident(name);
+        let next = slots.len();
+        slots.entry(key).or_insert(next);
+    }
+    for line in lines {
+        let text = line.trim();
+        if text == "}" {
+            break;
+        }
+        let Some(rest) = text.strip_prefix('%') else {
+            continue;
+        };
+        let Some((name, _)) = rest.split_once(' ') else {
+            continue;
+        };
+        if name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            let next = slots.len();
+            slots.entry(name.to_string()).or_insert(next);
+        }
+    }
+    slots
+}
+
+fn emit_root_prologue(
+    ir: &mut String,
+    sig: &LlFnSig,
+    slots: &HashMap<String, usize>,
+    array: usize,
+) {
+    let bytes = slots.len() * std::mem::size_of::<usize>();
+    ir.push_str(&format!("  %lo_roots = alloca [{} x i8*]\n", array));
+    ir.push_str(&format!(
+        "  %lo_roots_base = bitcast [{} x i8*]* %lo_roots to i8*\n",
+        array
+    ));
+    ir.push_str(&format!(
+        "  call void @llvm.memset.p0i8.i64(i8* %lo_roots_base, i8 0, i64 {}, i1 false)\n",
+        bytes
+    ));
+    ir.push_str("  call void @lo_gc_root_begin()\n");
+    ir.push_str(&format!(
+        "  call void @lo_gc_root_add(i8* %lo_roots_base, i64 {})\n",
+        bytes
+    ));
+    for (ty, name) in &sig.params {
+        let key = sanitize_ident(name);
+        if let Some(index) = slots.get(&key) {
+            emit_root_store(ir, *index, array, &key, ty);
+        }
+    }
+}
+
+/// Store one SSA value into its root slot. Non-pointer values are converted to
+/// `i8*`; the collector treats them conservatively (it only follows values that
+/// point into the tracked heap).
+fn emit_root_store(out: &mut String, index: usize, array: usize, name: &str, ty: &LlTy) {
+    out.push_str(&format!(
+        "  %lo_root_{name} = getelementptr [{} x i8*], [{} x i8*]* %lo_roots, i64 0, i64 {}\n",
+        array, array, index
+    ));
+    let store = |out: &mut String, value: &str| {
+        out.push_str(&format!("  store i8* {value}, i8** %lo_root_{name}\n"));
+    };
+    match ty {
+        LlTy::Str => store(out, &format!("%{name}")),
+        LlTy::Ptr(_) => {
+            out.push_str(&format!(
+                "  %lo_val_{name} = bitcast {} %{name} to i8*\n",
+                ty.ir()
+            ));
+            store(out, &format!("%lo_val_{name}"));
+        }
+        LlTy::I64 => {
+            out.push_str(&format!(
+                "  %lo_val_{name} = inttoptr i64 %{name} to i8*\n"
+            ));
+            store(out, &format!("%lo_val_{name}"));
+        }
+        LlTy::I32 | LlTy::Opaque => {
+            out.push_str(&format!("  %lo_val_{name}_i = sext i32 %{name} to i64\n"));
+            out.push_str(&format!(
+                "  %lo_val_{name} = inttoptr i64 %lo_val_{name}_i to i8*\n"
+            ));
+            store(out, &format!("%lo_val_{name}"));
+        }
+        LlTy::I16 | LlTy::I8 | LlTy::I1 => {
+            out.push_str(&format!(
+                "  %lo_val_{name}_i = zext i{} %{name} to i64\n",
+                ty.bit_width()
+            ));
+            out.push_str(&format!(
+                "  %lo_val_{name} = inttoptr i64 %lo_val_{name}_i to i8*\n"
+            ));
+            store(out, &format!("%lo_val_{name}"));
+        }
+        LlTy::F64 => {
+            out.push_str(&format!(
+                "  %lo_val_{name}_i = bitcast double %{name} to i64\n"
+            ));
+            out.push_str(&format!(
+                "  %lo_val_{name} = inttoptr i64 %lo_val_{name}_i to i8*\n"
+            ));
+            store(out, &format!("%lo_val_{name}"));
+        }
+        LlTy::F32 => {
+            out.push_str(&format!(
+                "  %lo_val_{name}_i32 = bitcast float %{name} to i32\n"
+            ));
+            out.push_str(&format!(
+                "  %lo_val_{name}_i = zext i32 %lo_val_{name}_i32 to i64\n"
+            ));
+            out.push_str(&format!(
+                "  %lo_val_{name} = inttoptr i64 %lo_val_{name}_i to i8*\n"
+            ));
+            store(out, &format!("%lo_val_{name}"));
+        }
+        _ => {}
+    }
+}
+
+/// Update the root slots after every definition and pop the root frame before
+/// each return.
+fn instrument_llvm_roots(
+    body: &str,
+    values: &HashMap<String, LlTy>,
+    slots: &HashMap<String, usize>,
+    array: usize,
+) -> String {
+    let mut out = String::new();
+    for line in body.lines() {
+        let trimmed = line.trim();
+        if trimmed == "ret" || trimmed.starts_with("ret ") {
+            out.push_str("  call void @lo_gc_root_end()\n");
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+        if let Some(rest) = trimmed.strip_prefix('%') {
+            if let Some((name, _)) = rest.split_once(" = ") {
+                if let (Some(index), Some(ty)) = (slots.get(name), values.get(name)) {
+                    emit_root_store(&mut out, *index, array, name, ty);
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn root_slots_and_stores() {
+        let sig = LlFnSig {
+            params: vec![(LlTy::Str, "s".into())],
+            ret: LlTy::Void,
+        };
+        let slots = collect_root_slots(&sig, &["%r1 = add i32 0, 1", "}"]);
+        assert_eq!(slots.len(), 2);
+        let mut ir = String::new();
+        emit_root_prologue(&mut ir, &sig, &slots, 2);
+        assert!(ir.contains("call void @lo_gc_root_add"));
+        assert!(ir.contains("store i8* %s"));
+
+        let mut values = HashMap::new();
+        values.insert("r1".to_string(), LlTy::I32);
+        let body = instrument_llvm_roots("  %r1 = add i32 0, 1\n  ret void\n", &values, &slots, 2);
+        assert!(body.contains("store i8*"));
+        assert!(body.contains("call void @lo_gc_root_end()"));
+    }
 
     #[test]
     fn test_target_triple_matches_host() {

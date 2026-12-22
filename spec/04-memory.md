@@ -97,7 +97,7 @@ MEM-051. If a GC is present, it MUST NOT be used to silently fix use-after-move 
 
 MEM-052. The GC, if present, MUST collect only unreachable heap objects. It MUST NOT collect stack values or values with live owners.
 
-IMPLEMENTATION NOTE (Lingua Omnibus loc 0.1): the C backend registers function locals and parameters as conservative GC roots and locks the shared heap. Collection is stop-the-world by contract: `lo_gc_collect` must not run while another thread holds references that are not registered as roots. Thread suspension is not implemented.
+IMPLEMENTATION NOTE (Lingua Omnibus loc 0.1): the C and LLVM backends register function locals and parameters as conservative GC roots and lock the shared heap. Collection is stop-the-world by contract: `lo_gc_collect` must not run while another thread holds references that are not registered as roots. Thread suspension is not implemented.
 
 MEM-053. An implementation WITHOUT a GC MUST NOT leak memory for programs that pass the borrow checker: every heap allocation MUST be freed by drop (MEM-040) or Box drop (MEM-032).
 

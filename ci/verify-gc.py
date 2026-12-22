@@ -61,6 +61,28 @@ function main() returns Unit:
     return ()
 """
 
+MULTI_CASE = """#lingua: EN
+extern function lo_gc_collect() returns Unit
+extern function lo_gc_len() returns int64
+
+function churn() returns Unit:
+    var s = concat("garbage-", "text")
+    return ()
+
+function main() returns Unit:
+    var a = concat("keep-", "a")
+    var b = concat("keep-", "b")
+    var i = 0
+    while i < 800:
+        churn()
+        i = i + 1
+    lo_gc_collect()
+    print(a)
+    print(b)
+    print(lo_gc_len())
+    return ()
+"""
+
 THREAD_CASE = """#lingua: EN
 extern function lo_gc_collect() returns Unit
 extern function lo_gc_len() returns int64
@@ -87,12 +109,16 @@ function main() returns Unit:
 """
 
 
-def run_case(name: str, source: str, expected: list, max_heap: int) -> list:
+def run_case(name: str, source: str, expected: list, max_heap: int, backend: str = "c") -> list:
     with tempfile.TemporaryDirectory(prefix="lo-gc-") as tmp:
         path = Path(tmp) / f"{name}.lo"
         path.write_text(source, encoding="utf-8")
+        args = [str(LOC), "run"]
+        if backend != "c":
+            args += ["--backend", backend]
+        args.append(str(path))
         result = subprocess.run(
-            [str(LOC), "run", str(path)],
+            args,
             cwd=REPO_ROOT,
             capture_output=True,
             text=True,
@@ -122,6 +148,10 @@ def main() -> int:
     errors = []
     errors += run_case("gc_string", STRING_CASE, ["keep-me"], 5)
     errors += run_case("gc_struct", STRUCT_CASE, ["keep-a", "keep-b"], 5)
+    # The LLVM backend has the same GC runtime and root instrumentation
+    # (struct field stores are a separate LLVM gap, so use two plain roots).
+    errors += run_case("gc_string_llvm", STRING_CASE, ["keep-me"], 5, backend="llvm")
+    errors += run_case("gc_multi_llvm", MULTI_CASE, ["keep-a", "keep-b"], 5, backend="llvm")
     # Concurrent allocations must not corrupt the shared heap.
     for i in range(5):
         errors += run_case(f"gc_threads_{i}", THREAD_CASE, ["keep-me"], 8)
