@@ -1,0 +1,13 @@
+# conformance/std/003/profile.lo
+# covers: std.profile monotonic clock (now_ms)
+#lingua: EN
+
+extern function now_ms() returns int64
+
+function main() returns Unit:
+    var t0 = now_ms()
+    var t1 = now_ms()
+    if t1 < t0 then:
+        print("clock went backwards")
+    print(t1 - t0)
+    return Unit

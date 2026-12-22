@@ -1260,6 +1260,12 @@ impl Backend for X86_64Backend {
         if option_kernels_path.exists() {
             args.push(option_kernels_path.to_str().unwrap());
         }
+        // Link profile kernels (monotonic clock for std.profile).
+        let profile_kernels_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../stdlib/profile/profile_kernels.c");
+        if profile_kernels_path.exists() {
+            args.push(profile_kernels_path.to_str().unwrap());
+        }
         let status = Command::new(clang_path)
             .args(&args)
             .status()

@@ -43,13 +43,13 @@ reproduced here for convenience; `docs/STATUS.md` is the source of truth.
 
 | Check | Command | Result (2026-12-18) |
 |---|---|---|
-| Conformance + negative tests | `lotest` | **156 / 156 pass** (118 conformance + 38 negative) |
+| Conformance + negative tests | `lotest` | **157 / 157 pass** (119 conformance + 38 negative) |
 | Cross-language LIR parity | `verify-lir-parity.py` | **22 / 22** multi-language groups |
 | Cross-language AST/LIR parity | `verify-semantic-parity.py` | **22 / 22** groups |
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **115 agree**, 11 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **99 agree**, 27 skipped |
 | `loc check` over examples | `loc check` loop | **127 / 127** files |
-| UTF-8 validity | `verify-utf8.py` | **762 files valid**, no BOM/mojibake |
+| UTF-8 validity | `verify-utf8.py` | **764 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | PowerPC64 scalar emission | `verify-powerpc.py` + `cargo test` + `backend-powerpc.yml` | scalar emission; not runnable |
 | ARM64 + RISC-V scalar emission | `verify-arm64-riscv.py` + `cargo test` + `backend-arm64.yml` + `backend-riscv.yml` | scalar emission; not runnable |
@@ -262,7 +262,7 @@ tool on `loc emit-lir` output instead.
 runs the negative tests and requires them to fail.
 
 ```text
-Total: 156, Passed: 156, Failed: 0
+Total: 157, Passed: 157, Failed: 0
 ```
 
 Conformance tests by prefix (115; plus 1 root-level
@@ -304,7 +304,7 @@ Negative tests (37 total), all rejected as required:
 
 ## Claim 5: Encoding and keyword hygiene
 
-- `ci/verify-utf8.py`: **762 files** are valid UTF-8 without a BOM or common
+- `ci/verify-utf8.py`: **764 files** are valid UTF-8 without a BOM or common
   mojibake signatures (all `.lo` files, `keywords.json` packs, and public
   Markdown/HTML documents).
 - `ci/keyword_collision_check.py`: **30 packs** validated. One warning:

@@ -1237,6 +1237,11 @@ impl TypeChecker {
                         // Float propagation
                         if lt == Type::F64 || rt == Type::F64 || lt == Type::F32 || rt == Type::F32 {
                             Type::F64
+                        } else if lt == Type::Int64 || rt == Type::Int64 {
+                            // Keep 64-bit arithmetic 64-bit (e.g. timestamps).
+                            Type::Int64
+                        } else if lt == Type::Uint64 || rt == Type::Uint64 {
+                            Type::Uint64
                         } else {
                             Type::Int32
                         }
@@ -1513,6 +1518,7 @@ impl TypeChecker {
                     "make_f32x4" => Type::VecF32x4,
                     "new_mutex" | "create_mutex" => Type::Int64,
                     "cpu_count" => Type::Int32,
+                    "now_ms" => Type::Int64,
                     _ => Type::Int32,
                 }
             },

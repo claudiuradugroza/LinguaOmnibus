@@ -18,10 +18,12 @@ use std::process::Command;
 /// Extended std.string kernels shared with the LLVM backend; the LLVM backend
 /// compiles and links the same C file next to its IR.
 pub const STRING_KERNELS_C: &str = include_str!("../../../../stdlib/string/string_kernels.c");
-
 /// option<T>/result<T, E> runtime: shared C source (lo_box), linked by both
 /// the C and LLVM backends.
 pub const OPTION_RUNTIME_C: &str = include_str!("../../../../stdlib/core/option_kernels.c");
+/// Monotonic clock kernels for `std.profile`; also linked by the LLVM and
+/// x86_64 backends.
+pub const PROFILE_KERNELS_C: &str = include_str!("../../../../stdlib/profile/profile_kernels.c");
 
 /// Embedded string kernels for `std.string`. Returned strings are freshly
 /// allocated (never freed in spec-0.1; process-lifetime allocations).
@@ -358,6 +360,7 @@ impl CBackend {
         header.push_str(STRING_KERNELS_C);
         header.push_str(OPTION_RUNTIME_C);
         header.push_str(DB_RUNTIME_C);
+        header.push_str(PROFILE_KERNELS_C);
         header
     }
 

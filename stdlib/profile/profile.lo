@@ -1,0 +1,22 @@
+#lingua: EN
+// std.profile — Monotonic timing helpers
+//
+// Part of Lingua Omnibus Standard Library.
+// Delegates to the native profile kernels (monotonic clock).
+
+import std.core
+
+// Direct extern declaration (C function name from profile_kernels.c)
+extern function now_ms() returns int64
+
+// Public API aliases (same as extern - works because C backend treats unknown as extern)
+pub function start() returns int64:
+    return now_ms()
+
+pub function elapsed(start: int64) returns int64:
+    return now_ms() - start
+
+pub function report(label: string, start: int64) returns int64 with [IO]:
+    var ms = elapsed(start)
+    print(concat(concat(label, ": "), concat(to_string(ms), " ms")))
+    return ms

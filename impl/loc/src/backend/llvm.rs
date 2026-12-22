@@ -2418,9 +2418,10 @@ impl Backend for LlvmBackend {
         fs::write(
             &kernels_path,
             format!(
-                "{}{}",
+                "{}{}{}",
                 crate::backend::c::STRING_KERNELS_C,
-                crate::backend::c::OPTION_RUNTIME_C
+                crate::backend::c::OPTION_RUNTIME_C,
+                crate::backend::c::PROFILE_KERNELS_C
             ),
         )
         .map_err(BackendError::IoError)?;

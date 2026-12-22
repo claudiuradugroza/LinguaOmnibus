@@ -59,6 +59,7 @@ Table — standard library modules:
 | std.math | Mathematical functions | none | Rust + LO builtins + C libm |
 | std.simd | Vector operations: f32x4, i32x4, etc. | none | Rust + LO builtins + embedded C/LLVM kernels |
 | std.thread | Threading primitives: cpu_count, sleep_ms, mutexes | none | Rust + LO builtins + C kernels |
+| std.profile | Timing: monotonic clock, elapsed, report | none (report: KW_IO) | LO + embedded C/LLVM kernels |
 
 Table — std.core API:
 
@@ -151,6 +152,19 @@ Table — std.thread API:
 | mutex_unlock | (m: int32) -> Unit | unlock mutex |
 | mutex_destroy | (m: int32) -> Unit | destroy mutex |
 
+Table — std.profile API:
+
+| Function | Signature | Notes |
+|----------|-----------|-------|
+| now_ms | () -> int64 | monotonic clock in milliseconds |
+| start | () -> int64 | alias of now_ms |
+| elapsed | (start: int64) -> int64 | milliseconds since start |
+| report | (label: string, start: int64) -> int64 | prints "label: N ms" (requires KW_IO) |
+
+The native clock is `now_ms` from `stdlib/profile/profile_kernels.c`
+(`GetTickCount64` on Windows, `CLOCK_MONOTONIC` elsewhere). The C, LLVM and
+x86_64 backends support it; the WASM backend rejects it explicitly.
+
 4. Examples
 
 4.1 Using std.io — EN and RO
@@ -216,5 +230,6 @@ Q3. Module path resolution. How does import resolve std.io → std/io.lo? — RE
 |---------|------|---------|
 | 0.1 | 2026-11-20 | Initial draft. Defines std modules, stability guarantee, doc-comment requirement. |
 | 1.0-RC1 | 2026-12-11 | Finalized for RC1. Added std.string, std.math, std.simd, std.thread modules, effect requirements (STD-009), builtin-vs-LO-source honesty (STD-010), resolved Q1/Q3, deferred Q2. |
+| 0.1 | 2026-12-22 | Added std.profile (now_ms, start, elapsed, report) with the native monotonic-clock kernels. |
 
 End of SPEC-10 (spec-0.1 / RC1).

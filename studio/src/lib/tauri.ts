@@ -101,11 +101,11 @@ export function locEmitLir(source: string, language: string): Promise<string> {
 
 export function lotestRun(): Promise<TestStatusResult> {
   return call("lotest_run", {}, () => ({
-    total: 156,
-    passed: 156,
+    total: 157,
+    passed: 157,
     failed: 0,
     byCategory: {
-      conformance: { passed: 118, total: 118 },
+      conformance: { passed: 119, total: 119 },
       negative: { passed: 38, total: 38 },
     },
   }));

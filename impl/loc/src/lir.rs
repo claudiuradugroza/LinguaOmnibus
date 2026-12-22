@@ -121,6 +121,8 @@ impl LirEmitter {
             "dot", "dot4", "scale4", "make_f32x4",
             // std.thread
             "new_mutex", "create_mutex", "cpu_count",
+            // std.profile
+            "now_ms",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -981,6 +983,7 @@ impl LirEmitter {
                         "read_file" | "c_read_file" | "generate" | "generate_text" => Type::String,
                         "create_mutex" | "new_mutex" => Type::Int64,
                         "cpu_count" => Type::Int32,
+                        "now_ms" => Type::Int64,
                         // std.string
                         "concat" | "to_upper" | "to_lower" => Type::String,
                         "contains" => Type::Bool,
