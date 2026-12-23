@@ -13,19 +13,61 @@ import std.io
 // Internal functions (not exported)
 // ─────────────────────────────────────────────────────────────
 
-/// Match a request path against a route URL.
+/// Match a request path against a route URL. A `{name}` segment matches any
+/// non-empty segment.
 function match_path(route_url: String, request_path: String) returns bool:
     if route_url == request_path then:
         return true
-    else:
+    var route_pos = 0
+    var path_pos = 0
+    while route_pos < len(route_url):
+        var route_rest = substring(route_url, route_pos, len(route_url) - route_pos)
+        var route_slash = index_of(route_rest, "/")
+        var route_seg = route_rest
+        if route_slash >= 0 then:
+            route_seg = substring(route_rest, 0, route_slash)
+            route_pos = route_pos + route_slash + 1
+        else:
+            route_pos = len(route_url)
+        var path_rest = substring(request_path, path_pos, len(request_path) - path_pos)
+        var path_slash = index_of(path_rest, "/")
+        var path_seg = path_rest
+        if path_slash >= 0 then:
+            path_seg = substring(path_rest, 0, path_slash)
+            path_pos = path_pos + path_slash + 1
+        else:
+            path_pos = len(request_path)
+        if len(route_seg) > 0 then:
+            if char_at(route_seg, 0) == 123 then:
+                if len(path_seg) == 0 then:
+                    return false
+            else:
+                if route_seg != path_seg then:
+                    return false
+    if path_pos < len(request_path) then:
         return false
+    return true
 
 /// Resolve language from Accept-Language header.
 function resolve_lang(accept_header: String, default_lang: String) returns String:
-    if accept_header == "" then:
+    if len(accept_header) == 0 then:
         return default_lang
-    else:
+    var first = accept_header
+    var comma = index_of(accept_header, ",")
+    if comma >= 0 then:
+        first = substring(accept_header, 0, comma)
+    var semi = index_of(first, ";")
+    if semi >= 0 then:
+        first = substring(first, 0, semi)
+    first = trim(first)
+    var dash = index_of(first, "-")
+    if dash >= 0 then:
+        first = substring(first, 0, dash)
+    if len(first) == 0 then:
         return default_lang
+    if first == "*" then:
+        return default_lang
+    return to_lower(first)
 
 /// Handle 404 Not Found.
 function handle_404(req: String) returns Response:

@@ -133,6 +133,10 @@ jobs:
         run: python ci/verify-pons-middleware.py
       - name: Validate pons application server
         run: python ci/verify-pons-app.py
+      - name: Validate pons locales
+        run: python ci/verify-pons-locales.py
+      - name: Validate pons core helpers
+        run: python ci/verify-pons-core.py
       - name: Validate module linking
         run: python ci/verify-modules.py
       - name: Validate Map runtime

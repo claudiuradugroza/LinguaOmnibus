@@ -17,4 +17,21 @@ pub function render(template: String, vars: Map<String, String>) returns Respons
 
 /// Escape HTML special characters.
 pub function escape(text: String) returns String:
-    return text
+    var out = ""
+    var index = 0
+    while index < len(text):
+        var ch = substring(text, index, 1)
+        var entity = ch
+        if ch == "&" then:
+            entity = "&amp;"
+        if ch == "<" then:
+            entity = "&lt;"
+        if ch == ">" then:
+            entity = "&gt;"
+        if ch == "\"" then:
+            entity = "&quot;"
+        if ch == "'" then:
+            entity = "&#39;"
+        out = concat(out, entity)
+        index = index + 1
+    return out
