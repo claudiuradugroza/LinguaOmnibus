@@ -302,3 +302,14 @@ ancilla modes, one ancilla photon, post-selecting one photon in each ancilla)
 does not implement the NS gate: its post-selected operator is not the required
 diagonal sign flip. A verified CNOT gadget therefore remains open; the
 simulator is the foundation for deriving and checking one.
+
+Numerical search (2026-12-23): a 4-mode circuit with two beam splitters, four
+phases and one ancilla photon was searched over 300 random restarts with
+coordinate ascent against the 5-state target `diag(1, 1, -1, 1, 1)` on
+`{|1,0>, |0,1>, |1,1>, |2,0>, |0,2>}`, post-selecting on exactly one ancilla
+photon. The best fidelity was **0.586**, so this topology is not sufficient.
+When the one-photon sector was left out of the target, the search found the
+trivial linear phase solution (fidelity ~1), which is not a nonlinear sign gate
+- a useful warning about under-constrained targets. A verified NS/CNOT gadget
+needs a larger interferometer (more beam splitters and ancillas) and remains
+open.

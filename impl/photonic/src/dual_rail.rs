@@ -58,6 +58,10 @@ impl Complex {
         Self::new(-self.re, -self.im)
     }
 
+    pub fn conj(self) -> Self {
+        Self::new(self.re, -self.im)
+    }
+
     fn max_diff(self, other: Self) -> f64 {
         (self.re - other.re).abs().max((self.im - other.im).abs())
     }
