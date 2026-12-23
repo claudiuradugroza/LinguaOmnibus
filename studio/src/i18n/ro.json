@@ -30,6 +30,7 @@
   "playground.lir": "LIR",
   "playground.explain": "Explică",
   "playground.explanationLevel": "Nivelul explicației",
+  "playground.llm": "Explicații LLM",
 
   "explain.staticBody": "Explicație deterministă (LLM dezactivat). Lingua Omnibus compilează același program scris în limbi umane diferite în același AST canonic și aceeași structură LIR; doar datele de tip string diferă. Vezi docs/proof.md pentru dovada măsurată.",
 

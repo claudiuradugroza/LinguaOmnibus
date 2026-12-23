@@ -41,6 +41,8 @@ export function PlaygroundShell() {
   const clearHistory = useSessionStore((s) => s.clearHistory);
   const explanationLevel = usePreferencesStore((s) => s.explanationLevel);
   const setExplanationLevel = usePreferencesStore((s) => s.setExplanationLevel);
+  const llmEnabled = usePreferencesStore((s) => s.llmEnabled);
+  const setLlmEnabled = usePreferencesStore((s) => s.setLlmEnabled);
   const [fixtureId, setFixtureId] = useState("");
 
   useEffect(() => {
@@ -87,7 +89,7 @@ export function PlaygroundShell() {
         <button className={buttonClass} disabled={busy} onClick={() => act({ kind: "emit_lir" }, useSessionStore.getState().emitLIR)}>
           {t("playground.lir")}
         </button>
-        <button className={buttonClass} onClick={() => act({ kind: "explain", topic: "closures" })}>
+        <button className={buttonClass} onClick={() => act({ kind: "explain", topic: "closures" }, () => useSessionStore.getState().explain("closures"))}>
           {t("playground.explain")}
         </button>
         {busy ? <span className="text-xs text-amber-400">{t("common.working")}</span> : null}
@@ -102,6 +104,14 @@ export function PlaygroundShell() {
             <option value="intermediate">{t("level.intermediate")}</option>
             <option value="advanced">{t("level.advanced")}</option>
           </select>
+        </label>
+        <label className="flex items-center gap-1 text-xs text-slate-500">
+          <input
+            type="checkbox"
+            checked={llmEnabled}
+            onChange={(e) => setLlmEnabled(e.target.checked)}
+          />
+          {t("playground.llm")}
         </label>
       </div>
       <ScreenSlots

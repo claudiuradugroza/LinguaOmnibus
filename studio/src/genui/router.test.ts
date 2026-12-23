@@ -96,4 +96,25 @@ describe("routeIntent", () => {
     const card = spec.components.find((component) => component.component === "ExplanationCard");
     expect(card?.props.level).toBe("advanced");
   });
+
+  it("prefers a cached LLM explanation for the same topic", async () => {
+    const spec = await routeIntent(
+      "playground",
+      { kind: "explain", topic: "closures" },
+      {
+        ...base,
+        explainCache: {
+          topic: "closures",
+          body: "LLM body",
+          level: "advanced",
+          citations: ["docs/proof.md"],
+          provider: "ollama:test",
+        },
+      },
+    );
+    const card = spec.components.find((component) => component.component === "ExplanationCard");
+    expect(card?.props.body).toBe("LLM body");
+    expect(card?.props.level).toBe("advanced");
+    expect(card?.props.provider).toBe("ollama:test");
+  });
 });

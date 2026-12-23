@@ -30,6 +30,7 @@
   "playground.lir": "LIR",
   "playground.explain": "Explain",
   "playground.explanationLevel": "Explanation level",
+  "playground.llm": "LLM explanations",
 
   "explain.staticBody": "Deterministic explanation (LLM disabled). Lingua Omnibus compiles the same program written in different human languages to the same canonical AST and the same LIR structure; only the string data differs. See docs/proof.md for the measured evidence.",
 

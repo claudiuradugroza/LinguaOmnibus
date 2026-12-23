@@ -15,10 +15,13 @@ import {
   verifyBackendEquivalence,
   verifyLirParity,
   verifySemanticParity,
+  explainTopic,
+  isTauri,
 } from "@/lib/tauri";
 import type {
   BackendEquivalenceResult,
   Collision,
+  ExplanationResult,
   LocCheckResult,
   LocRunResult,
   PackInfo,
@@ -36,6 +39,7 @@ import {
   type HistoryEntry,
 } from "@/lib/db";
 import { useModeStore } from "./modeStore";
+import { usePreferencesStore } from "./preferencesStore";
 
 const CACHE_KEYS = {
   parity: "cache.parity",
@@ -60,6 +64,7 @@ interface SessionState {
   packsCache?: PackInfo[];
   collisionsCache?: Collision[];
   toolchain?: ToolchainStatus;
+  explainCache?: ExplanationResult;
   history: HistoryEntry[];
   setSource: (source: string) => void;
   setLanguage: (language: string) => void;
@@ -74,6 +79,7 @@ interface SessionState {
   loadBackendEquivalence: () => Promise<void>;
   loadPacks: () => Promise<void>;
   loadToolchain: () => Promise<void>;
+  explain: (topic: string) => Promise<void>;
   hydrateCaches: () => Promise<void>;
   loadHistory: () => Promise<void>;
   clearHistory: () => Promise<void>;
@@ -196,6 +202,32 @@ export const useSessionStore = create<SessionState>((set, get) => {
         ([packsCache, collisionsCache]) => set({ packsCache, collisionsCache }),
       ),
     loadToolchain: () => load(toolchainStatus, (toolchain) => set({ toolchain })),
+    explain: async (topic) => {
+      const preferences = usePreferencesStore.getState();
+      if (!preferences.llmEnabled || !isTauri()) {
+        // The deterministic explanation in the router stays in charge.
+        set({ explainCache: undefined });
+        return;
+      }
+      set({ busy: true, lastError: undefined });
+      try {
+        const { source, lastCheck } = get();
+        const diagnostics = (lastCheck?.diagnostics ?? []).map(
+          (d) => `${d.file}:${d.line}:${d.column} ${d.severity}: ${d.message}`,
+        );
+        const explainCache = await explainTopic(
+          topic,
+          preferences.explanationLevel,
+          source,
+          diagnostics,
+        );
+        set({ explainCache });
+      } catch (error) {
+        set({ explainCache: undefined, lastError: errorMessage(error) });
+      } finally {
+        set({ busy: false });
+      }
+    },
     hydrateCaches: async () => {
       try {
         const [parityCache, semanticCache, testCache, backendCache] = await Promise.all([

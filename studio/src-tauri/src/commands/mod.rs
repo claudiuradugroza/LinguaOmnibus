@@ -1,3 +1,4 @@
+pub mod llm;
 pub mod loc;
 pub mod lotest;
 pub mod packs;
