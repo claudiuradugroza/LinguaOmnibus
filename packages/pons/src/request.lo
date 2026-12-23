@@ -1,5 +1,5 @@
 #lingua: EN
-// request.lo — Request type
+// request.lo - HTTP request parsing
 //
 // Part of pons (RFC-0002).
 // Spec target: spec-0.1
@@ -20,17 +20,110 @@ pub struct Request:
     query: Map<String, String>
 
 // ─────────────────────────────────────────────────────────────
+// Internal helpers
+// ─────────────────────────────────────────────────────────────
+
+/// Parse `a=1&b=2` into a map.
+function parse_query(text: String) returns Map<String, String>:
+    var map = Map::new()
+    var pos = 0
+    while pos < len(text):
+        var rest = substring(text, pos, len(text) - pos)
+        var amp = index_of(rest, "&")
+        var pair = rest
+        if amp >= 0 then:
+            pair = substring(rest, 0, amp)
+            pos = pos + amp + 1
+        else:
+            pos = len(text)
+        var eq = index_of(pair, "=")
+        var key = pair
+        var value = ""
+        if eq >= 0 then:
+            key = substring(pair, 0, eq)
+            value = substring(pair, eq + 1, len(pair) - eq - 1)
+        map.insert(key, value)
+    return map
+
+/// Parse `Key: Value` lines into a map with lower-case keys.
+function parse_headers(text: String) returns Map<String, String>:
+    var map = Map::new()
+    var pos = 0
+    while pos < len(text):
+        var rest = substring(text, pos, len(text) - pos)
+        var nl = index_of(rest, "\n")
+        var line = rest
+        if nl >= 0 then:
+            line = substring(rest, 0, nl)
+            pos = pos + nl + 1
+        else:
+            pos = len(text)
+        if len(line) > 0 then:
+            if char_at(line, len(line) - 1) == 13 then:
+                line = substring(line, 0, len(line) - 1)
+        var colon = index_of(line, ":")
+        if colon > 0 then:
+            var key = to_lower(trim(substring(line, 0, colon)))
+            var value = trim(substring(line, colon + 1, len(line) - colon - 1))
+            map.insert(key, value)
+    return map
+
+// ─────────────────────────────────────────────────────────────
 // Public functions
 // ─────────────────────────────────────────────────────────────
 
 /// Parse an HTTP request from raw bytes.
-pub function parse_request(raw: String) returns String:
-    return raw
+pub function parse_request(raw: String) returns Request:
+    var line_end = index_of(raw, "\n")
+    var first_line = raw
+    if line_end >= 0 then:
+        first_line = substring(raw, 0, line_end)
+    if len(first_line) > 0 then:
+        if char_at(first_line, len(first_line) - 1) == 13 then:
+            first_line = substring(first_line, 0, len(first_line) - 1)
 
-/// Get a header value.
-pub function get_header(req: String, name: String) returns String:
-    return ""
+    var method = first_line
+    var target = ""
+    var sp1 = index_of(first_line, " ")
+    if sp1 >= 0 then:
+        method = substring(first_line, 0, sp1)
+        var after = substring(first_line, sp1 + 1, len(first_line) - sp1 - 1)
+        var sp2 = index_of(after, " ")
+        if sp2 >= 0 then:
+            target = substring(after, 0, sp2)
+        else:
+            target = after
+
+    var path = target
+    var query_text = ""
+    var qm = index_of(target, "?")
+    if qm >= 0 then:
+        path = substring(target, 0, qm)
+        query_text = substring(target, qm + 1, len(target) - qm - 1)
+
+    var headers_text = ""
+    var body = ""
+    var header_end = index_of(raw, "\r\n\r\n")
+    var skip = 4
+    if header_end < 0 then:
+        header_end = index_of(raw, "\n\n")
+        skip = 2
+    if header_end >= 0 then:
+        var headers_start = line_end + 1
+        if headers_start <= header_end then:
+            headers_text = substring(raw, headers_start, header_end - headers_start)
+        var body_pos = header_end + skip
+        if body_pos <= len(raw) then:
+            body = substring(raw, body_pos, len(raw) - body_pos)
+
+    return Request { method: to_upper(method), path: path, headers: parse_headers(headers_text), body: body, query: parse_query(query_text) }
+
+/// Get a header value (case-insensitive name).
+pub function get_header(req: Request, name: String) returns String:
+    var headers = req.headers
+    return headers.get(to_lower(name))
 
 /// Get a query parameter.
-pub function get_query(req: String, name: String) returns String:
-    return ""
+pub function get_query(req: Request, name: String) returns String:
+    var query = req.query
+    return query.get(name)

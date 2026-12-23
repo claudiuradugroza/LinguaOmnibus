@@ -38,7 +38,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | Package manager (lopm) | Yes | Partial | Yes (local + HTTP registry; reference server in `impl/loregistry`) |
 | LSP (lolsp) | Yes | Partial | Yes (end-to-end tested) |
 | Runtime (GC, alloc) | Yes | Partial | No |
-| Pons framework | Yes (design) | Partial | Partial (modules type-check; a runnable single-file server example demonstrates multilingual routing and HTTP over std.net sockets) |
+| Pons framework | Yes (design) | Partial | Partial (modules type-check; request parsing and response serialization tested, plus a runnable single-file server over std.net sockets) |
 | Multi-word keywords | Yes | Yes | Yes |
 | INDENT/DEDENT tokens | Yes | Yes | Yes |
 | `#lingua:` case-insensitive | Yes | Yes | Yes |

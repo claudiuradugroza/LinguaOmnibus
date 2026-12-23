@@ -1,5 +1,5 @@
 #lingua: EN
-// response.lo — Response type
+// response.lo - Response type and HTTP serialization
 //
 // Part of pons (RFC-0002).
 // Spec target: spec-0.1
@@ -36,3 +36,38 @@ pub function redirect(url: String) returns Response:
 /// Create an error response.
 pub function error(status: int32, message: String) returns Response:
     return Response { status: status, body: message, headers: Map::new() }
+
+/// Human-readable reason phrase for a status code.
+pub function status_text(code: int32) returns String:
+    if code == 200 then:
+        return "OK"
+    if code == 201 then:
+        return "Created"
+    if code == 204 then:
+        return "No Content"
+    if code == 302 then:
+        return "Found"
+    if code == 400 then:
+        return "Bad Request"
+    if code == 404 then:
+        return "Not Found"
+    if code == 405 then:
+        return "Method Not Allowed"
+    if code == 406 then:
+        return "Not Acceptable"
+    if code == 422 then:
+        return "Unprocessable Entity"
+    if code == 500 then:
+        return "Internal Server Error"
+    return "Unknown"
+
+/// Serialize a response to HTTP/1.1 text.
+pub function to_http(res: Response) returns String:
+    var text = concat("HTTP/1.1 ", to_string(res.status))
+    text = concat(text, " ")
+    text = concat(text, status_text(res.status))
+    text = concat(text, "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ")
+    text = concat(text, to_string(len(res.body)))
+    text = concat(text, "\r\nConnection: close\r\n\r\n")
+    text = concat(text, res.body)
+    return text

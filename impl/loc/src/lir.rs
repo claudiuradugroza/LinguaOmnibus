@@ -188,6 +188,8 @@ pub struct LirEmitter {
     /// Map from source variable name to canonical register name.
     var_map: std::collections::HashMap<String, String>,
     var_types: std::collections::HashMap<String, Type>,
+    /// Struct name -> declared fields, for field type inference.
+    struct_fields: std::collections::HashMap<String, Vec<(String, Type)>>,
     /// Map from source identifier name to canonical symbol (symbol_1, ...).
     symbol_map: std::collections::HashMap<String, String>,
     symbol_counter: usize,
@@ -247,6 +249,7 @@ impl LirEmitter {
             label_counter: 0,
             var_map: std::collections::HashMap::new(),
             var_types: std::collections::HashMap::new(),
+            struct_fields: std::collections::HashMap::new(),
             symbol_map: std::collections::HashMap::new(),
             symbol_counter: 0,
             builtin_names,
@@ -374,6 +377,13 @@ impl LirEmitter {
                 }
             }
             Item::StructDecl(s) => {
+                self.struct_fields.insert(
+                    s.name.clone(),
+                    s.fields
+                        .iter()
+                        .map(|field| (field.name.clone(), field.ty.clone()))
+                        .collect(),
+                );
                 // Top-level struct type declaration for C backend.
                 let fields_str = s.fields.iter()
                     .map(|f| format!("{} {}", f.ty.lir_name(), self.canonical(&f.name)))
@@ -1205,7 +1215,16 @@ impl LirEmitter {
                 Type::String => Type::Char,
                 other => other,
             },
-            Expr::FieldAccess { .. } => Type::Int32,
+            Expr::FieldAccess { object, field, .. } => {
+                if let Type::Path(name) = self.infer_expr_type(object) {
+                    if let Some(fields) = self.struct_fields.get(&name) {
+                        if let Some((_, ty)) = fields.iter().find(|(field_name, _)| field_name == field) {
+                            return ty.clone();
+                        }
+                    }
+                }
+                Type::Int32
+            }
             Expr::ArrayLit { elements, .. } => {
                 let elem = elements
                     .first()
@@ -1764,6 +1783,20 @@ impl LirEmitter {
                     self.output.push_str(&format!("    {} = call {}({})\n", reg, callee_str, arg_strs.join(", ")));
                     reg
                 }
+            }
+            Expr::StructLit { path, fields, .. } => {
+                let slot = self.new_reg();
+                self.output
+                    .push_str(&format!("    {} = alloca {}\n", slot, path));
+                for (fname, fexpr) in fields {
+                    let val = self.emit_expr(fexpr);
+                    let fsym = self.canonical(fname);
+                    self.output.push_str(&format!(
+                        "    setfield {}, {}, {}\n",
+                        slot, fsym, val
+                    ));
+                }
+                slot
             }
             Expr::FieldAccess { object, field, .. } => {
                 let obj = self.emit_expr(object);

@@ -79,7 +79,7 @@ check requires `clang` as the assembler/linker driver.
 | WASM playground (loc-wasm) | ✅ Implemented | `wasm32-unknown-unknown`, no WASI imports; check/AST/LIR parity with native `loc` on all examples and negative tests; compiled programs execute in a Web Worker with a minimal WASI shim |
 | LSP (lolsp) | ⚠️ Partial | Diagnostics, completion, hover, definition, formatting, rename (+prepareRename); no code-action refactors |
 | Runtime (GC, alloc) | ⚠️ Partial | One mark-and-sweep GC shared by the Rust runtime and all code generators (`stdlib/core/gc_kernels.c`), with conservative root marking and precise pointer maps (RFC-0006); the C, LLVM and x86_64 backends register typed roots (arrays per element) and leaf string/I/O objects; closure environments use generated payload maps; global DB tables are roots; OS resources stay manual; collection is stop-the-world, with spawned threads parked at safepoints (bounded wait) |
-| Pons framework | ⚠️ Partial | Modules type-check; a runnable single-file server example demonstrates multilingual routing and HTTP over std.net sockets |
+| Pons framework | ⚠️ Partial | Modules type-check; request parsing and response serialization tested, plus a runnable single-file server over std.net sockets |
 | SIMD (f32x4, i32x4, ...) | ⚠️ Partial | C backend: SSE/AVX intrinsics; LLVM backend: vector IR; x86_64 native: rejected explicitly |
 | FFI (extern function) | ⚠️ Partial | Declarations parsed/emitted; linking depends on symbols |
 | linguadb | ⚠️ Partial | Embedded persistent tables; WHERE; per-process ACID tx; no client-server |

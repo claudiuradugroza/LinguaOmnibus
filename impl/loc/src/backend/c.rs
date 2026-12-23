@@ -560,6 +560,21 @@ impl CBackend {
         if !extern_decls.is_empty() {
             result.push('\n');
         }
+        // Struct typedefs must precede the function prototypes that use them.
+        if !ctx.struct_types.is_empty() {
+            result.push_str("// Struct types\n");
+            let mut struct_names: Vec<&String> = ctx.struct_types.keys().collect();
+            struct_names.sort();
+            struct_names.iter().cloned().for_each(|_name| {
+                let fields = &ctx.struct_types[_name];
+                result.push_str("typedef struct { ");
+                for (fname, fty) in fields {
+                    result.push_str(&format!("{} {}; ", c_type_name(fty), fname));
+                }
+                result.push_str(&format!("}} {};\n", _name));
+            });
+            result.push('\n');
+        }
         for proto in &prototypes {
             result.push_str(proto);
             result.push('\n');
@@ -572,21 +587,6 @@ impl CBackend {
             result.push_str("// Top-level constants\n");
             result.push_str(&top_level_body);
             result.push('\n');
-        }
-        // Struct typedefs (e.g. `typedef struct { int32_t x; int32_t y; } Point;`)
-        if !ctx.struct_types.is_empty() {
-            result.push_str("// Struct types\n");
-            let mut struct_names: Vec<&String> = ctx.struct_types.keys().collect();
-            struct_names.sort();
-            struct_names.iter().cloned().for_each(|_name| {
-                let fields = &ctx.struct_types[_name];
-                result.push_str(&format!("typedef struct {{ "));
-                for (fname, fty) in fields {
-                    result.push_str(&format!("{} {}; ", c_type_name(fty), fname));
-                }
-                result.push_str(&format!("}} {};\n", _name));
-                });
-                result.push('\n');
         }
         for func in &functions {
             result.push_str(func);
@@ -1596,9 +1596,14 @@ impl CBackend {
                             slot, val, slot
                         ));
                     }
-                    // If storing to a struct variable, store to its first field
-                    if let Some(CType::Struct(name)) = ctx.values.get(&slot) {
-                        if let Some(fields) = ctx.struct_types.get(name) {
+                    // If storing to a struct variable, assign the whole value
+                    // when it is the same struct; otherwise the scalar goes to
+                    // the first field (field-construction paths).
+                    if let Some(CType::Struct(name)) = ctx.values.get(&slot).cloned() {
+                        if matches!(ctx.values.get(&val), Some(CType::Struct(vname)) if vname == &name) {
+                            return Ok(format!("    {} = {};", slot, val));
+                        }
+                        if let Some(fields) = ctx.struct_types.get(&name) {
                             if let Some((fname, _)) = fields.first() {
                                 return Ok(format!("    {}.{} = {};", slot, fname, val));
                             }
@@ -1980,21 +1985,23 @@ impl CBackend {
         let fields_str = &rest[brace_start + 1..brace_end];
 
         let mut fields: Vec<(String, CType)> = Vec::new();
-        for field_str in fields_str.split(',') {
+        for field_str in split_top_level(fields_str) {
             let field_str = field_str.trim();
             if field_str.is_empty() {
                 continue;
             }
-            let parts: Vec<&str> = field_str.split_whitespace().collect();
-            if parts.len() != 2 {
+            // Types may contain commas and spaces: map<string, string>,
+            // fn(i32, i32) -> i32. Split before the last space instead.
+            let Some((field_type, field_name)) = field_str.rsplit_once(' ') else {
                 return Err(BackendError::ParseError(format!(
                     "malformed struct field: `{}`",
                     field_str
                 )));
-            }
-            let field_type = parse_lir_type(parts[0]);
-            let field_name = parts[1].to_string();
-            fields.push((field_name, field_type));
+            };
+            fields.push((
+                field_name.trim().to_string(),
+                parse_lir_type(field_type.trim()),
+            ));
         }
 
         // Store struct definition for later field type lookup
@@ -2123,7 +2130,7 @@ fn parse_lir_type(raw: &str) -> CType {
                 Box::new(parse_lir_type(err)),
             )
         }
-        _ => CType::Opaque,
+        _ => CType::Struct(t.to_string()),
     }
 }
 
@@ -2146,11 +2153,10 @@ fn parse_struct_decl(line: &str) -> Option<(String, Vec<(String, String)>)> {
         if field_str.is_empty() {
             continue;
         }
-        let parts: Vec<&str> = field_str.split_whitespace().collect();
-        if parts.len() >= 2 {
-            let ftype = parts[0].to_string();
-            let fname = parts[1].to_string();
-            fields.push((fname, ftype));
+        // The type may contain spaces (map<string, string>, fn(i32) -> i32),
+        // so split before the last space (the field name).
+        if let Some((ftype, fname)) = field_str.rsplit_once(' ') {
+            fields.push((fname.trim().to_string(), ftype.trim().to_string()));
         }
     }
     Some((name, fields))
@@ -2207,31 +2213,31 @@ fn c_default_init(ty: &CType) -> &'static str {
     }
 }
 
-fn c_return_type(ty: &CType) -> &'static str {
+fn c_return_type(ty: &CType) -> String {
     match ty {
-        CType::Void => "void",
-        CType::Unit => "void",
-        CType::Bool => "int",
-        CType::I8 => "int8_t",
-        CType::I16 => "int16_t",
-        CType::I32 => "int32_t",
-        CType::I64 => "int64_t",
-        CType::U8 => "uint8_t",
-        CType::U16 => "uint16_t",
-        CType::U32 => "uint32_t",
-        CType::U64 => "uint64_t",
-        CType::F32 => "float",
-        CType::F64 => "double",
-        CType::Char => "int32_t",
-        CType::Str => "const char*",
-        CType::Ptr(_) => "void*",
-        CType::Array(_, _) => "void*",
-        CType::Simd(_, _) => "void*",
-        CType::Opaque => "int64_t",
-        CType::Option(_) | CType::Result(_, _) => "int64_t",
-        CType::Struct(_) => "void*",
-        CType::Function(_, _) => "int64_t",
-        CType::Map(_, _) => "int64_t",
+        CType::Void => "void".into(),
+        CType::Unit => "void".into(),
+        CType::Bool => "int".into(),
+        CType::I8 => "int8_t".into(),
+        CType::I16 => "int16_t".into(),
+        CType::I32 => "int32_t".into(),
+        CType::I64 => "int64_t".into(),
+        CType::U8 => "uint8_t".into(),
+        CType::U16 => "uint16_t".into(),
+        CType::U32 => "uint32_t".into(),
+        CType::U64 => "uint64_t".into(),
+        CType::F32 => "float".into(),
+        CType::F64 => "double".into(),
+        CType::Char => "int32_t".into(),
+        CType::Str => "const char*".into(),
+        CType::Ptr(_) => "void*".into(),
+        CType::Array(_, _) => "void*".into(),
+        CType::Simd(_, _) => "void*".into(),
+        CType::Opaque => "int64_t".into(),
+        CType::Option(_) | CType::Result(_, _) => "int64_t".into(),
+        CType::Struct(name) => name.clone(),
+        CType::Function(_, _) => "int64_t".into(),
+        CType::Map(_, _) => "int64_t".into(),
     }
 }
 
