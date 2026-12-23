@@ -1571,10 +1571,19 @@ impl TypeChecker {
                         }
                     }
                 }
-                let name = if let Expr::Ident(n, _) = callee.as_ref() {
-                    n.clone()
-                } else {
-                    String::new()
+                let name = match callee.as_ref() {
+                    Expr::Ident(n, _) => n.clone(),
+                    // A dotted call on a module marker resolves to the merged
+                    // top-level function.
+                    Expr::FieldAccess { object, field, .. } => match object.as_ref() {
+                        Expr::Ident(obj, _)
+                            if !self.env.iter().rev().any(|scope| scope.contains_key(obj)) =>
+                        {
+                            field.clone()
+                        }
+                        _ => String::new(),
+                    },
+                    _ => String::new(),
                 };
 
                 // Builtin SIMD intrinsics

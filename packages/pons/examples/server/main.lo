@@ -49,7 +49,7 @@ function main() returns Unit:
             var space1 = index_of(line, " ")
             var path = "/"
             if space1 >= 0 then:
-                var rest = substring(line, space1 + 1, len(line))
+                var rest = substring(line, space1 + 1, len(line) - (space1 + 1))
                 var space2 = index_of(rest, " ")
                 if space2 >= 0 then:
                     path = substring(rest, 0, space2)

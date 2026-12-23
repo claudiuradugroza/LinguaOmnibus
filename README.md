@@ -37,7 +37,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 | Backend equivalence C ↔ LLVM | **115 examples agree**, 11 outside the subset, 0 disagreements |
 | Backend equivalence C ↔ native x86_64 | **99 examples agree**, 27 outside the subset, 0 disagreements |
 | WASM backend (`WebAssembly.validate` + WASI run) | **16 / 16 checks** |
-| UTF-8 validity | **776 files**, no BOM/mojibake |
+| UTF-8 validity | **777 files**, no BOM/mojibake |
 
 Every number is reproducible from the commands in [docs/proof.md](docs/proof.md); limitations are listed there and in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). Release notes: [docs/RELEASE_NOTES_RC2.md](docs/RELEASE_NOTES_RC2.md) (v0.1.0-rc2); RC1 archived in [docs/RELEASE_NOTES_RC1.md](docs/RELEASE_NOTES_RC1.md).
 

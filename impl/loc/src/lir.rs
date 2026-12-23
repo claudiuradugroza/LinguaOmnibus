@@ -3,6 +3,12 @@ use crate::ast::*;
 /// Convert an LIR type name back to an AST type for local inference.
 fn type_from_lir_name(name: &str) -> Type {
     let name = name.trim();
+    if let Some(inner) = name.strip_prefix("map<").and_then(|rest| rest.strip_suffix('>')) {
+        let parts = split_type_list(inner);
+        let key = parts.first().map(|p| type_from_lir_name(p)).unwrap_or(Type::String);
+        let value = parts.get(1).map(|p| type_from_lir_name(p)).unwrap_or(Type::Int32);
+        return Type::Map(Box::new(key), Box::new(value));
+    }
     if let Some(rest) = name.strip_prefix("fn(") {
         if let Some(close) = rest.find(") -> ") {
             let params = split_type_list(&rest[..close])
@@ -193,6 +199,8 @@ pub struct LirEmitter {
     closure_fns: Vec<String>,
     closure_vars: std::collections::HashMap<String, ClosureInfo>,
     closure_counter: usize,
+    /// (continue label, break label) of the enclosing loops.
+    loop_stack: Vec<(String, String)>,
     /// Generic function declarations (TYPE-018), by source name.
     generic_fns: std::collections::HashMap<String, FunctionDecl>,
     /// Instantiations to emit: (mangled name, declaration, substitution).
@@ -247,6 +255,7 @@ impl LirEmitter {
             closure_fns: Vec::new(),
             closure_vars: std::collections::HashMap::new(),
             closure_counter: 0,
+            loop_stack: Vec::new(),
             generic_fns: std::collections::HashMap::new(),
             pending_instantiations: Vec::new(),
             queued_instantiations: std::collections::HashSet::new(),
@@ -401,9 +410,19 @@ impl LirEmitter {
         self.output.push_str("  entry:\n");
         // Reset register counter for each function to ensure canonical LIR
         self.reg_counter = 0;
+        // Function-local scopes: parameters and locals from another function
+        // must not leak into this one.
+        let saved_vars = std::mem::take(&mut self.var_map);
+        let saved_types = std::mem::take(&mut self.var_types);
         // Parameters must be in scope for closure capture analysis.
         for p in &f.params {
             self.var_types.insert(p.name.clone(), p.ty.clone());
+            // Parameters live in slots so assignments and closures work.
+            let slot = self.new_reg();
+            self.output.push_str(&format!("    {} = alloca {}\n", slot, p.ty.lir_name()));
+            let symbol = self.canonical(&p.name);
+            self.output.push_str(&format!("    store {}, %{}\n", slot, symbol));
+            self.var_map.insert(p.name.clone(), slot);
         }
         let has_return = self.block_has_return(&f.body);
         self.emit_block(&f.body);
@@ -411,6 +430,8 @@ impl LirEmitter {
             self.output.push_str("    ret unit\n");
         }
         self.output.push_str("  }\n");
+        self.var_map = saved_vars;
+        self.var_types = saved_types;
     }
 
     fn emit_function_prefixed(&mut self, f: &FunctionDecl, prefix: &str) {
@@ -436,9 +457,19 @@ impl LirEmitter {
 
         self.output.push_str(&format!("  fn {} : ({}) -> {}\n", f.name, params_str, ret_str));
         self.output.push_str("  entry:\n");
+        // Function-local scopes: parameters and locals from another function
+        // must not leak into this one.
+        let saved_vars = std::mem::take(&mut self.var_map);
+        let saved_types = std::mem::take(&mut self.var_types);
         // Parameters must be in scope for closure capture analysis.
         for p in &f.params {
             self.var_types.insert(p.name.clone(), p.ty.clone());
+            // Parameters live in slots so assignments and closures work.
+            let slot = self.new_reg();
+            self.output.push_str(&format!("    {} = alloca {}\n", slot, p.ty.lir_name()));
+            let symbol = self.canonical(&p.name);
+            self.output.push_str(&format!("    store {}, %{}\n", slot, symbol));
+            self.var_map.insert(p.name.clone(), slot);
         }
         let has_return = self.block_has_return(&f.body);
         self.emit_block(&f.body);
@@ -446,6 +477,8 @@ impl LirEmitter {
             self.output.push_str("    ret unit\n");
         }
         self.output.push_str("  }\n");
+        self.var_map = saved_vars;
+        self.var_types = saved_types;
     }
 
     /// Emit one monomorphised instantiation (TYPE-021): the generic body with
@@ -788,12 +821,24 @@ impl LirEmitter {
                 let cond_reg = self.emit_expr(&w.cond);
                 self.output.push_str(&format!("    br.cond {} {}, {}\n", cond_reg, body_label, end_label));
                 self.output.push_str(&format!("  {}:\n", body_label));
+                self.loop_stack.push((start_label.clone(), end_label.clone()));
                 self.emit_block(&w.body);
+                self.loop_stack.pop();
                 self.output.push_str(&format!("    br {}\n", start_label));
                 self.output.push_str(&format!("  {}:\n", end_label));
             }
             Statement::MatchStmt(m) => {
                 self.emit_match(m);
+            }
+            Statement::BreakStmt(_) => {
+                if let Some((_, end)) = self.loop_stack.last() {
+                    self.output.push_str(&format!("    br {}\n", end));
+                }
+            }
+            Statement::ContinueStmt(_) => {
+                if let Some((start, _)) = self.loop_stack.last() {
+                    self.output.push_str(&format!("    br {}\n", start));
+                }
             }
             Statement::QuantumBlock(b) => {
                 self.output.push_str("    effect.enter quantum\n");
@@ -1026,6 +1071,10 @@ impl LirEmitter {
         }
         for p in params {
             self.var_types.insert(p.name.clone(), p.ty.clone());
+            let slot = self.new_reg();
+            prelude.push_str(&format!("    {} = alloca {}\n", slot, p.ty.lir_name()));
+            prelude.push_str(&format!("    store {}, %{}\n", slot, self.canonical(&p.name)));
+            self.var_map.insert(p.name.clone(), slot);
         }
 
         self.output = prelude;
@@ -1182,6 +1231,26 @@ impl LirEmitter {
                 }
             }
             Expr::Call { callee, args, .. } => {
+                // A dotted call on a module marker has the merged function's
+                // return type.
+                let module_fn = match callee.as_ref() {
+                    Expr::Ident(n, _) => Some(n.clone()),
+                    Expr::FieldAccess { object, field, .. } => match object.as_ref() {
+                        Expr::Ident(obj, _) if !self.var_map.contains_key(obj) => {
+                            Some(field.clone())
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(fname) = module_fn {
+                    if let Some(ret) = self.fn_returns.get(&fname) {
+                        return type_from_lir_name(ret);
+                    }
+                    if let Some((_, ret)) = self.fn_sigs.get(&fname) {
+                        return ret.clone();
+                    }
+                }
                 if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
                     if field == "new"
                         && matches!(object.as_ref(), Expr::Ident(n, _) if n == "Map")
@@ -1658,7 +1727,16 @@ impl LirEmitter {
                         return reg;
                     }
                 }
-                let callee_name = if let Expr::Ident(n, _) = callee.as_ref() { n.clone() } else { String::new() };
+                let callee_name = match callee.as_ref() {
+                    Expr::Ident(n, _) => n.clone(),
+                    // A dotted call on a module marker (`json.parse_flat`)
+                    // resolves to the merged top-level function.
+                    Expr::FieldAccess { object, field, .. } => match object.as_ref() {
+                        Expr::Ident(obj, _) if !self.var_map.contains_key(obj) => field.clone(),
+                        _ => String::new(),
+                    },
+                    _ => String::new(),
+                };
                 let arg_strs: Vec<String> = args.iter().map(|a| self.emit_expr(a)).collect();
                 // TYPE-021: generic callees are monomorphised per argument types.
                 let callee_name = if self.generic_fns.contains_key(&callee_name) {
