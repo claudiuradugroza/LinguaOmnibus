@@ -1591,7 +1591,8 @@ impl Backend for X86_64Backend {
         fs::write(
             &combined_kernels,
             format!(
-                "#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n{}\n\
+                "#ifndef _WIN32\n#ifndef _POSIX_C_SOURCE\n#define _POSIX_C_SOURCE 200809L\n#endif\n#endif\n\
+                 #include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n{}\n\
                  #define malloc(size) lo_alloc((size), 8)\n{}\n#undef malloc\n",
                 crate::backend::c::GC_RUNTIME_C,
                 crate::backend::c::OPTION_RUNTIME_C

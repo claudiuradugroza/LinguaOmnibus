@@ -2914,7 +2914,8 @@ impl Backend for LlvmBackend {
         // files the C backend embeds.
         let kernels_path = td.path().join("string_kernels.c");
         let kernels = format!(
-            "#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\
+            "#ifndef _WIN32\n#ifndef _POSIX_C_SOURCE\n#define _POSIX_C_SOURCE 200809L\n#endif\n#endif\n\
+             #include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\
              {}\n\
              #define malloc(size) lo_alloc_typed((size), 8, LO_MAP_LEAF)\n\
              {}\n\

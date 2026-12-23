@@ -166,3 +166,34 @@ jobs:
         run: node playground/test-parity.mjs
       - name: Validate WASM playground execution
         run: node playground/test-execution.mjs
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang and lld
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build loc and lotest
+        run: |
+          cargo build --release --manifest-path impl/loc/Cargo.toml
+          cargo build --release --manifest-path impl/lotest/Cargo.toml
+      - name: Run conformance tests
+        run: impl/target/release/lotest
+      - name: Run Rust unit tests
+        run: |
+          cargo test --release --manifest-path impl/Cargo.toml -p loc
+          cargo test --release --manifest-path impl/Cargo.toml -p runtime
+          cargo test --release --manifest-path impl/Cargo.toml -p photonic
+          cargo test --release --manifest-path impl/Cargo.toml -p loregistry
+      - name: Validate UTF-8
+        run: python3 ci/verify-utf8.py
+      - name: Validate localized errors
+        run: python3 ci/verify-errors.py
+      - name: Validate module linking
+        run: python3 ci/verify-modules.py
+      - name: Validate Map runtime
+        run: python3 ci/verify-map.py
+      - name: Validate LIR parity
+        run: python3 ci/verify-lir-parity.py
