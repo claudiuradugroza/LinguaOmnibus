@@ -1641,6 +1641,9 @@ impl TypeChecker {
                     }
                     // TYPE-019: infer generic arguments from argument types.
                     let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr(a)).collect();
+                    if args.len() != params.len() {
+                        self.errors.push(LocError::ReturnTypeMismatch);
+                    }
                     let mut subst: HashMap<String, Type> = HashMap::new();
                     for (i, arg_ty) in arg_types.iter().enumerate() {
                         if let Some(param) = params.get(i) {
@@ -1709,7 +1712,10 @@ impl TypeChecker {
                         .rev()
                         .find_map(|scope| scope.get(&name))
                         .map(|(ty, _)| ty.clone());
-                    if let Some(Type::Function(_params, ret, effects)) = indirect {
+                    if let Some(Type::Function(params, ret, effects)) = indirect {
+                        if args.len() != params.len() {
+                            self.errors.push(LocError::ReturnTypeMismatch);
+                        }
                         for effect in &effects {
                             if !self.current_effects.contains(effect) {
                                 self.errors.push(LocError::UndeclaredEffect);

@@ -1,0 +1,9 @@
+# negative: wrong argument count in a direct call - T0204
+#lingua: EN
+
+function add(a: int32, b: int32) returns int32:
+    return a + b
+
+function main() returns Unit:
+    var r = add(1)
+    return ()
