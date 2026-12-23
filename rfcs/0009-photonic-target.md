@@ -313,3 +313,10 @@ trivial linear phase solution (fidelity ~1), which is not a nonlinear sign gate
 - a useful warning about under-constrained targets. A verified NS/CNOT gadget
 needs a larger interferometer (more beam splitters and ancillas) and remains
 open.
+
+A wider search (4 beam splitters, 8 phases, 2 ancilla photons, seeded with a
+KLM-inspired 50/50 topology) did not yield a verified NS gadget either: the
+objective returned values above 1 (a normalisation inconsistency) and the
+operator at the best parameters is not proportional to the NS target. The
+harness needs a corrected per-input normalisation before a CNOT can be
+derived; no CNOT gadget is claimed.
