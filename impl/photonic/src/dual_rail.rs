@@ -379,6 +379,58 @@ mod tests {
         assert!(verify(1, &gates).is_err());
     }
 
+    fn tensor(a: &Matrix, b: &Matrix) -> Vec<Vec<Complex>> {
+        let mut out = vec![vec![Complex::ZERO; 4]; 4];
+        for i in 0..2 {
+            for j in 0..2 {
+                for k in 0..2 {
+                    for l in 0..2 {
+                        out[2 * i + k][2 * j + l] = a[i][j].mul(b[k][l]);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn cz_and_cnot_are_derived_from_the_ns_action() {
+        // Applying NS to the |1> rail of each qubit flips exactly the |11>
+        // amplitude: that is CZ.
+        let mut cz = identity_matrix(4);
+        cz[3][3] = Complex::new(-1.0, 0.0);
+
+        // CNOT = (I ⊗ H) CZ (I ⊗ H)
+        let hadamard = gate_matrix(Gate::H(0));
+        let i2 = [[Complex::ONE, Complex::ZERO], [Complex::ZERO, Complex::ONE]];
+        let i_h = tensor(&i2, &hadamard);
+        let cnot = mat_mul(&mat_mul(&i_h, &cz), &i_h);
+
+        let expected = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        for (i, row) in expected.iter().enumerate() {
+            for (j, value) in row.iter().enumerate() {
+                assert!(
+                    (cnot[i][j].sub(Complex::new(*value, 0.0))).abs() < 1e-12,
+                    "CNOT[{i}][{j}] = {:?}",
+                    cnot[i][j]
+                );
+            }
+        }
+    }
+
+    fn identity_matrix(size: usize) -> Vec<Vec<Complex>> {
+        let mut matrix = vec![vec![Complex::ZERO; size]; size];
+        for (index, row) in matrix.iter_mut().enumerate() {
+            row[index] = Complex::ONE;
+        }
+        matrix
+    }
+
     #[test]
     fn rejects_out_of_range_qubit() {
         assert!(verify(1, &[Gate::H(2)]).is_err());

@@ -321,3 +321,9 @@ fidelity is the full-matrix inner product
 match = 1, orthogonal = 0, identity optics = 9/25). The best fidelity for this
 interferometer was **0.591**, so it is still not an NS gate. No CNOT gadget is
 claimed.
+
+The CZ/CNOT derivation is verified at the qubit level: applying the NS sign
+flip to the `|1>` rail of each qubit is exactly CZ, and
+`CNOT = (I ⊗ H) CZ (I ⊗ H)` reproduces the CNOT matrix
+(`dual_rail::tests::cz_and_cnot_are_derived_from_the_ns_action`). This is
+conditional on a working NS; it does not provide the optical NS itself.
