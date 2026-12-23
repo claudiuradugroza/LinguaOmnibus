@@ -143,6 +143,8 @@ jobs:
         run: python ci/verify-map.py
       - name: Validate build targets
         run: python ci/verify-targets.py
+      - name: Run photonic netlist tests
+        run: cargo test --release --manifest-path impl/photonic/Cargo.toml
       - name: Validate UTF-8 encoding
         run: python ci/verify-utf8.py
       - name: Run Studio Rust command tests

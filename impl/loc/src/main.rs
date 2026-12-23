@@ -139,7 +139,7 @@ fn print_targets() {
         ("powerpc64", "assembly", "emission only"),
         ("wasm32", "wasm", "runs under WASI"),
         ("qasm3", "OpenQASM 3.0", "quantum circuit text"),
-        ("photonic", "-", "research: no backend"),
+        ("photonic", "-", "research: RFC-0009 (netlist validator only)"),
         ("neuromorphic", "-", "research: no backend"),
         ("chiplet", "-", "research: no backend"),
     ] {

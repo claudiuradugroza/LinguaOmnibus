@@ -11,6 +11,7 @@ members = [
     "loregistry",
     "lolsp",
     "backends",
+    "photonic",
     "qasm3",
     "wasm",
     "linguadb",
