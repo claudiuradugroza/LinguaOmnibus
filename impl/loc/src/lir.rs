@@ -10,14 +10,14 @@ fn type_from_lir_name(name: &str) -> Type {
                 .map(type_from_lir_name)
                 .collect();
             let ret = type_from_lir_name(&rest[close + 5..]);
-            return Type::Function(params, Box::new(ret));
+            return Type::Function(params, Box::new(ret), Vec::new());
         }
         if let Some(close) = rest.find(')') {
             let params = split_type_list(&rest[..close])
                 .into_iter()
                 .map(type_from_lir_name)
                 .collect();
-            return Type::Function(params, Box::new(Type::Unit));
+            return Type::Function(params, Box::new(Type::Unit), Vec::new());
         }
     }
     if name.starts_with('[') && name.ends_with(']') {
@@ -612,6 +612,7 @@ impl LirEmitter {
                         let fn_ty = Type::Function(
                             params.iter().map(|p| p.ty.clone()).collect(),
                             Box::new(info.ret.clone()),
+                            Vec::new(),
                         );
                         let slot = self.new_reg();
                         self.output.push_str(&format!(
@@ -655,6 +656,7 @@ impl LirEmitter {
                         let fn_ty = Type::Function(
                             params.iter().map(|p| p.ty.clone()).collect(),
                             Box::new(info.ret.clone()),
+                            Vec::new(),
                         );
                         let slot = self.new_reg();
                         self.output.push_str(&format!(
@@ -1112,7 +1114,7 @@ impl LirEmitter {
                 .cloned()
                 .or_else(|| {
                     self.fn_sigs.get(name).map(|(params, ret)| {
-                        Type::Function(params.clone(), Box::new(ret.clone()))
+                        Type::Function(params.clone(), Box::new(ret.clone()), Vec::new())
                     })
                 })
                 .unwrap_or(Type::Int32),
@@ -1184,7 +1186,7 @@ impl LirEmitter {
             }
             Expr::Call { callee, args, .. } => {
                 if let Expr::Ident(name, _) = callee.as_ref() {
-                    if let Some(Type::Function(_, ret)) = self.var_types.get(name) {
+                    if let Some(Type::Function(_, ret, _)) = self.var_types.get(name) {
                         return (**ret).clone();
                     }
                     if let Some(info) = self.closure_vars.get(name) {
@@ -1562,7 +1564,7 @@ impl LirEmitter {
                 }
                 // Higher-order call: the callee is a variable of function type.
                 if let Expr::Ident(name, _) = callee.as_ref() {
-                    if let Some(Type::Function(_, ret)) = self.var_types.get(name).cloned() {
+                    if let Some(Type::Function(_, ret, _)) = self.var_types.get(name).cloned() {
                         let fn_reg = self.emit_expr(callee);
                         let arg_strs: Vec<String> =
                             args.iter().map(|a| self.emit_expr(a)).collect();

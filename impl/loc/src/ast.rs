@@ -334,7 +334,7 @@ pub enum Type {
     Map(Box<Type>, Box<Type>),
     Array(Box<Type>),
     Tuple(Vec<Type>),
-    Function(Vec<Type>, Box<Type>),
+    Function(Vec<Type>, Box<Type>, Vec<Effect>),
     Path(String),
     Generic(String),
     /// Shared reference &T (SPEC-04 MEM-010)
@@ -359,7 +359,7 @@ impl Type {
             Type::Option(_) | Type::Result(_, _) | Type::Map(_, _) | Type::Array(_) | Type::Generic(_) | Type::Path(_) => true,
             Type::Ref(_) | Type::MutRef(_) => true,
             Type::Tuple(ts) => ts.iter().all(|t| t.is_copy()),
-            Type::Function(_, _) => true,
+            Type::Function(_, _, _) => true,
             Type::Path(_) => true, // conservative: user types assumed Copy unless derived otherwise
             Type::JoinHandle(_) => false, // JoinHandle is a unique thread handle — not Copy
         }
@@ -388,7 +388,7 @@ impl Type {
             Type::Map(k, v) => format!("map<{}, {}>", k.lir_name(), v.lir_name()),
             Type::Array(t) => format!("[{}]", t.lir_name()),
             Type::Tuple(ts) => format!("({})", ts.iter().map(|t| t.lir_name()).collect::<Vec<_>>().join(", ")),
-            Type::Function(args, ret) => format!("fn({}) -> {}", args.iter().map(|a| a.lir_name()).collect::<Vec<_>>().join(", "), ret.lir_name()),
+            Type::Function(args, ret, _effects) => format!("fn({}) -> {}", args.iter().map(|a| a.lir_name()).collect::<Vec<_>>().join(", "), ret.lir_name()),
             Type::Path(p) => p.clone(),
             Type::Generic(g) => g.clone(),
             Type::Ref(t) => format!("&{}", t.lir_name()),

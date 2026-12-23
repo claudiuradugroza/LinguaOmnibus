@@ -303,7 +303,7 @@ impl TypeChecker {
             | Type::String | Type::Unit | Type::Option(_) | Type::Result(_, _)
             | Type::Map(_, _) | Type::Array(_) | Type::Generic(_) => true,
             Type::Path(name) => self.structs.contains_key(name) || self.enums.contains_key(name),
-            Type::Function(_, _) => true,
+            Type::Function(_, _, _) => true,
             Type::Ref(_) | Type::MutRef(_) => true,
             Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2
             | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2 => true,
@@ -1259,8 +1259,8 @@ impl TypeChecker {
                     }
                 }
                 // Check if it's a function name
-                if let Some((params, ret, _)) = self.functions.get(name).cloned() {
-                    return Type::Function(params, Box::new(ret));
+                if let Some((params, ret, effects)) = self.functions.get(name).cloned() {
+                    return Type::Function(params, Box::new(ret), effects);
                 }
                 // Option constructor without a payload (STD-007).
                 if name == "None" {
@@ -1505,7 +1505,15 @@ impl TypeChecker {
                         .rev()
                         .find_map(|scope| scope.get(&name))
                         .map(|(ty, _)| ty.clone());
-                    if let Some(Type::Function(params, ret)) = indirect {
+                    if let Some(Type::Function(params, ret, effects)) = indirect {
+                        for effect in &effects {
+                            if !self.current_effects.contains(effect) {
+                                self.errors.push(LocError::UndeclaredEffect);
+                            }
+                            if let Some(cap) = capability_for_effect(effect) {
+                                self.require_capability(cap);
+                            }
+                        }
                         let arg_types: Vec<Type> =
                             args.iter().map(|a| self.infer_expr(a)).collect();
                         if arg_types.len() != params.len() {
@@ -1669,8 +1677,21 @@ impl TypeChecker {
             }
             Expr::TupleLit { .. } => Type::Tuple(vec![]),
             Expr::StructLit { path, fields, .. } => {
-                for (_, val) in fields {
-                    let _ = self.infer_expr(val);
+                for (fname, val) in fields {
+                    let val_ty = self.infer_expr(val);
+                    if let Some(field_list) = self.structs.get(path) {
+                        if let Some((_, field_ty)) = field_list.iter().find(|(name, _)| name == fname) {
+                            let field_ty = field_ty.clone();
+                            let ok = val_ty == field_ty
+                                || (matches!(field_ty, Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64 | Type::Int128 | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128) && matches!(val_ty, Type::Int32))
+                                || (matches!(field_ty, Type::Int32) && matches!(val_ty, Type::Int8 | Type::Int16 | Type::Int64 | Type::Int128 | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128))
+                                || (matches!(field_ty, Type::F32 | Type::F64) && matches!(val_ty, Type::F32 | Type::F64))
+                                || matches!((&field_ty, &val_ty), (Type::Result(d_ok, _), Type::Result(v_ok, _)) if d_ok == v_ok);
+                            if !ok {
+                                self.errors.push(LocError::ReturnTypeMismatch);
+                            }
+                        }
+                    }
                 }
                 Type::Path(path.clone())
             },
@@ -1783,16 +1804,24 @@ impl TypeChecker {
                 }
                 // A closure that owns all of its captures (or captures
                 // nothing) is a first-class function value (TYPE-017).
-                // Borrowing closures stay in the non-escaping direct-call
-                // subset.
+                // Borrowing closures, or closures holding a non-'static
+                // reference, stay in the non-escaping direct-call subset.
                 let captures = self.closure_capture_modes(params, captured_vars, capture_mode, body);
                 let owns_all = captures
                     .iter()
                     .all(|(_, mode)| *mode == CaptureMode::Move);
-                if owns_all {
+                let all_static = captures.iter().all(|(name, mode)| {
+                    if *mode != CaptureMode::Move {
+                        return false;
+                    }
+                    self.lookup_binding(name).map_or(true, |(ty, _, is_global)| {
+                        is_global || is_static_type(&ty, &self.structs)
+                    })
+                });
+                if owns_all && all_static {
                     let param_types: Vec<Type> = params.iter().map(|p| p.ty.clone()).collect();
                     let ret = self.infer_closure_return(params, body);
-                    Type::Function(param_types, Box::new(ret))
+                    Type::Function(param_types, Box::new(ret), self.current_effects.clone())
                 } else {
                     Type::Path("closure".into())
                 }
@@ -2071,9 +2100,10 @@ fn substitute_type(ty: &Type, subst: &HashMap<String, Type>) -> Type {
         ),
         Type::Ref(inner) => Type::Ref(Box::new(substitute_type(inner, subst))),
         Type::MutRef(inner) => Type::MutRef(Box::new(substitute_type(inner, subst))),
-        Type::Function(params, ret) => Type::Function(
+        Type::Function(params, ret, effects) => Type::Function(
             params.iter().map(|p| substitute_type(p, subst)).collect(),
             Box::new(substitute_type(ret, subst)),
+            effects.clone(),
         ),
         other => other.clone(),
     }

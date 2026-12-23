@@ -850,7 +850,7 @@ impl Parser {
                     } else {
                         Type::Unit
                     };
-                    Ok(Type::Function(params, Box::new(ret)))
+                    Ok(Type::Function(params, Box::new(ret), Vec::new()))
                 }
                 other => Ok(Type::Path(other.to_string())),
             },
