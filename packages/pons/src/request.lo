@@ -146,3 +146,12 @@ pub function path_param(req: Request, name: String) returns String:
     if len(value) == 0 then:
         return ""
     return value
+
+/// Get a value from an urlencoded form body.
+pub function form_value(req: Request, name: String) returns String:
+    var body = req.body
+    var form = parse_query(body)
+    var value = form.get(name)
+    if len(value) == 0 then:
+        return ""
+    return value

@@ -33,10 +33,14 @@ function main() returns Unit:
         print("length ok")
     if contains(http, "<h1>Salut</h1>") then:
         print("body ok")
+    var name_req = request.parse_request("POST /submit HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nname=Ana&age=30")
+    print(request.form_value(name_req, "name"))
+    var age_req = request.parse_request("POST /submit HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\nname=Ana&age=30")
+    print(request.form_value(age_req, "age"))
     return ()
 """
 
-EXPECTED = ["GET", "/despre", "ro", "ro-RO", "status ok", "length ok", "body ok"]
+EXPECTED = ["GET", "/despre", "ro", "ro-RO", "status ok", "length ok", "body ok", "Ana", "30"]
 
 
 def main() -> int:
