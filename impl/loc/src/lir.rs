@@ -2494,6 +2494,9 @@ fn subst_type(ty: &Type, subst: &std::collections::HashMap<String, Type>) -> Typ
 /// Unify a declared parameter type with an argument type to infer generic
 /// arguments (TYPE-019). First binding wins.
 fn unify_type(param: &Type, arg: &Type, subst: &mut std::collections::HashMap<String, Type>) {
+    if matches!(arg, Type::Unknown) {
+        return;
+    }
     match param {
         Type::Generic(n) => {
             subst.entry(n.clone()).or_insert_with(|| arg.clone());

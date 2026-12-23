@@ -9,13 +9,13 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Check | Result (2026-12-18) |
 |---|---|
-| `lotest` | **162 / 162 pass** (122 conformance + 40 negative) |
+| `lotest` | **163 / 163 pass** (122 conformance + 41 negative) |
 | Cross-language LIR parity | **22 / 22** groups |
 | Cross-language AST/LIR parity | **22 / 22** groups |
 | C vs LLVM backend equivalence | **115 agree**, 11 skipped |
 | C vs native x86_64 equivalence | **99 agree**, 27 skipped |
 | `loc check` over examples | **127 / 127** files |
-| UTF-8 validity | **781 files valid, no BOM/mojibake** |
+| UTF-8 validity | **782 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
@@ -82,7 +82,7 @@ Notes:
 
 - **122** conformance tests, all passing (121 in the prefix directories above
   plus `031_reborrow_after_block.lo` at the `conformance/` root).
-- **40** negative tests, all correctly rejected:
+- **41** negative tests, all correctly rejected:
   `001_type_mismatch`, `002_undefined_var`, `003_missing_colon`,
   `004_bad_indent`, `005_type_mismatch`, `006_borrow_conflict`,
   `007_return_local_ref`, `008_return_mut_local_ref`,
@@ -100,15 +100,15 @@ Notes:
   `034_move_is_global`, `035_two_shared_captures_assign`,
   `036_conservative_mutation_shadow`,
   `038_field_assign_borrowed`, `039_spawn_non_static`, `040_spawn_non_send`,
-  `041_escaping_closure_ref`, `042_call_arity`.
-- **Total: 162 / 162.**
+  `041_escaping_closure_ref`, `042_call_arity`, `043_call_arg_type`.
+- **Total: 163 / 163.**
 
 ## Toolchain
 
 | Component | Status |
 |---|---|
 | loc (compiler) | ✅ Functional (check, run, build, emit-lir, dump-ast) |
-| lotest (test runner) | ✅ Functional (162 tests) |
+| lotest (test runner) | ✅ Functional (163 tests) |
 | lofmt (formatter) | ⚠️ Safe formatting + `--check` + `--ast` (re-parse verify); leading indentation preserved |
 | lodoc (doc generator) | ✅ Implemented (LEX-084 + LEX-085; `///` + `/** */`; fn/struct/enum/interface/impl; Markdown; `--output`; `--preserve-bidi`; BOM-free UTF-8; e2e tested) |
 | lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install/keygen/verify; local packaging + vendor + Ed25519 signing; HTTP registry client; end-to-end tested) |

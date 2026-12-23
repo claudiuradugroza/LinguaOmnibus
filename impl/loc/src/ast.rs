@@ -332,6 +332,9 @@ pub enum Type {
     // SIMD vector types
     VecF32x4, VecF32x8, VecF64x2, VecI32x4, VecI32x8, VecI64x2,
     Bool, Char, Byte, Unit,
+    /// No type information yet (unresolved call in a partial compilation).
+    /// Compatible with anything; never emitted to LIR.
+    Unknown,
     String,
     Qubit, QReg, QCircuit, QState,
     Option(Box<Type>),
@@ -366,6 +369,7 @@ impl Type {
             Type::Tuple(ts) => ts.iter().all(|t| t.is_copy()),
             Type::Function(_, _, _) => true,
             Type::Path(_) => true, // conservative: user types assumed Copy unless derived otherwise
+            Type::Unknown => true,
             Type::JoinHandle(_) => false, // JoinHandle is a unique thread handle — not Copy
         }
     }
@@ -399,6 +403,7 @@ impl Type {
             Type::Ref(t) => format!("&{}", t.lir_name()),
             Type::MutRef(t) => format!("&mut {}", t.lir_name()),
             Type::JoinHandle(t) => format!("joinhandle<{}>", t.lir_name()),
+            Type::Unknown => "unknown".into(),
         }
     }
 }

@@ -263,6 +263,7 @@ impl TypeChecker {
     fn satisfies_bound(&self, ty: &Type, bound: &str) -> bool {
         match ty {
             Type::Generic(_) => true,
+            Type::Unknown => true,
             Type::Path(name) => {
                 name == bound
                     || self
@@ -323,7 +324,7 @@ impl TypeChecker {
 
     fn check_const(&mut self, c: &ConstDecl) -> LocResult<()> {
         let val_ty = self.infer_expr(&c.value);
-        let ok = val_ty == c.ty;
+        let ok = val_ty == c.ty || matches!(val_ty, Type::Unknown);
         if !ok {
             self.errors.push(LocError::ReturnTypeMismatch);
         } else {
@@ -350,7 +351,10 @@ impl TypeChecker {
                 // inferred from the declaration (TYPE-016).
                 || matches!((&declared, &val_ty), (Type::Result(d_ok, _), Type::Result(v_ok, _)) if d_ok == v_ok)
                 // Maps share one untyped runtime representation.
-                || matches!((&declared, &val_ty), (Type::Map(_, _), Type::Map(_, _)));
+                || matches!((&declared, &val_ty), (Type::Map(_, _), Type::Map(_, _)))
+                // Unresolved calls carry no information.
+                || matches!(val_ty, Type::Unknown)
+                || matches!(declared, Type::Unknown);
             if !ok && v.ty.is_some() {
                 self.errors.push(LocError::ReturnTypeMismatch);
             } else {
@@ -728,7 +732,8 @@ impl TypeChecker {
                     let ok = vt == expected
                         || expected == Type::Unit
                         || matches!(expected, Type::Generic(_))
-                        || matches!(vt, Type::Generic(_));
+                        || matches!(vt, Type::Generic(_))
+                        || matches!(vt, Type::Unknown);
                     if !ok {
                         self.errors.push(LocError::ReturnTypeMismatch);
                     }
@@ -1669,6 +1674,14 @@ impl TypeChecker {
                     // Check args and ownership
                     for (i, arg) in args.iter().enumerate() {
                         if i < params.len() {
+                            // Scalar argument types are checked exactly;
+                            // Unknown and richer types are skipped.
+                            if is_scalar_type(&params[i])
+                                && is_scalar_type(&arg_types[i])
+                                && !scalar_compatible(&params[i], &arg_types[i])
+                            {
+                                self.errors.push(LocError::ReturnTypeMismatch);
+                            }
                             // A borrowing closure may only be passed where the
                             // callee uses the parameter as a call and never
                             // stores or returns it.
@@ -1724,8 +1737,16 @@ impl TypeChecker {
                                 self.require_capability(cap);
                             }
                         }
-                        for arg in args {
-                            let _ = self.infer_expr(arg);
+                        for (i, arg) in args.iter().enumerate() {
+                            let arg_ty = self.infer_expr(arg);
+                            if let Some(param) = params.get(i) {
+                                if is_scalar_type(param)
+                                    && is_scalar_type(&arg_ty)
+                                    && !scalar_compatible(param, &arg_ty)
+                                {
+                                    self.errors.push(LocError::ReturnTypeMismatch);
+                                }
+                            }
                         }
                         return *ret;
                     }
@@ -1802,7 +1823,7 @@ impl TypeChecker {
                     "new_mutex" | "create_mutex" => Type::Int64,
                     "cpu_count" => Type::Int32,
                     "now_ms" => Type::Int64,
-                    _ => Type::Int32,
+                    _ => Type::Unknown,
                 }
             },
             Expr::MethodCall { object, method, args, .. } => {
@@ -1904,7 +1925,8 @@ impl TypeChecker {
                                 || (matches!(field_ty, Type::Int32) && matches!(val_ty, Type::Int8 | Type::Int16 | Type::Int64 | Type::Int128 | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128))
                                 || (matches!(field_ty, Type::F32 | Type::F64) && matches!(val_ty, Type::F32 | Type::F64))
                                 || matches!((&field_ty, &val_ty), (Type::Result(d_ok, _), Type::Result(v_ok, _)) if d_ok == v_ok)
-                                || matches!((&field_ty, &val_ty), (Type::Map(_, _), Type::Map(_, _)));
+                                || matches!((&field_ty, &val_ty), (Type::Map(_, _), Type::Map(_, _)))
+                                || matches!(val_ty, Type::Unknown);
                             if !ok {
                                 self.errors.push(LocError::ReturnTypeMismatch);
                             }
@@ -2225,6 +2247,54 @@ fn collect_mutated_expr(expr: &Expr, out: &mut std::collections::HashSet<String>
 }
 
 /// Helper: is a type Copy (can be used multiple times without move).
+/// A concrete scalar type: no inference variable involved.
+fn is_scalar_type(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::Int8
+            | Type::Int16
+            | Type::Int32
+            | Type::Int64
+            | Type::Int128
+            | Type::Uint8
+            | Type::Uint16
+            | Type::Uint32
+            | Type::Uint64
+            | Type::Uint128
+            | Type::F32
+            | Type::F64
+            | Type::Bool
+            | Type::Char
+            | Type::Byte
+            | Type::String
+            | Type::Unit
+    )
+}
+
+fn is_integer_type(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::Int8
+            | Type::Int16
+            | Type::Int32
+            | Type::Int64
+            | Type::Int128
+            | Type::Uint8
+            | Type::Uint16
+            | Type::Uint32
+            | Type::Uint64
+            | Type::Uint128
+    )
+}
+
+/// Scalar compatibility: identical, any two integer widths, or f32/f64.
+fn scalar_compatible(declared: &Type, actual: &Type) -> bool {
+    declared == actual
+        || (is_integer_type(declared) && is_integer_type(actual))
+        || (matches!(declared, Type::F32 | Type::F64)
+            && matches!(actual, Type::F32 | Type::F64))
+}
+
 fn is_copy_type(ty: &Type) -> bool {
     match ty {
         // Scalar types are Copy (trivially duplicable).
@@ -2232,6 +2302,7 @@ fn is_copy_type(ty: &Type) -> bool {
         | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128
         | Type::F32 | Type::F64
         | Type::Bool | Type::Char | Type::Byte | Type::Unit => true,
+        Type::Unknown => true,
         // String is non-Copy (move-only) per spec.
         Type::String => false,
         // Fixed-size vector types are Copy.

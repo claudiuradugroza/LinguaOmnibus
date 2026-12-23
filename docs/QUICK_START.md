@@ -154,11 +154,11 @@ python ci/keyword_collision_check.py
 Expected results:
 
 ```text
-lotest:                        162 passed, 0 failed
+lotest:                        163 passed, 0 failed
 LIR parity:                    22 / 22 groups
 Semantic parity:               22 / 22 groups
 Backend equivalence:           115 examples agree, 12 skipped
-UTF-8:                         781 files valid, no BOM/mojibake
+UTF-8:                         782 files valid, no BOM/mojibake
 Keyword collisions:            30 packs, 1 warning (Spanish "y")
 ```
 
