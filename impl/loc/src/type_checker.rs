@@ -801,7 +801,7 @@ impl TypeChecker {
     }
 
     /// Return type of a closure body, inferred in a scope containing its
-    /// parameters. Used for first-class (non-capturing) closures.
+    /// parameters. Used for first-class closures.
     fn infer_closure_return(&mut self, params: &[Param], body: &Block) -> Type {
         self.env.push(std::collections::HashMap::new());
         if let Some(scope) = self.env.last_mut() {
@@ -809,23 +809,41 @@ impl TypeChecker {
                 scope.insert(param.name.clone(), (param.ty.clone(), Ownership::Owned));
             }
         }
-        let ret = match body.statements.last() {
-            Some(Statement::ExprStmt(expr, _)) => self.infer_expr(expr),
-            _ => {
-                let mut found = Type::Unit;
-                for stmt in &body.statements {
-                    if let Statement::ReturnStmt(r) = stmt {
-                        if let Some(value) = &r.value {
-                            found = self.infer_expr(value);
-                        }
-                        break;
+        let mut result = Type::Unit;
+        for stmt in &body.statements {
+            match stmt {
+                Statement::VarDecl(v) => {
+                    let ty = match &v.ty {
+                        Some(ty) => ty.clone(),
+                        None => v
+                            .value
+                            .as_ref()
+                            .map(|value| self.infer_expr(value))
+                            .unwrap_or(Type::Int32),
+                    };
+                    if let Some(scope) = self.env.last_mut() {
+                        scope.insert(v.name.clone(), (ty, Ownership::Owned));
                     }
                 }
-                found
+                Statement::ReturnStmt(r) => {
+                    if let Some(value) = &r.value {
+                        result = self.infer_expr(value);
+                    } else {
+                        result = Type::Unit;
+                    }
+                    break;
+                }
+                Statement::ExprStmt(expr, _) => {
+                    result = self.infer_expr(expr);
+                }
+                Statement::IfStmt(i) => {
+                    let _ = self.infer_expr(&i.cond);
+                }
+                _ => {}
             }
-        };
+        }
         self.env.pop();
-        ret
+        result
     }
 
     /// True when the function's parameter `index` is only ever used as the

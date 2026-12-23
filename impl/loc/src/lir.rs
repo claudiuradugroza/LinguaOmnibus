@@ -203,6 +203,8 @@ pub struct LirEmitter {
     closure_counter: usize,
     /// (continue label, break label) of the enclosing loops.
     loop_stack: Vec<(String, String)>,
+    /// Type of the most recent `return` while lowering a closure body.
+    last_return_type: Option<Type>,
     /// Generic function declarations (TYPE-018), by source name.
     generic_fns: std::collections::HashMap<String, FunctionDecl>,
     /// Instantiations to emit: (mangled name, declaration, substitution).
@@ -259,6 +261,7 @@ impl LirEmitter {
             closure_vars: std::collections::HashMap::new(),
             closure_counter: 0,
             loop_stack: Vec::new(),
+            last_return_type: None,
             generic_fns: std::collections::HashMap::new(),
             pending_instantiations: Vec::new(),
             queued_instantiations: std::collections::HashSet::new(),
@@ -795,14 +798,18 @@ impl LirEmitter {
                 if let Some(v) = &r.value {
                     match v {
                         Expr::Literal(Literal::Unit, _) => {
+                            self.last_return_type = Some(Type::Unit);
                             self.output.push_str("    ret unit\n");
                         }
                         _ => {
+                            let ty = self.infer_expr_type(v);
                             let reg = self.emit_expr(v);
+                            self.last_return_type = Some(ty);
                             self.output.push_str(&format!("    ret {}\n", reg));
                         }
                     }
                 } else {
+                    self.last_return_type = Some(Type::Unit);
                     self.output.push_str("    ret unit\n");
                 }
             }
@@ -1048,6 +1055,7 @@ impl LirEmitter {
         let saved_label = self.label_counter;
         let saved_vars = std::mem::take(&mut self.var_map);
         let saved_types = std::mem::take(&mut self.var_types);
+        let saved_return_type = self.last_return_type.take();
 
         self.reg_counter = 0;
 
@@ -1105,6 +1113,7 @@ impl LirEmitter {
         self.label_counter = saved_label;
         self.var_map = saved_vars;
         self.var_types = saved_types;
+        self.last_return_type = saved_return_type;
 
         ClosureInfo {
             fn_name,
@@ -1137,18 +1146,16 @@ impl LirEmitter {
             }
         } else {
             let has_return = self.block_has_return(body);
+            let saved_return_type = self.last_return_type.take();
             self.emit_block(body);
             if !has_return {
                 self.output.push_str("    ret unit\n");
             }
-            let ret = match body.statements.last() {
-                Some(Statement::ReturnStmt(r)) => r
-                    .value
-                    .as_ref()
-                    .map(|v| self.infer_expr_type(v))
-                    .unwrap_or(Type::Unit),
-                _ => Type::Unit,
-            };
+            let ret = self
+                .last_return_type
+                .take()
+                .or(saved_return_type)
+                .unwrap_or(Type::Unit);
             let is_void = ret == Type::Unit;
             (ret, is_void)
         }
