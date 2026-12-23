@@ -1283,6 +1283,7 @@ impl LirEmitter {
                                 "get" => (**value).clone(),
                                 "contains" | "has" | "remove" => Type::Bool,
                                 "len" => Type::Int32,
+                                "key_at" => Type::String,
                                 _ => Type::Int32,
                             };
                         }
@@ -1659,6 +1660,12 @@ impl LirEmitter {
                                 "len" => self.output.push_str(&format!(
                                     "    {} = map.len {}\n",
                                     reg, map_reg
+                                )),
+                                "key_at" => self.output.push_str(&format!(
+                                    "    {} = map.key_at {}, {}\n",
+                                    reg,
+                                    map_reg,
+                                    arg_regs.join(", ")
                                 )),
                                 "remove" => self.output.push_str(&format!(
                                     "    {} = map.remove {}, {}\n",

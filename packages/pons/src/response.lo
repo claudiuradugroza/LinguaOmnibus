@@ -66,7 +66,17 @@ pub function to_http(res: Response) returns String:
     var text = concat("HTTP/1.1 ", to_string(res.status))
     text = concat(text, " ")
     text = concat(text, status_text(res.status))
-    text = concat(text, "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ")
+    text = concat(text, "\r\n")
+    var headers = res.headers
+    var index = 0
+    while index < headers.len():
+        var key = headers.key_at(index)
+        var value = headers.get(key)
+        text = concat(text, concat(key, concat(": ", concat(value, "\r\n"))))
+        index = index + 1
+    if not headers.contains("Content-Type") then:
+        text = concat(text, "Content-Type: text/html; charset=utf-8\r\n")
+    text = concat(text, "Content-Length: ")
     text = concat(text, to_string(len(res.body)))
     text = concat(text, "\r\nConnection: close\r\n\r\n")
     text = concat(text, res.body)

@@ -79,6 +79,12 @@ int32_t lo_map_len(int64_t handle) {
     return map ? map->len : 0;
 }
 
+const char *lo_map_key_at(int64_t handle, int32_t index) {
+    lo_map *map = (lo_map *)(intptr_t)handle;
+    if (!map || index < 0 || index >= map->len) return "";
+    return map->entries[index].key;
+}
+
 int32_t lo_map_remove(int64_t handle, const char *key) {
     lo_map *map = (lo_map *)(intptr_t)handle;
     if (!map) return 0;

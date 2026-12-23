@@ -1,0 +1,46 @@
+#lingua: EN
+// session.lo - cookie-backed sessions
+//
+// Part of pons (RFC-0002).
+// Spec target: spec-0.1
+// Dependencies: request.lo, response.lo
+//
+// See: rfcs/0002-pons-web-framework.md §4.5
+
+// ─────────────────────────────────────────────────────────────
+// Public functions
+// ─────────────────────────────────────────────────────────────
+
+/// Parse a Cookie header ("a=1; b=2") into a map.
+pub function parse_cookies(text: String) returns Map<String, String>:
+    var map = Map::new()
+    var pos = 0
+    while pos < len(text):
+        var rest = substring(text, pos, len(text) - pos)
+        var semi = index_of(rest, ";")
+        var pair = rest
+        if semi >= 0 then:
+            pair = substring(rest, 0, semi)
+            pos = pos + semi + 1
+        else:
+            pos = len(text)
+        pair = trim(pair)
+        var eq = index_of(pair, "=")
+        if eq > 0 then:
+            var key = trim(substring(pair, 0, eq))
+            var value = trim(substring(pair, eq + 1, len(pair) - eq - 1))
+            map.insert(key, value)
+    return map
+
+/// Read a session value from the request cookies (`pons.<key>`).
+pub function get(req: Request, key: String) returns String:
+    var headers = req.headers
+    var cookies = parse_cookies(headers.get("cookie"))
+    return cookies.get(concat("pons.", key))
+
+/// Attach a session cookie to a response.
+pub function set(res: Response, key: String, value: String) returns Response:
+    var headers = res.headers
+    var cookie = concat(concat("pons.", key), concat("=", value))
+    headers.insert("Set-Cookie", concat(cookie, "; Path=/; HttpOnly"))
+    return res

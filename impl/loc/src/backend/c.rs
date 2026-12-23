@@ -850,6 +850,22 @@ impl CBackend {
                     ctx.values.insert(lhs.clone(), CType::I32);
                     return Ok(format!("    int32_t {} = lo_map_len({});", lhs, map));
                 }
+                "map.key_at" => {
+                    let args = split_args(rhs["map.key_at".len()..].trim());
+                    if args.len() != 2 {
+                        return Err(BackendError::ParseError(format!(
+                            "malformed map.key_at: {}",
+                            instr
+                        )));
+                    }
+                    let map = self.sanitize_reg(args[0]);
+                    let index = self.sanitize_reg(args[1]);
+                    ctx.values.insert(lhs.clone(), CType::Str);
+                    return Ok(format!(
+                        "    const char* {} = lo_map_key_at({}, {});",
+                        lhs, map, index
+                    ));
+                }
                 "map.remove" => {
                     let args = split_args(rhs["map.remove".len()..].trim());
                     if args.len() != 2 {

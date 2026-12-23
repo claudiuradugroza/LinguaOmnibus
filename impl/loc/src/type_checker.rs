@@ -1565,6 +1565,7 @@ impl TypeChecker {
                                 "get" => *value_ty,
                                 "contains" | "has" => Type::Bool,
                                 "len" => Type::Int32,
+                                "key_at" => Type::String,
                                 "remove" => Type::Bool,
                                 _ => Type::Int32,
                             };
