@@ -108,6 +108,8 @@ struct FnState {
     next_slot: i32,
     /// Counter for unique labels created by the `try` lowering.
     try_counter: i32,
+    /// Counter for unique labels created by indirect-call dispatch.
+    call_counter: i32,
 }
 
 impl FnState {
@@ -121,6 +123,7 @@ impl FnState {
             array_info: HashMap::new(),
             next_slot: -8,
             try_counter: 0,
+            call_counter: 0,
         }
     }
 
@@ -393,6 +396,15 @@ impl X86_64Backend {
                     asm.push_str(&format!("    mov {}, {}\n", ARG_REGS[0], n as i64 * 8));
                     asm.push_str(&format!("    mov {}, 8\n", ARG_REGS[1]));
                     asm.push_str("    call lo_alloc\n");
+                    asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
+                    st.reg_ty.insert(lhs, XTy::Int);
+                }
+                "untag.env" => {
+                    let src = norm(rest.trim());
+                    let src_slot = st.slot(&src)?;
+                    let dst = st.alloc_slot(&lhs)?;
+                    asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(src_slot)));
+                    asm.push_str("    and rax, -2\n");
                     asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
                     st.reg_ty.insert(lhs, XTy::Int);
                 }
@@ -1012,6 +1024,52 @@ impl X86_64Backend {
                 ARG_REGS.len()
             )));
         }
+        if args.len() + 1 > ARG_REGS.len() {
+            return Err(BackendError::UnsupportedInstruction(format!(
+                "x86_64 backend: closure call with {} arguments needs an environment register (max {})",
+                args.len(),
+                ARG_REGS.len() - 1
+            )));
+        }
+        st.call_counter += 1;
+        let n = st.call_counter;
+        let plain = format!(".Lcall_plain_{}_{}", st.asm_name, n);
+        let done = format!(".Lcall_done_{}_{}", st.asm_name, n);
+
+        asm.push_str(&format!(
+            "    mov rax, qword ptr {}\n",
+            mem(callee_slot)
+        ));
+        asm.push_str("    test rax, 1\n");
+        asm.push_str(&format!("    jz {}\n", plain));
+        // Tagged: rax is an environment pointer; word 0 is the code pointer
+        // and the environment is the hidden first argument.
+        asm.push_str("    and rax, -2\n");
+        asm.push_str("    mov r11, rax\n");
+        asm.push_str("    mov r10, qword ptr [rax]\n");
+        asm.push_str(&format!("    mov {}, r11\n", ARG_REGS[0]));
+        for (idx, arg) in args.iter().enumerate() {
+            let reg = norm(arg);
+            let slot = st.slot(&reg)?;
+            let ty = st.value_ty(&reg);
+            if ty.is_float() {
+                asm.push_str(&format!(
+                    "    movsd xmm{}, qword ptr {}\n",
+                    idx + 1,
+                    mem(slot)
+                ));
+            } else {
+                asm.push_str(&format!(
+                    "    mov {}, qword ptr {}\n",
+                    ARG_REGS[idx + 1],
+                    mem(slot)
+                ));
+            }
+        }
+        asm.push_str("    call r10\n");
+        asm.push_str(&format!("    jmp {}\n", done));
+        asm.push_str(&format!("{}:\n", plain));
+        asm.push_str("    mov r10, rax\n");
         for (idx, arg) in args.iter().enumerate() {
             let reg = norm(arg);
             let slot = st.slot(&reg)?;
@@ -1030,11 +1088,8 @@ impl X86_64Backend {
                 ));
             }
         }
-        asm.push_str(&format!(
-            "    mov rax, qword ptr {}\n",
-            mem(callee_slot)
-        ));
-        asm.push_str("    call rax\n");
+        asm.push_str("    call r10\n");
+        asm.push_str(&format!("{}:\n", done));
         if let Some(lhs) = lhs {
             let dst = st.alloc_slot(lhs)?;
             asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));

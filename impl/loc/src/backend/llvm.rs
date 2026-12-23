@@ -775,6 +775,50 @@ impl<'a> FnGen<'a> {
                     to.ir()
                 ));
             }
+            (LlTy::Fn(_, _), LlTy::Str) | (LlTy::Str, LlTy::Fn(_, _)) => {
+                // Both are i8* at the representation level.
+                return Ok(format!("%{}", val));
+            }
+            (from, LlTy::Str) if from.is_int() => {
+                out.push_str(&format!(
+                    "  %{} = inttoptr {} %{} to i8*\n",
+                    tmp,
+                    from.ir(),
+                    val
+                ));
+            }
+            (LlTy::Fn(_, _), to) if to.is_int() => {
+                out.push_str(&format!(
+                    "  %{} = ptrtoint i8* %{} to {}\n",
+                    tmp, val, to.ir()
+                ));
+            }
+            (from, LlTy::Fn(_, _)) if from.is_int() => {
+                out.push_str(&format!(
+                    "  %{} = inttoptr {} %{} to i8*\n",
+                    tmp,
+                    from.ir(),
+                    val
+                ));
+            }
+            (LlTy::Ptr(_), to) if to.is_int() => {
+                out.push_str(&format!(
+                    "  %{} = ptrtoint {} %{} to {}\n",
+                    tmp,
+                    from.ir(),
+                    val,
+                    to.ir()
+                ));
+            }
+            (from, LlTy::Ptr(_)) if from.is_int() => {
+                out.push_str(&format!(
+                    "  %{} = inttoptr {} %{} to {}\n",
+                    tmp,
+                    from.ir(),
+                    val,
+                    to.ir()
+                ));
+            }
             _ => {
                 // No safe conversion exists: reject instead of silently
                 // passing the wrongly-typed value through.
@@ -946,6 +990,24 @@ impl<'a> FnGen<'a> {
                         lhs, fn_ir, symbol
                     ));
                     self.values.insert(lhs, closure_ty);
+                }
+                "alloc.env" => {
+                    let n: usize = rhs["alloc.env".len()..].trim().parse().unwrap_or(0);
+                    let tmp = self.fresh();
+                    out.push_str(&format!(
+                        "  %{} = call i8* @lo_alloc(i64 {}, i64 8)\n",
+                        tmp,
+                        n * 8
+                    ));
+                    out.push_str(&format!("  %{} = ptrtoint i8* %{} to i64\n", lhs, tmp));
+                    self.values.insert(lhs, LlTy::I64);
+                }
+                "untag.env" => {
+                    let src = sanitize_reg(rhs["untag.env".len()..].trim());
+                    let src_ty = self.value_type(&src)?;
+                    let as_i64 = self.convert(out, &src, &src_ty, &LlTy::I64)?;
+                    out.push_str(&format!("  %{} = and i64 {}, -2\n", lhs, as_i64));
+                    self.values.insert(lhs, LlTy::I64);
                 }
                 "alloca" => {
                     let ty = parse_ll_type(rhs["alloca".len()..].trim());
@@ -1379,6 +1441,8 @@ impl<'a> FnGen<'a> {
 
         let op = line.split_whitespace().next().unwrap_or("");
         match op {
+            "load.env" => self.emit_load_env(line, out)?,
+            "store.env" => self.emit_store_env(line, out)?,
             "store" => self.emit_store(line, out)?,
             "ret" => self.emit_ret(line, out)?,
             "br" => {
@@ -1580,6 +1644,73 @@ impl<'a> FnGen<'a> {
         Ok(())
     }
 
+    fn emit_store_env(&mut self, line: &str, out: &mut String) -> Result<(), BackendError> {
+        let args = split_args(line["store.env".len()..].trim());
+        if args.len() != 3 {
+            return Err(BackendError::ParseError(format!(
+                "malformed store.env: {}",
+                line
+            )));
+        }
+        let env = sanitize_reg(args[0]);
+        let index: usize = args[1].trim().parse().unwrap_or(0);
+        let value = sanitize_reg(args[2]);
+        let env_ty = self.value_type(&env)?;
+        let env_expr = self.convert(out, &env, &env_ty, &LlTy::I64)?;
+        let env_name = env_expr.trim_start_matches('%').to_string();
+        let value_ty = self.value_type(&value)?;
+        let value_expr = self.convert(out, &value, &value_ty, &LlTy::I64)?;
+        let ptr = self.fresh();
+        out.push_str(&format!("  %{} = inttoptr i64 %{} to i64*\n", ptr, env_name));
+        let slot = self.fresh();
+        out.push_str(&format!(
+            "  %{} = getelementptr i64, i64* %{}, i64 {}\n",
+            slot, ptr, index
+        ));
+        out.push_str(&format!("  store i64 {}, i64* %{}\n", value_expr, slot));
+        Ok(())
+    }
+
+    fn emit_load_env(&mut self, line: &str, out: &mut String) -> Result<(), BackendError> {
+        let args = split_args(line["load.env".len()..].trim());
+        if args.len() != 3 {
+            return Err(BackendError::ParseError(format!(
+                "malformed load.env: {}",
+                line
+            )));
+        }
+        let env = sanitize_reg(args[0]);
+        let index: usize = args[1].trim().parse().unwrap_or(0);
+        let slot = sanitize_reg(args[2]);
+        let slot_ty = self.slots.get(&slot).cloned().ok_or_else(|| {
+            BackendError::UnsupportedInstruction(format!(
+                "load.env target `%{}` is not an alloca",
+                slot
+            ))
+        })?;
+        let env_ty = self.value_type(&env)?;
+        let env_expr = self.convert(out, &env, &env_ty, &LlTy::I64)?;
+        let env_name = env_expr.trim_start_matches('%').to_string();
+        let ptr = self.fresh();
+        out.push_str(&format!("  %{} = inttoptr i64 %{} to i64*\n", ptr, env_name));
+        let addr = self.fresh();
+        out.push_str(&format!(
+            "  %{} = getelementptr i64, i64* %{}, i64 {}\n",
+            addr, ptr, index
+        ));
+        let raw = self.fresh();
+        out.push_str(&format!("  %{} = load i64, i64* %{}\n", raw, addr));
+        let value = self.convert(out, &raw, &LlTy::I64, &slot_ty)?;
+        out.push_str(&format!(
+            "  store {} {}, {}* %{}\n",
+            slot_ty.ir(),
+            value,
+            slot_ty.ir(),
+            slot
+        ));
+        Ok(())
+    }
+
     fn emit_store(&mut self, line: &str, out: &mut String) -> Result<(), BackendError> {
         let args = split_args(line["store".len()..].trim());
         if args.len() >= 3 {
@@ -1740,8 +1871,8 @@ impl<'a> FnGen<'a> {
             .map(sanitize_reg)
             .collect();
         let callee_ty = self.value_type(&callee)?;
-        let (params, ret) = match callee_ty {
-            LlTy::Fn(params, ret) => (params, *ret),
+        let (params, ret) = match &callee_ty {
+            LlTy::Fn(params, ret) => (params.clone(), (**ret).clone()),
             other => {
                 return Err(BackendError::UnsupportedInstruction(format!(
                     "call.indirect on non-function value `%{}` ({})",
@@ -1750,7 +1881,72 @@ impl<'a> FnGen<'a> {
                 )))
             }
         };
-        let fn_ir = format!(
+        let callee_i64 = self.convert(out, &callee, &callee_ty, &LlTy::I64)?;
+        let callee_name = callee_i64.trim_start_matches('%').to_string();
+
+        let mut plain_args = Vec::new();
+        for (index, arg) in arg_names.iter().enumerate() {
+            let actual = self.value_type(arg)?;
+            let target = params.get(index).cloned().unwrap_or_else(|| actual.clone());
+            let expr = self.convert(out, arg, &actual, &target)?;
+            plain_args.push(format!("{} {}", target.ir(), expr));
+        }
+
+        // Dispatch on the low tag bit: set means a closure environment.
+        let tag = self.fresh();
+        out.push_str(&format!("  %{} = and i64 %{}, 1\n", tag, callee_name));
+        let is_tagged = self.fresh();
+        out.push_str(&format!("  %{} = icmp eq i64 %{}, 1\n", is_tagged, tag));
+        let closure_label = self.fresh();
+        let plain_label = self.fresh();
+        let done_label = self.fresh();
+        out.push_str(&format!(
+            "  br i1 %{}, label %{}, label %{}\n",
+            is_tagged, closure_label, plain_label
+        ));
+
+        out.push_str(&format!("{}:\n", closure_label));
+        let env_i64 = self.fresh();
+        out.push_str(&format!("  %{} = and i64 %{}, -2\n", env_i64, callee_name));
+        let env_ptr = self.fresh();
+        out.push_str(&format!("  %{} = inttoptr i64 %{} to i64*\n", env_ptr, env_i64));
+        let code_i64 = self.fresh();
+        out.push_str(&format!("  %{} = load i64, i64* %{}\n", code_i64, env_ptr));
+        let closure_fn_ir = format!(
+            "{} ({})*",
+            ret.ir(),
+            std::iter::once("i8*".to_string())
+                .chain(params.iter().map(|param| param.ir()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+        let closure_fp = self.fresh();
+        out.push_str(&format!(
+            "  %{} = inttoptr i64 %{} to {}\n",
+            closure_fp, code_i64, closure_fn_ir
+        ));
+        let env_i8 = self.fresh();
+        out.push_str(&format!("  %{} = inttoptr i64 %{} to i8*\n", env_i8, env_i64));
+        let mut closure_args = vec![format!("i8* %{}", env_i8)];
+        closure_args.extend(plain_args.iter().cloned());
+        let closure_call = format!(
+            "call {} %{}({})",
+            ret.ir(),
+            closure_fp,
+            closure_args.join(", ")
+        );
+        let closure_result = if ret == LlTy::Void {
+            out.push_str(&format!("  {}\n", closure_call));
+            None
+        } else {
+            let value = self.fresh();
+            out.push_str(&format!("  %{} = {}\n", value, closure_call));
+            Some(value)
+        };
+        out.push_str(&format!("  br label %{}\n", done_label));
+
+        out.push_str(&format!("{}:\n", plain_label));
+        let plain_fn_ir = format!(
             "{} ({})*",
             ret.ir(),
             params
@@ -1759,25 +1955,36 @@ impl<'a> FnGen<'a> {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
-        let fp = self.fresh();
-        out.push_str(&format!("  %{} = bitcast i8* %{} to {}\n", fp, callee, fn_ir));
-        let mut call_args = Vec::new();
-        for (index, arg) in arg_names.iter().enumerate() {
-            let actual = self.value_type(arg)?;
-            let target = params.get(index).cloned().unwrap_or_else(|| actual.clone());
-            let expr = self.convert(out, arg, &actual, &target)?;
-            call_args.push(format!("{} {}", target.ir(), expr));
-        }
-        let call = format!("call {} %{}({})", ret.ir(), fp, call_args.join(", "));
-        if let Some(lhs) = lhs {
-            if ret == LlTy::Void {
-                out.push_str(&format!("  {}\n", call));
-            } else {
-                out.push_str(&format!("  %{} = {}\n", lhs, call));
-                self.values.insert(lhs.to_string(), ret);
-            }
+        let plain_fp = self.fresh();
+        out.push_str(&format!(
+            "  %{} = inttoptr i64 %{} to {}\n",
+            plain_fp, callee_name, plain_fn_ir
+        ));
+        let plain_call = format!(
+            "call {} %{}({})",
+            ret.ir(),
+            plain_fp,
+            plain_args.join(", ")
+        );
+        let plain_result = if ret == LlTy::Void {
+            out.push_str(&format!("  {}\n", plain_call));
+            None
         } else {
-            out.push_str(&format!("  {}\n", call));
+            let value = self.fresh();
+            out.push_str(&format!("  %{} = {}\n", value, plain_call));
+            Some(value)
+        };
+        out.push_str(&format!("  br label %{}\n", done_label));
+
+        out.push_str(&format!("{}:\n", done_label));
+        if let (Some(lhs), Some(closure_value), Some(plain_value)) =
+            (lhs, closure_result, plain_result)
+        {
+            out.push_str(&format!(
+                "  %{} = phi {} [ %{}, %{} ], [ %{}, %{} ]\n",
+                lhs, ret.ir(), closure_value, closure_label, plain_value, plain_label
+            ));
+            self.values.insert(lhs.to_string(), ret);
         }
         Ok(())
     }

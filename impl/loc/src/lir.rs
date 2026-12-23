@@ -3,6 +3,23 @@ use crate::ast::*;
 /// Convert an LIR type name back to an AST type for local inference.
 fn type_from_lir_name(name: &str) -> Type {
     let name = name.trim();
+    if let Some(rest) = name.strip_prefix("fn(") {
+        if let Some(close) = rest.find(") -> ") {
+            let params = split_type_list(&rest[..close])
+                .into_iter()
+                .map(type_from_lir_name)
+                .collect();
+            let ret = type_from_lir_name(&rest[close + 5..]);
+            return Type::Function(params, Box::new(ret));
+        }
+        if let Some(close) = rest.find(')') {
+            let params = split_type_list(&rest[..close])
+                .into_iter()
+                .map(type_from_lir_name)
+                .collect();
+            return Type::Function(params, Box::new(Type::Unit));
+        }
+    }
     if name.starts_with('[') && name.ends_with(']') {
         let inner = &name[1..name.len() - 1];
         let elem = inner.split(';').next().unwrap_or(inner).trim();
@@ -42,6 +59,35 @@ fn type_from_lir_name(name: &str) -> Type {
     }
 }
 
+/// Split a type list on top-level commas, respecting nested brackets.
+fn split_type_list(s: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0;
+    for (index, ch) in s.char_indices() {
+        match ch {
+            '<' | '(' | '[' => depth += 1,
+            '>' => {
+                // `->` is an arrow, not a closing angle bracket.
+                if !(index > 0 && s.as_bytes()[index - 1] == b'-') {
+                    depth -= 1;
+                }
+            }
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(s[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    let last = s[start..].trim();
+    if !last.is_empty() {
+        parts.push(last);
+    }
+    parts
+}
+
 fn is_vec_type(ty: &Type) -> bool {
     matches!(
         ty,
@@ -63,6 +109,8 @@ struct ClosureInfo {
     captures: Vec<String>,
     ret: Type,
     is_void: bool,
+    /// The value is a tagged environment pointer (not a raw code pointer).
+    env: bool,
 }
 
 /// How a lowered closure receives its captures.
@@ -484,10 +532,7 @@ impl LirEmitter {
     fn emit_statement(&mut self, stmt: &Statement) {
         match stmt {
             Statement::VarDecl(v) => {
-                // Closures are lowered to ordinary functions. The closure
-                // variable itself has no runtime representation in this
-                // non-escaping subset; calls through it become direct calls.
-                if let Some(Expr::Closure { params, captured_vars, body, .. }) = &v.value {
+                if let Some(Expr::Closure { params, captured_vars, capture_mode, body, .. }) = &v.value {
                     let captured = self.closure_captures(params, captured_vars, body);
                     let mut cap_regs = Vec::new();
                     let mut cap_types = Vec::new();
@@ -503,8 +548,61 @@ impl LirEmitter {
                         cap_regs.push(reg);
                         cap_types.push(ty);
                     }
-                    let info = self.lower_closure(params, &captured, body, &cap_types, cap_regs, CaptureStyle::Params);
-                    if captured.is_empty() {
+                    let all_move = captured_vars.iter().all(|(_, mode)| *mode == CaptureMode::Move);
+                    let use_env = !captured.is_empty()
+                        && *capture_mode == CaptureMode::Move
+                        && all_move;
+                    let info = self.lower_closure(
+                        params,
+                        &captured,
+                        body,
+                        &cap_types,
+                        cap_regs,
+                        if use_env { CaptureStyle::Env } else { CaptureStyle::Params },
+                    );
+                    if use_env {
+                        // Owned captures live in a heap environment; the value
+                        // is a tagged pointer to it (low bit set).
+                        let fn_ty = Type::Function(
+                            params.iter().map(|p| p.ty.clone()).collect(),
+                            Box::new(info.ret.clone()),
+                        );
+                        let slot = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = alloca {}\n",
+                            slot,
+                            fn_ty.lir_name()
+                        ));
+                        let env = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = alloc.env {}\n",
+                            env,
+                            info.captures.len() + 1
+                        ));
+                        let code = self.new_reg();
+                        self.output
+                            .push_str(&format!("    {} = const.fn {}\n", code, info.fn_name));
+                        self.output
+                            .push_str(&format!("    store.env {}, 0, {}\n", env, code));
+                        for (index, capture) in info.captures.iter().enumerate() {
+                            self.output.push_str(&format!(
+                                "    store.env {}, {}, {}\n",
+                                env,
+                                index + 1,
+                                capture
+                            ));
+                        }
+                        let one = self.new_reg();
+                        self.output.push_str(&format!("    {} = const.int 1\n", one));
+                        let tagged = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = bitor {}, {}\n",
+                            tagged, env, one
+                        ));
+                        self.output.push_str(&format!("    store {}, {}\n", slot, tagged));
+                        self.var_map.insert(v.name.clone(), slot);
+                        self.var_types.insert(v.name.clone(), fn_ty);
+                    } else if captured.is_empty() {
                         // No environment: the closure is an ordinary function
                         // pointer and can be used as a first-class value.
                         let fn_ty = Type::Function(
@@ -871,7 +969,8 @@ impl LirEmitter {
             if style == CaptureStyle::Env {
                 prelude.push_str(&format!(
                     "    load.env %__closure_env, {}, {}\n",
-                    i, slot
+                    1 + i,
+                    slot
                 ));
             } else {
                 prelude.push_str(&format!("    store {}, %cap{}\n", slot, i));
@@ -907,6 +1006,7 @@ impl LirEmitter {
             captures: cap_regs,
             ret,
             is_void,
+            env: style == CaptureStyle::Env,
         }
     }
 
@@ -1368,6 +1468,28 @@ impl LirEmitter {
                 }
                 if let Expr::Ident(name, _) = callee.as_ref() {
                     if let Some(info) = self.closure_vars.get(name).cloned() {
+                        if info.env {
+                            // Capturing closure: clear the tag and call the
+                            // body directly (env is the hidden first arg).
+                            let value = self.emit_expr(callee);
+                            let env = self.new_reg();
+                            self.output.push_str(&format!(
+                                "    {} = untag.env {}\n",
+                                env, value
+                            ));
+                            let arg_strs: Vec<String> =
+                                args.iter().map(|a| self.emit_expr(a)).collect();
+                            let mut all_args = vec![env];
+                            all_args.extend(arg_strs);
+                            let reg = self.new_reg();
+                            self.output.push_str(&format!(
+                                "    {} = call {}({})\n",
+                                reg,
+                                info.fn_name,
+                                all_args.join(", ")
+                            ));
+                            return reg;
+                        }
                         let arg_strs: Vec<String> =
                             args.iter().map(|a| self.emit_expr(a)).collect();
                         let mut all_args = info.captures.clone();
@@ -1474,6 +1596,59 @@ impl LirEmitter {
                         .push_str(&format!("    {} = const.fn {}\n", reg, info.fn_name));
                     return reg;
                 }
+                // Owned captures: build a tagged heap environment, the same
+                // representation as a closure variable.
+                let captured = self.closure_captures(params, captured_vars, body);
+                let all_move = captured_vars.iter().all(|(_, mode)| *mode == CaptureMode::Move);
+                if *capture_mode == CaptureMode::Move && all_move {
+                    let mut cap_regs = Vec::new();
+                    let mut cap_types = Vec::new();
+                    for var in &captured {
+                        let ty = self.var_types.get(var).cloned().unwrap_or(Type::Int32);
+                        let reg = if let Some(slot) = self.var_map.get(var).cloned() {
+                            let r = self.new_reg();
+                            self.output.push_str(&format!("    {} = load {}\n", r, slot));
+                            r
+                        } else {
+                            format!("%{}", self.canonical(var))
+                        };
+                        cap_regs.push(reg);
+                        cap_types.push(ty);
+                    }
+                    let info = self.lower_closure(
+                        params,
+                        &captured,
+                        body,
+                        &cap_types,
+                        cap_regs,
+                        CaptureStyle::Env,
+                    );
+                    let env = self.new_reg();
+                    self.output.push_str(&format!(
+                        "    {} = alloc.env {}\n",
+                        env,
+                        info.captures.len() + 1
+                    ));
+                    let code = self.new_reg();
+                    self.output
+                        .push_str(&format!("    {} = const.fn {}\n", code, info.fn_name));
+                    self.output
+                        .push_str(&format!("    store.env {}, 0, {}\n", env, code));
+                    for (index, capture) in info.captures.iter().enumerate() {
+                        self.output.push_str(&format!(
+                            "    store.env {}, {}, {}\n",
+                            env,
+                            index + 1,
+                            capture
+                        ));
+                    }
+                    let one = self.new_reg();
+                    self.output.push_str(&format!("    {} = const.int 1\n", one));
+                    let tagged = self.new_reg();
+                    self.output
+                        .push_str(&format!("    {} = bitor {}, {}\n", tagged, env, one));
+                    return tagged;
+                }
                 // Emit closure as an anonymous function with captured environment
                 let closure_reg = self.new_reg();
                 let cap_str = match capture_mode {
@@ -1573,12 +1748,21 @@ impl LirEmitter {
                         self.output.push_str(&format!(
                             "    {} = alloc.env {}\n",
                             env,
-                            info.captures.len()
+                            info.captures.len() + 1
                         ));
+                        let code = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = const.fn {}\n",
+                            code, info.fn_name
+                        ));
+                        self.output
+                            .push_str(&format!("    store.env {}, 0, {}\n", env, code));
                         for (index, capture) in info.captures.iter().enumerate() {
                             self.output.push_str(&format!(
                                 "    store.env {}, {}, {}\n",
-                                env, index, capture
+                                env,
+                                index + 1,
+                                capture
                             ));
                         }
                         let reg = self.new_reg();

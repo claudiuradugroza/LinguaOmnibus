@@ -488,20 +488,7 @@ impl TypeChecker {
                     // mutation scan: assigned or `&mut`-borrowed variables
                     // capture mutably, the rest shared; a `move` closure
                     // captures everything by move.
-                    let mut captures: Vec<(String, CaptureMode)> = captured_vars.clone();
-                    for name in self.closure_free_vars(params, body) {
-                        if captures.iter().any(|(n, _)| *n == name) {
-                            continue;
-                        }
-                        let mode = if *capture_mode == CaptureMode::Move {
-                            CaptureMode::Move
-                        } else if closure_mutates_var(body, &name) {
-                            CaptureMode::Mutable
-                        } else {
-                            CaptureMode::Shared
-                        };
-                        captures.push((name, mode));
-                    }
+                    let captures = self.closure_capture_modes(params, captured_vars, capture_mode, body);
                     if let Some(current) = self.borrow_stack.last_mut() {
                         for (var_name, mode) in &captures {
                             current.insert(
@@ -791,6 +778,33 @@ impl TypeChecker {
         }
         captured.sort();
         captured
+    }
+
+    /// Capture modes for a closure: explicit entries keep their mode; implicit
+    /// captures are Move in a move closure, Mutable when the body mutates
+    /// them, Shared otherwise.
+    fn closure_capture_modes(
+        &self,
+        params: &[Param],
+        captured_vars: &[(String, CaptureMode)],
+        capture_mode: &CaptureMode,
+        body: &Block,
+    ) -> Vec<(String, CaptureMode)> {
+        let mut captures = captured_vars.to_vec();
+        for name in self.closure_free_vars(params, body) {
+            if captures.iter().any(|(n, _)| *n == name) {
+                continue;
+            }
+            let mode = if *capture_mode == CaptureMode::Move {
+                CaptureMode::Move
+            } else if closure_mutates_var(body, &name) {
+                CaptureMode::Mutable
+            } else {
+                CaptureMode::Shared
+            };
+            captures.push((name, mode));
+        }
+        captures
     }
 
     /// Return type of a closure body, inferred in a scope containing its
@@ -1741,7 +1755,7 @@ impl TypeChecker {
                     }
                 }
             }
-            Expr::Closure { params, captured_vars, body, .. } => {
+            Expr::Closure { params, captured_vars, capture_mode, body, .. } => {
                 // Closure type inference:
                 // - Check that captured variables exist and are not moved
                 for (var_name, _) in captured_vars {
@@ -1759,10 +1773,15 @@ impl TypeChecker {
                         self.errors.push(LocError::InferenceFailed);
                     }
                 }
-                // A closure with no captures is a plain function value
-                // (TYPE-017). Capturing closures still use the non-escaping
-                // direct-call subset.
-                if captured_vars.is_empty() && self.closure_free_vars(params, body).is_empty() {
+                // A closure that owns all of its captures (or captures
+                // nothing) is a first-class function value (TYPE-017).
+                // Borrowing closures stay in the non-escaping direct-call
+                // subset.
+                let captures = self.closure_capture_modes(params, captured_vars, capture_mode, body);
+                let owns_all = captures
+                    .iter()
+                    .all(|(_, mode)| *mode == CaptureMode::Move);
+                if owns_all {
                     let param_types: Vec<Type> = params.iter().map(|p| p.ty.clone()).collect();
                     let ret = self.infer_closure_return(params, body);
                     Type::Function(param_types, Box::new(ret))

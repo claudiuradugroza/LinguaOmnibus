@@ -63,6 +63,8 @@ jobs:
         run: python ci/verify-gc.py
       - name: Validate spawn capture environments
         run: python ci/verify-spawn.py
+      - name: Validate escaping closures
+        run: python ci/verify-closures.py
       - name: Check language pack tests
         run: |
           Get-ChildItem langpacks -Recurse -Filter *.lo | ForEach-Object {

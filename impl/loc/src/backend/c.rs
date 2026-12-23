@@ -725,7 +725,7 @@ impl CBackend {
                     };
                     ctx.values.insert(lhs.clone(), ty);
                     return Ok(format!(
-                        "    void* {} = (void*)lo_{};",
+                        "    int64_t {} = (int64_t)(intptr_t)lo_{};",
                         lhs,
                         self.sanitize_ident(fname)
                     ));
@@ -738,6 +738,14 @@ impl CBackend {
                         "    int64_t {} = (int64_t)(intptr_t)lo_alloc({}, 8);",
                         lhs,
                         n * 8
+                    ));
+                }
+                "untag.env" => {
+                    let src = self.sanitize_reg(rhs["untag.env".len()..].trim());
+                    ctx.values.insert(lhs.clone(), CType::I64);
+                    return Ok(format!(
+                        "    int64_t {} = {} & ~(int64_t)1;",
+                        lhs, src
                     ));
                 }
                 "const.null" => {
@@ -1558,23 +1566,63 @@ impl CBackend {
             .map(c_type_name)
             .collect::<Vec<_>>()
             .join(", ");
-        let call = format!(
+        let untagged_call = format!(
             "(({} (*)({})){})({})",
             c_return_type(&ret),
             param_list,
             callee,
             args.join(", ")
         );
+        // A tagged value (low bit set) is a heap environment: word 0 is the
+        // code pointer and the environment itself is the hidden first argument.
+        let env_expr = format!("((void*)(intptr_t)({} & ~(int64_t)1))", callee);
+        let code_expr = format!("((int64_t*)(intptr_t)({} & ~(int64_t)1))[0]", callee);
+        let fn_ptr_ty = format!(
+            "{} (*)(void*{})",
+            c_return_type(&ret),
+            if param_list.is_empty() {
+                String::new()
+            } else {
+                format!(", {}", param_list)
+            }
+        );
+        let tagged_call = format!(
+            "(({}){})({}{})",
+            fn_ptr_ty,
+            code_expr,
+            env_expr,
+            if args.is_empty() {
+                String::new()
+            } else {
+                format!(", {}", args.join(", "))
+            }
+        );
+        let condition = format!("((int64_t)(intptr_t){} & 1)", callee);
         match lhs {
             Some(lhs) if ret == CType::Unit || ret == CType::Void => {
                 ctx.values.insert(lhs.to_string(), CType::I32);
-                Ok(format!("    {};\n    int32_t {} = 0;", call, lhs))
+                Ok(format!(
+                    "    if ({}) {{ {}; }} else {{ {}; }}\n    int32_t {} = 0;",
+                    condition, tagged_call, untagged_call, lhs
+                ))
             }
             Some(lhs) => {
                 ctx.values.insert(lhs.to_string(), ret.clone());
-                Ok(format!("    {} = {};", c_decl(lhs, &ret), call))
+                Ok(format!(
+                    "    {} {};\n    if ({}) {{ {} = {}; }} else {{ {} = {}; }}",
+                    c_type_name(&ret),
+                    lhs,
+                    condition,
+                    lhs,
+                    tagged_call,
+                    lhs,
+                    untagged_call
+                ))
             }
-            None => Ok(format!("    {};", call)),
+            None => Ok(format!(
+                "    if ({}) {{ {}; }} else {{ {}; }}",
+                condition, tagged_call, untagged_call
+            )),
         }
     }
 
@@ -1974,7 +2022,7 @@ fn c_type_name(ty: &CType) -> String {
         CType::Opaque => "int64_t".into(),
         CType::Option(_) | CType::Result(_, _) => "int64_t".into(),
         CType::Struct(name) => name.clone(),
-        CType::Function(_, _) => "void*".into(),
+        CType::Function(_, _) => "int64_t".into(),
     }
 }
 
@@ -2024,7 +2072,7 @@ fn c_return_type(ty: &CType) -> &'static str {
         CType::Opaque => "int64_t",
         CType::Option(_) | CType::Result(_, _) => "int64_t",
         CType::Struct(_) => "void*",
-        CType::Function(_, _) => "void*",
+        CType::Function(_, _) => "int64_t",
     }
 }
 

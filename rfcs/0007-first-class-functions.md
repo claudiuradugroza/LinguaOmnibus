@@ -240,3 +240,11 @@ The spawn path now uses a real environment record: captures are packed into one
 heap record and the thread receives a single environment pointer, so spawn
 closures with several captures work (previously they emitted an invalid
 multi-argument `spawn_thread`). `ci/verify-spawn.py` covers it on C and x86_64.
+
+Move-capturing closures are now real environments too: the value is a tagged
+heap pointer (`env | 1`) whose word 0 is the code pointer and whose following
+words are the captures; `call.indirect` dispatches on the tag. A closure that
+owns all its captures can be returned and stored
+(`tests/conformance/eff/035/escaping_closure.lo`, C and x86_64). Borrowing
+closures keep the non-escaping direct-call path. LLVM does not yet lower the
+environment instructions.
