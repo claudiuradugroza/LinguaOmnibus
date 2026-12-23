@@ -119,6 +119,58 @@ pub fn postselect(
     operator
 }
 
+/// Fidelity between a target operator and a post-selected operator, both
+/// square matrices on the same basis: `|<T, O>|^2 / (||T||^2 ||O||^2)`.
+/// This is in `[0, 1]` by Cauchy-Schwarz (clamped for floating-point error).
+pub fn operator_fidelity(target: &[Vec<Complex>], operator: &[Vec<Complex>]) -> f64 {
+    if target.len() != operator.len() {
+        return 0.0;
+    }
+    let mut inner = Complex::ZERO;
+    let mut norm_target = 0.0_f64;
+    let mut norm_operator = 0.0_f64;
+    for (target_row, operator_row) in target.iter().zip(operator.iter()) {
+        for (t, o) in target_row.iter().zip(operator_row.iter()) {
+            inner = inner.add(t.conj().mul(*o));
+            norm_target += t.abs().powi(2);
+            norm_operator += o.abs().powi(2);
+        }
+    }
+    if norm_target == 0.0 || norm_operator == 0.0 {
+        return 0.0;
+    }
+    let fidelity = inner.abs().powi(2) / (norm_target * norm_operator);
+    fidelity.clamp(0.0, 1.0)
+}
+
+/// Post-selected operator on a chosen signal basis.
+///
+/// Rows are outputs, columns are inputs. Only branches with `ancilla_total`
+/// photons in the ancilla modes are kept.
+pub fn postselected_matrix(
+    unitary: &[Vec<Complex>],
+    inputs: &[Vec<u8>],
+    outputs: &[Vec<u8>],
+    ancilla_start: usize,
+    ancilla_total: u8,
+) -> Vec<Vec<Complex>> {
+    let mut matrix = vec![vec![Complex::ZERO; inputs.len()]; outputs.len()];
+    for (column, input) in inputs.iter().enumerate() {
+        for (output, amplitude) in propagate(unitary, input) {
+            if output[ancilla_start..].iter().map(|&n| n as u32).sum::<u32>()
+                != ancilla_total as u32
+            {
+                continue;
+            }
+            let signal = &output[..ancilla_start];
+            if let Some(row) = outputs.iter().position(|candidate| candidate == signal) {
+                matrix[row][column] = matrix[row][column].add(amplitude);
+            }
+        }
+    }
+    matrix
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,6 +214,65 @@ mod tests {
             assert!((amplitude.sub(expected)).abs() < 1e-12);
         }
         assert!((total - 1.0).abs() < 1e-12);
+    }
+
+    fn eye(size: usize) -> Matrix {
+        let mut matrix = vec![vec![Complex::ZERO; size]; size];
+        for (index, row) in matrix.iter_mut().enumerate() {
+            row[index] = Complex::ONE;
+        }
+        matrix
+    }
+
+    fn diagonal(values: &[f64]) -> Vec<Vec<Complex>> {
+        let mut matrix = eye(values.len());
+        for (index, value) in values.iter().enumerate() {
+            matrix[index][index] = Complex::new(*value, 0.0);
+        }
+        matrix
+    }
+
+    const NS_TARGET: [f64; 5] = [1.0, 1.0, -1.0, 1.0, 1.0];
+
+    #[test]
+    fn fidelity_is_exact_and_bounded() {
+        let target = diagonal(&NS_TARGET);
+        // O = k T for a complex scalar k.
+        let k = Complex::new(0.3, -2.0);
+        let operator: Vec<Vec<Complex>> = target
+            .iter()
+            .map(|row| row.iter().map(|value| value.mul(k)).collect())
+            .collect();
+        assert!((operator_fidelity(&target, &operator) - 1.0).abs() < 1e-12);
+        // O with no diagonal entries is orthogonal to the diagonal target.
+        let mut orthogonal = vec![vec![Complex::ZERO; 5]; 5];
+        for index in 0..5 {
+            orthogonal[index][(index + 1) % 5] = Complex::ONE;
+        }
+        assert!(operator_fidelity(&target, &orthogonal) < 1e-12);
+    }
+
+    #[test]
+    fn identity_circuit_postselects_identity() {
+        let inputs = vec![
+            vec![1, 0, 1, 0],
+            vec![0, 1, 1, 0],
+            vec![1, 1, 1, 0],
+            vec![2, 0, 1, 0],
+            vec![0, 2, 1, 0],
+        ];
+        let outputs = vec![
+            vec![1, 0],
+            vec![0, 1],
+            vec![1, 1],
+            vec![2, 0],
+            vec![0, 2],
+        ];
+        let operator = postselected_matrix(&eye(4), &inputs, &outputs, 2, 1);
+        assert_eq!(operator, eye(5), "identity optics must give the identity");
+        // <NS, I> = 3, ||NS||^2 = 5, ||I||^2 = 5.
+        let fidelity = operator_fidelity(&diagonal(&NS_TARGET), &operator);
+        assert!((fidelity - 9.0 / 25.0).abs() < 1e-12, "fidelity {fidelity}");
     }
 
 }

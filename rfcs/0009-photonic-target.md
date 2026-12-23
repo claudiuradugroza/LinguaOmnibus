@@ -315,8 +315,9 @@ needs a larger interferometer (more beam splitters and ancillas) and remains
 open.
 
 A wider search (4 beam splitters, 8 phases, 2 ancilla photons, seeded with a
-KLM-inspired 50/50 topology) did not yield a verified NS gadget either: the
-objective returned values above 1 (a normalisation inconsistency) and the
-operator at the best parameters is not proportional to the NS target. The
-harness needs a corrected per-input normalisation before a CNOT can be
-derived; no CNOT gadget is claimed.
+KLM-inspired 50/50 topology) was then run with a corrected objective: the
+fidelity is the full-matrix inner product
+`|<T, O>|^2 / (||T||^2 ||O||^2)`, validated on constructed operators (exact
+match = 1, orthogonal = 0, identity optics = 9/25). The best fidelity for this
+interferometer was **0.591**, so it is still not an NS gate. No CNOT gadget is
+claimed.
