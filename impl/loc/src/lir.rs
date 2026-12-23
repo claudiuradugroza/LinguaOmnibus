@@ -1221,7 +1221,9 @@ impl LirEmitter {
                             ),
                         ),
                         // std.string
-                        "concat" | "to_upper" | "to_lower" => Type::String,
+                        "concat" | "to_upper" | "to_lower" | "trim" | "substring" | "repeat"
+                        | "to_string" => Type::String,
+                        "len" | "index_of" | "parse_int" | "char_at" => Type::Int32,
                         "contains" => Type::Bool,
                         // std.db
                         "db_select" => Type::String,

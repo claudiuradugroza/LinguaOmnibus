@@ -60,6 +60,7 @@ Table — standard library modules:
 | std.simd | Vector operations: f32x4, i32x4, etc. | none | Rust + LO builtins + embedded C/LLVM kernels |
 | std.thread | Threading primitives: cpu_count, sleep_ms, mutexes | none | Rust + LO builtins + C kernels |
 | std.profile | Timing: monotonic clock, elapsed, report | none (report: KW_IO) | LO + embedded C/LLVM kernels |
+| std.net | TCP sockets: listen, accept, recv, send, close | none | LO + native socket kernels (Winsock/BSD) |
 
 Table — std.core API:
 
@@ -164,6 +165,20 @@ Table — std.profile API:
 The native clock is `now_ms` from `stdlib/profile/profile_kernels.c`
 (`GetTickCount64` on Windows, `CLOCK_MONOTONIC` elsewhere). The C, LLVM and
 x86_64 backends support it; the WASM backend rejects it explicitly.
+
+Table — std.net API:
+
+| Function | Signature | Notes |
+|----------|-----------|-------|
+| listen | (port: int32) -> int64 | bind 127.0.0.1 and listen; -1 on error |
+| accept | (fd: int64) -> int64 | client socket; -1 on error |
+| recv | (fd: int64) -> string | one read (up to 8 KiB), GC-managed |
+| send | (fd: int64, data: string) -> int32 | bytes written |
+| close | (fd: int64) -> Unit | close a socket |
+
+The socket kernels live in `stdlib/net/net_kernels.c` (Winsock on Windows,
+BSD sockets elsewhere) and are linked by the C backend; Windows needs
+`ws2_32`.
 
 4. Examples
 

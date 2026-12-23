@@ -15,7 +15,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | C vs LLVM backend equivalence | **115 agree**, 11 skipped |
 | C vs native x86_64 equivalence | **99 agree**, 27 skipped |
 | `loc check` over examples | **127 / 127** files |
-| UTF-8 validity | **774 files valid, no BOM/mojibake** |
+| UTF-8 validity | **776 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
@@ -38,7 +38,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | Package manager (lopm) | Yes | Partial | Yes (local + HTTP registry; reference server in `impl/loregistry`) |
 | LSP (lolsp) | Yes | Partial | Yes (end-to-end tested) |
 | Runtime (GC, alloc) | Yes | Partial | No |
-| Pons framework | Yes (design) | Partial | No |
+| Pons framework | Yes (design) | Partial | Partial (modules type-check; a runnable single-file server example demonstrates multilingual routing and HTTP over std.net sockets) |
 | Multi-word keywords | Yes | Yes | Yes |
 | INDENT/DEDENT tokens | Yes | Yes | Yes |
 | `#lingua:` case-insensitive | Yes | Yes | Yes |

@@ -121,6 +121,8 @@ jobs:
           $qasm = (impl/target/release/qasm3.exe bell.lir) -join "`n"
           if ($qasm -notmatch "OPENQASM 3.0") { exit 1 }
           if ($qasm -notmatch "cx q\[0\], q\[1\]") { exit 1 }
+      - name: Validate pons HTTP server
+        run: python ci/verify-pons-server.py
       - name: Validate UTF-8 encoding
         run: python ci/verify-utf8.py
       - name: Run Studio Rust command tests

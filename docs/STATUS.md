@@ -46,7 +46,7 @@ check requires `clang` as the assembler/linker driver.
 | C vs LLVM behavior | `verify-backend-equivalence.py` | **115 agree**, 11 skipped |
 | C vs native x86_64 behavior | `verify-x86_64.py` | **99 agree**, 27 skipped |
 | `loc check` over examples | `loc check` loop | **127 / 127** files |
-| UTF-8 validity | `verify-utf8.py` | **774 files valid**, no BOM/mojibake |
+| UTF-8 validity | `verify-utf8.py` | **776 files valid**, no BOM/mojibake |
 | Keyword collisions | `keyword_collision_check.py` | 30 packs, **1 warning** (Spanish `y`) |
 | Capability checking (SPEC-11) | `verify-capabilities.py` | sandbox + grants, lopm.toml, CLI, effect↔capability map, E0401 |
 | lofmt / lopm / lolsp | `verify-tools.py` | formatting + `--check` + `--ast`; package init/check/publish/install/keygen/verify (Ed25519 signing); LSP diagnostics/completion/hover/definition/formatting/rename; 63 checks |
@@ -79,7 +79,7 @@ check requires `clang` as the assembler/linker driver.
 | WASM playground (loc-wasm) | ✅ Implemented | `wasm32-unknown-unknown`, no WASI imports; check/AST/LIR parity with native `loc` on all examples and negative tests; compiled programs execute in a Web Worker with a minimal WASI shim |
 | LSP (lolsp) | ⚠️ Partial | Diagnostics, completion, hover, definition, formatting, rename (+prepareRename); no code-action refactors |
 | Runtime (GC, alloc) | ⚠️ Partial | One mark-and-sweep GC shared by the Rust runtime and all code generators (`stdlib/core/gc_kernels.c`), with conservative root marking and precise pointer maps (RFC-0006); the C, LLVM and x86_64 backends register typed roots (arrays per element) and leaf string/I/O objects; closure environments use generated payload maps; global DB tables are roots; OS resources stay manual; collection is stop-the-world, with spawned threads parked at safepoints (bounded wait) |
-| Pons framework | ⚠️ Partial | Design exists; implementation incomplete |
+| Pons framework | ⚠️ Partial | Modules type-check; a runnable single-file server example demonstrates multilingual routing and HTTP over std.net sockets |
 | SIMD (f32x4, i32x4, ...) | ⚠️ Partial | C backend: SSE/AVX intrinsics; LLVM backend: vector IR; x86_64 native: rejected explicitly |
 | FFI (extern function) | ⚠️ Partial | Declarations parsed/emitted; linking depends on symbols |
 | linguadb | ⚠️ Partial | Embedded persistent tables; WHERE; per-process ACID tx; no client-server |
