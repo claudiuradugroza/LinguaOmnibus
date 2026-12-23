@@ -5,6 +5,7 @@
 //! simulator or vendor tool can consume it.
 
 pub mod dual_rail;
+pub mod fock;
 
 /// How a photon detector reports.
 #[derive(Debug, Clone, PartialEq, Eq)]

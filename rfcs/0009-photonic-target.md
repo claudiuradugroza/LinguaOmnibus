@@ -293,3 +293,12 @@ verification. Unit tests cover equivalence, netlist reconstruction,
 measurement and out-of-range qubits.
 
 This is still a mathematical claim about linear optics, not a hardware claim.
+
+Milestone 3 is not yet achieved. The Fock-space simulator
+(`impl/photonic/src/fock.rs`, permanent-based, with Hong-Ou-Mandel and
+single-photon tests) and the post-selection API are implemented, but the first
+nonlinear-sign candidate (two 50/50 beam splitters between the signal and
+ancilla modes, one ancilla photon, post-selecting one photon in each ancilla)
+does not implement the NS gate: its post-selected operator is not the required
+diagonal sign flip. A verified CNOT gadget therefore remains open; the
+simulator is the foundation for deriving and checking one.
