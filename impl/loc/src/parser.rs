@@ -397,7 +397,7 @@ impl Parser {
         loop {
             let part = match self.advance() {
                 Token::Ident(s) => s,
-                Token::Keyword(s) => s,
+                Token::Keyword(s) => keyword_ident(&s),
                 t => return Err(LocError::Internal(format!("expected import path part, got {:?}", t))),
             };
             path_parts.push(part);
@@ -1703,10 +1703,7 @@ impl Parser {
                     let field = match self.advance() {
                         Token::Ident(s) => s,
                         // Method names may be keywords (e.g. m.insert).
-                        Token::Keyword(slot) => slot
-                            .strip_prefix("KW_")
-                            .unwrap_or(&slot)
-                            .to_lowercase(),
+                        Token::Keyword(slot) => keyword_ident(&slot),
                         t => return Err(LocError::Internal(format!("expected field name, got {:?}", t))),
                     };
                     expr = Expr::FieldAccess { object: Box::new(expr), field, span: Span::default() };

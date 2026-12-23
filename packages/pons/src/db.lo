@@ -1,28 +1,73 @@
 #lingua: EN
-// db.lo — LinguaDB integration
+// db.lo - ORM-lite over LinguaDB
 //
 // Part of pons (RFC-0002).
 // Spec target: spec-0.1
 // Dependencies: none
 //
+// A record is a Map<String, String> serialized as `key=value\n` lines and
+// stored in a LinguaDB table keyed by id. Public names are orm_* so they do
+// not shadow the db_* compiler builtins.
+//
 // See: rfcs/0002-pons-web-framework.md §4.6
 
 // ─────────────────────────────────────────────────────────────
-// Public functions
+// Encoding
 // ─────────────────────────────────────────────────────────────
 
-/// Insert a record into a table.
-pub function db_insert(table: String, data: String) returns String with [Database]:
-    return data
+/// Serialize a record to `key=value` lines.
+pub function encode(record: Map<String, String>) returns String:
+    var text = ""
+    var index = 0
+    while index < record.len():
+        var key = record.key_at(index)
+        var value = record.get(key)
+        text = concat(text, concat(key, concat("=", concat(value, "\n"))))
+        index = index + 1
+    return text
 
-/// Find a record by ID.
-pub function db_find(table: String, id: int32) returns String with [Database]:
-    return ""
+/// Parse `key=value` lines back into a record.
+pub function decode(text: String) returns Map<String, String>:
+    var map = Map::new()
+    var pos = 0
+    while pos < len(text):
+        var rest = substring(text, pos, len(text) - pos)
+        var nl = index_of(rest, "\n")
+        var line = rest
+        if nl >= 0 then:
+            line = substring(rest, 0, nl)
+            pos = pos + nl + 1
+        else:
+            pos = len(text)
+        var eq = index_of(line, "=")
+        if eq > 0 then:
+            map.insert(substring(line, 0, eq), substring(line, eq + 1, len(line) - eq - 1))
+    return map
 
-/// Update a record.
-pub function db_update(table: String, data: String) returns Unit with [Database]:
-    return ()
+// ─────────────────────────────────────────────────────────────
+// ORM operations
+// ─────────────────────────────────────────────────────────────
 
-/// Delete a record.
-pub function db_delete(table: String, id: int32) returns Unit with [Database]:
-    return ()
+/// Create the table backing a model. False if it already exists.
+pub function orm_create(table: String) returns bool with [Database]:
+    return db_create_table(table)
+
+/// Insert a record under an id. False if the id exists.
+pub function orm_insert(table: String, id: String, record: Map<String, String>) returns bool with [Database]:
+    return db_insert(table, id, encode(record))
+
+/// Load a record by id (empty map when missing).
+pub function orm_find(table: String, id: String) returns Map<String, String> with [Database]:
+    return decode(db_select(table, id))
+
+/// Replace a record. False if the id is missing.
+pub function orm_update(table: String, id: String, record: Map<String, String>) returns bool with [Database]:
+    return db_update(table, id, encode(record))
+
+/// Delete a record. False if the id is missing.
+pub function orm_remove(table: String, id: String) returns bool with [Database]:
+    return db_delete(table, id)
+
+/// Does a record exist?
+pub function orm_exists(table: String, id: String) returns bool with [Database]:
+    return len(db_select(table, id)) > 0

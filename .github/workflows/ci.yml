@@ -127,6 +127,8 @@ jobs:
         run: python ci/verify-pons-http.py
       - name: Validate pons sessions
         run: python ci/verify-pons-session.py
+      - name: Validate pons ORM
+        run: python ci/verify-pons-orm.py
       - name: Validate module linking
         run: python ci/verify-modules.py
       - name: Validate Map runtime

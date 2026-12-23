@@ -1578,7 +1578,8 @@ impl TypeChecker {
                     // top-level function.
                     Expr::FieldAccess { object, field, .. } => match object.as_ref() {
                         Expr::Ident(obj, _)
-                            if !self.env.iter().rev().any(|scope| scope.contains_key(obj)) =>
+                            if obj.starts_with("KW_")
+                                || !self.env.iter().rev().any(|scope| scope.contains_key(obj)) =>
                         {
                             field.clone()
                         }

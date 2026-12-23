@@ -1255,7 +1255,10 @@ impl LirEmitter {
                 let module_fn = match callee.as_ref() {
                     Expr::Ident(n, _) => Some(n.clone()),
                     Expr::FieldAccess { object, field, .. } => match object.as_ref() {
-                        Expr::Ident(obj, _) if !self.var_map.contains_key(obj) => {
+                        Expr::Ident(obj, _)
+                            if obj.starts_with("KW_")
+                                || !self.var_map.contains_key(obj) =>
+                        {
                             Some(field.clone())
                         }
                         _ => None,

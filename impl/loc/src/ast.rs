@@ -7,6 +7,11 @@ pub struct Span {
     pub column: usize,
 }
 
+/// Canonical identifier for a keyword slot (`KW_DB` -> "db").
+pub fn keyword_ident(slot: &str) -> String {
+    slot.strip_prefix("KW_").unwrap_or(slot).to_lowercase()
+}
+
 /// A .lo source file.
 #[derive(Debug, Clone)]
 pub struct File {
