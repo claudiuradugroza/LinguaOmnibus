@@ -1,12 +1,13 @@
 //! CLI-ul principal pentru Lingua Omnibus (loc).
 
 use clap::Parser;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use loc::ast::File;
 use loc::error::LocResult;
 use loc::{
     backend, capabilities, canonical::dump_ast_canonical, error, langpack, lexer, lir, macros,
-    parser, type_checker,
+    modules, parser, type_checker,
 };
 use loc::localize::format_error;
 
@@ -106,16 +107,22 @@ fn load_capabilities(
     capabilities::Capabilities::from_manifest_sandboxed(&manifest, &extra)
 }
 
+/// Parse one source file and merge its imports into it.
+fn parse_and_resolve(file: &Path, repo_root: &Path) -> LocResult<File> {
+    let source = std::fs::read_to_string(file)
+        .map_err(|e| error::LocError::IoError(format!("cannot read {:?}: {}", file, e)))?;
+    let pack = detect_pack(&source, repo_root)?;
+    let lexer = lexer::Lexer::new(&source, Some(pack));
+    let parser = parser::Parser::new(lexer);
+    let file_ast = macros::expand_macros(&parser.parse()?)?;
+    modules::resolve_imports(file_ast, repo_root, file.parent().unwrap_or(Path::new(".")))
+}
+
 fn run_command(cmd: Commands) -> LocResult<()> {
     let repo_root = find_repo_root(&std::env::current_dir().unwrap_or_default());
     match cmd {
         Commands::Check { file, sandbox, capabilities } => {
-            let source = std::fs::read_to_string(&file)
-                .map_err(|e| error::LocError::IoError(format!("cannot read {:?}: {}", file, e)))?;
-            let pack = detect_pack(&source, &repo_root)?;
-            let lexer = lexer::Lexer::new(&source, Some(pack.clone()));
-            let parser = parser::Parser::new(lexer);
-            let file_ast = macros::expand_macros(&parser.parse()?)?;
+            let file_ast = parse_and_resolve(&file, &repo_root)?;
             let mut tc = type_checker::TypeChecker::new();
             tc.set_capabilities(load_capabilities(&repo_root, &file, sandbox, &capabilities));
             tc.check(&file_ast)?;
@@ -129,12 +136,7 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             if !matches!(target.as_str(), "x86_64" | "x86_64-pc-windows" | "x86_64-unknown-linux") {
                 return Err(error::LocError::UnsupportedTarget { target });
             }
-            let source = std::fs::read_to_string(&file)
-                .map_err(|e| error::LocError::IoError(format!("cannot read {:?}: {}", file, e)))?;
-            let pack = detect_pack(&source, &repo_root)?;
-            let lexer = lexer::Lexer::new(&source, Some(pack.clone()));
-            let parser = parser::Parser::new(lexer);
-            let file_ast = macros::expand_macros(&parser.parse()?)?;
+            let file_ast = parse_and_resolve(&file, &repo_root)?;
             let mut tc = type_checker::TypeChecker::new();
             tc.set_capabilities(load_capabilities(&repo_root, &file, sandbox, &capabilities));
             tc.check(&file_ast)?;
@@ -174,12 +176,7 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             }
         }
         Commands::Run { file, backend, sandbox, capabilities } => {
-            let source = std::fs::read_to_string(&file)
-                .map_err(|e| error::LocError::IoError(format!("cannot read {:?}: {}", file, e)))?;
-            let pack = detect_pack(&source, &repo_root)?;
-            let lexer = lexer::Lexer::new(&source, Some(pack.clone()));
-            let parser = parser::Parser::new(lexer);
-            let file_ast = macros::expand_macros(&parser.parse()?)?;
+            let file_ast = parse_and_resolve(&file, &repo_root)?;
             let mut tc = type_checker::TypeChecker::new();
             tc.set_capabilities(load_capabilities(&repo_root, &file, sandbox, &capabilities));
             tc.check(&file_ast)?;
@@ -223,12 +220,7 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             }
         }
         Commands::EmitLir { file, backend } => {
-            let source = std::fs::read_to_string(&file)
-                .map_err(|e| error::LocError::IoError(format!("cannot read {:?}: {}", file, e)))?;
-            let pack = detect_pack(&source, &repo_root)?;
-            let lexer = lexer::Lexer::new(&source, Some(pack.clone()));
-            let parser = parser::Parser::new(lexer);
-            let file_ast = macros::expand_macros(&parser.parse()?)?;
+            let file_ast = parse_and_resolve(&file, &repo_root)?;
             let mut emitter = lir::LirEmitter::new();
             let lir = emitter.emit(&file_ast);
             println!("{}", lir);
@@ -236,12 +228,7 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             Ok(())
         }
         Commands::DumpAst { file, canonical } => {
-            let source = std::fs::read_to_string(&file)
-                .map_err(|e| error::LocError::IoError(format!("cannot read {:?}: {}", file, e)))?;
-            let pack = detect_pack(&source, &repo_root)?;
-            let lexer = lexer::Lexer::new(&source, Some(pack.clone()));
-            let parser = parser::Parser::new(lexer);
-            let file_ast = macros::expand_macros(&parser.parse()?)?;
+            let file_ast = parse_and_resolve(&file, &repo_root)?;
             let json = if canonical {
                 dump_ast_canonical(&file_ast)
             } else {

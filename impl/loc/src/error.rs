@@ -71,6 +71,8 @@ pub enum LocError {
     AwaitOutsideAsync,
     NonStaticSpawn { binding: String },
     NonSendSpawn { binding: String },
+    /// Two imported modules define the same top-level name differently.
+    AmbiguousImport { name: String },
     InvalidCast,
     QubitNotCopy,
     QuantumNoClone,
@@ -144,6 +146,7 @@ impl fmt::Display for LocError {
             LocError::AwaitOutsideAsync => write!(f, "E0201_await_outside_async: await outside async function"),
             LocError::NonStaticSpawn { binding } => write!(f, "E0301_non_static_spawn: closure passed to spawn captures non-'static value '{}'", binding),
             LocError::NonSendSpawn { binding } => write!(f, "E0302_non_send_spawn: closure passed to spawn captures non-Send value '{}'", binding),
+            LocError::AmbiguousImport { name } => write!(f, "G0005_ambiguous_import: '{}' is defined differently in imported modules", name),
             LocError::MissingCapability => write!(f, "E0401_missing_capability: capability not granted"),
             LocError::InvalidCast => write!(f, "T0601_invalid_cast: invalid cast"),
             LocError::QubitNotCopy => write!(f, "T0101_qubit_not_copy: qubit is not Copy"),
@@ -222,6 +225,7 @@ impl LocError {
             LocError::AwaitOutsideAsync => "E0201",
             LocError::NonStaticSpawn { .. } => "E0301",
             LocError::NonSendSpawn { .. } => "E0302",
+            LocError::AmbiguousImport { .. } => "G0005",
             LocError::MissingCapability => "E0401",
             LocError::InvalidCast => "T0601",
             LocError::QubitNotCopy => "T0101",
@@ -267,6 +271,7 @@ impl LocError {
             | NonSendSpawn { binding } => vec![("binding", binding.clone())],
             UnsupportedPattern { kind } => vec![("kind", kind.clone())],
             UnsupportedTarget { target } => vec![("target", target.clone())],
+            AmbiguousImport { name } => vec![("name", name.clone())],
             IoError(message) | Unicode(message) | Internal(message) => {
                 vec![("detail", message.clone())]
             }

@@ -25,7 +25,7 @@ if not LOC.exists():
 
 ALLOWED_PARAMS = {
     "offset", "literal", "code", "packs", "line", "reason", "phrase1",
-    "phrase2", "binding", "kind", "target", "detail", "test",
+    "phrase2", "binding", "kind", "target", "detail", "test", "name",
 }
 PLACEHOLDER = re.compile(r"\{([a-z0-9_]+)\}")
 

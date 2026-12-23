@@ -3,6 +3,7 @@
 //
 // Part of Lingua Omnibus Standard Library.
 // Delegates to native socket kernels (Winsock / BSD sockets).
+// The public names are tcp_* to stay unambiguous when modules are merged.
 
 extern function net_listen(port: int32) returns int64
 extern function net_accept(fd: int64) returns int64
@@ -10,18 +11,18 @@ extern function net_read(fd: int64) returns string
 extern function net_write(fd: int64, data: string) returns int32
 extern function net_close(fd: int64) returns Unit
 
-pub function listen(port: int32) returns int64:
+pub function tcp_listen(port: int32) returns int64:
     return net_listen(port)
 
-pub function accept(fd: int64) returns int64:
+pub function tcp_accept(fd: int64) returns int64:
     return net_accept(fd)
 
-pub function recv(fd: int64) returns string:
+pub function tcp_recv(fd: int64) returns string:
     return net_read(fd)
 
-pub function send(fd: int64, data: string) returns int32:
+pub function tcp_send(fd: int64, data: string) returns int32:
     return net_write(fd, data)
 
-pub function close(fd: int64) returns Unit:
+pub function tcp_close(fd: int64) returns Unit:
     net_close(fd)
     return ()

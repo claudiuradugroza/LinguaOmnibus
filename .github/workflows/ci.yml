@@ -123,6 +123,8 @@ jobs:
           if ($qasm -notmatch "cx q\[0\], q\[1\]") { exit 1 }
       - name: Validate pons HTTP server
         run: python ci/verify-pons-server.py
+      - name: Validate module linking
+        run: python ci/verify-modules.py
       - name: Validate UTF-8 encoding
         run: python ci/verify-utf8.py
       - name: Run Studio Rust command tests

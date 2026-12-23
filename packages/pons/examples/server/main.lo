@@ -1,19 +1,15 @@
 #lingua: EN
 // Runnable pons core: a tiny multilingual HTTP server.
 //
-// The pons modules are type-checked but cannot be linked yet (loc has no
-// module resolution), so this single file shows the same ideas end-to-end:
-// language negotiation, multilingual routes, and HTTP responses over real
-// TCP sockets (std.net kernels).
+// The pons modules are type-checked but cannot all be linked together yet
+// (they need namespacing), so this single file shows the same ideas
+// end-to-end: language negotiation, multilingual routes, and HTTP responses
+// over real TCP sockets from std.net.
 //
 // Run: loc run packages/pons/examples/server/main.lo
 // Then: curl http://127.0.0.1:8099/  (or /despre with Accept-Language: ro)
 
-extern function net_listen(port: int32) returns int64
-extern function net_accept(fd: int64) returns int64
-extern function net_read(fd: int64) returns string
-extern function net_write(fd: int64, data: string) returns int32
-extern function net_close(fd: int64) returns Unit
+import std.net
 
 function route(path: String, lang: String) returns String:
     if path == "/" then:
@@ -31,16 +27,16 @@ function http_response(body: String) returns String:
     return concat(concat(head, "\r\nConnection: close\r\n\r\n"), body)
 
 function main() returns Unit:
-    var server = net_listen(8099)
+    var server = tcp_listen(8099)
     if server < 0 then:
         print("cannot listen on 127.0.0.1:8099")
         return ()
     print("pons listening on http://127.0.0.1:8099")
     var served = 0
     while served < 2:
-        var client = net_accept(server)
+        var client = tcp_accept(server)
         if client >= 0 then:
-            var raw = net_read(client)
+            var raw = tcp_recv(client)
             // Request line: METHOD SP PATH SP VERSION
             var line_end = index_of(raw, "\n")
             var line = raw
@@ -60,8 +56,8 @@ function main() returns Unit:
             if contains(raw, "ro-RO") or contains(raw, "ro,") or contains(raw, "ro;") then:
                 lang = "ro"
             var response = http_response(route(path, lang))
-            var wrote = net_write(client, response)
-            net_close(client)
+            var wrote = tcp_send(client, response)
+            tcp_close(client)
             served = served + 1
-    net_close(server)
+    tcp_close(server)
     return ()

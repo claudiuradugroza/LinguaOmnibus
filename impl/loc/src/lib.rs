@@ -5,6 +5,7 @@ pub mod canonical;
 pub mod error;
 pub mod langpack;
 pub mod macros;
+pub mod modules;
 pub mod lexer;
 pub mod lir;
 pub mod localize;

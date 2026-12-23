@@ -30,6 +30,7 @@
     "G0002": "grammar.json invalid: {reason}",
     "G0003": "cuvântul-cheie '{phrase1}' e prefix pentru '{phrase2}'",
     "G0004": "cuvântul-cheie multi-cuvânt nu e declarat",
+    "G0005": "numele '{name}' e definit diferit în modulele importate",
 
     "M0101": "folosirea valorii mutate '{binding}'",
     "M0102": "mutare parțială dintr-un tip Copy",
