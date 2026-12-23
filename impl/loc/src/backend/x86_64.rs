@@ -770,6 +770,9 @@ impl X86_64Backend {
 
         let op = instr.split_whitespace().next().unwrap_or("");
         match op {
+            "call" | "call.indirect" => {
+                self.emit_call(asm, st, None, instr, info)?;
+            }
             "load.env" => {
                 // load.env %env, <i>, %slot
                 let args = split_args(&instr["load.env".len()..]);

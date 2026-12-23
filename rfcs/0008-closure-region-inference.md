@@ -223,3 +223,17 @@ function. Runtime is unchanged (regions erased).
 
 Milestone 1 is a pure type-checker change: it can only turn some rejects into
 accepts, never accepts into rejects, and it leaves codegen untouched.
+
+## 13. Implementation update (2026-12-23)
+
+Milestone 1 is partially implemented:
+
+- every capturing closure now uses a heap environment (not only `move` ones);
+- an interprocedural call-only analysis allows passing a borrowed closure when
+  the callee only calls the parameter and never stores or returns it;
+- storing or returning it is rejected (`M0206`), and struct literal fields are
+  type-checked so a closure cannot hide in an aggregate;
+- `ci/verify-closures.py` covers both directions on C, LLVM and x86_64.
+
+The full region solver (region variables, subtyping, caller-region parameters,
+`M0207`) is still to be built.

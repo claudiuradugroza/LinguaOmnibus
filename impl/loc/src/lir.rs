@@ -578,7 +578,7 @@ impl LirEmitter {
     fn emit_statement(&mut self, stmt: &Statement) {
         match stmt {
             Statement::VarDecl(v) => {
-                if let Some(Expr::Closure { params, captured_vars, capture_mode, body, .. }) = &v.value {
+                if let Some(Expr::Closure { params, captured_vars, body, .. }) = &v.value {
                     let captured = self.closure_captures(params, captured_vars, body);
                     let mut cap_regs = Vec::new();
                     let mut cap_types = Vec::new();
@@ -594,10 +594,7 @@ impl LirEmitter {
                         cap_regs.push(reg);
                         cap_types.push(ty);
                     }
-                    let all_move = captured_vars.iter().all(|(_, mode)| *mode == CaptureMode::Move);
-                    let use_env = !captured.is_empty()
-                        && *capture_mode == CaptureMode::Move
-                        && all_move;
+                    let use_env = !captured.is_empty();
                     let info = self.lower_closure(
                         params,
                         &captured,
@@ -1648,8 +1645,7 @@ impl LirEmitter {
                 // Owned captures: build a tagged heap environment, the same
                 // representation as a closure variable.
                 let captured = self.closure_captures(params, captured_vars, body);
-                let all_move = captured_vars.iter().all(|(_, mode)| *mode == CaptureMode::Move);
-                if *capture_mode == CaptureMode::Move && all_move {
+                if !captured.is_empty() {
                     let mut cap_regs = Vec::new();
                     let mut cap_types = Vec::new();
                     for var in &captured {
@@ -2320,7 +2316,7 @@ mod tests {
     }
 
     /// Regression: a closure capturing a host-function parameter must capture
-    /// it as a leading argument, and statements after the closure declaration
+    /// it through its environment, and statements after the closure declaration
     /// must stay in the host function instead of being swallowed by it.
     #[test]
     fn closure_capturing_parameter_keeps_host_body() {
@@ -2337,7 +2333,7 @@ function main() returns Unit:
 
         // The host function keeps its own body and return value.
         let foo_section = lir.split("fn foo").nth(1).expect("foo emitted");
-        let foo_section = foo_section.split("fn ").next().unwrap();
+        let foo_section = foo_section.split("fn main").next().unwrap();
         assert!(
             foo_section.contains("call"),
             "foo body was swallowed by the closure:\n{}",
@@ -2349,12 +2345,12 @@ function main() returns Unit:
             lir
         );
 
-        // The closure takes the captured parameter as cap0 and references
-        // its own parameter through the canonical symbol.
-        let closure = lir.split("fn __closure_1").nth(1).expect("closure emitted");
-        assert!(closure.contains("cap0"), "captured parameter missing:\n{}", lir);
-        assert!(closure.contains("symbol_2"), "parameter symbol missing:\n{}", lir);
-        assert!(!closure.contains("%n"), "raw uncanonical name leaked:\n{}", lir);
+        // The closure receives its captured parameter through the environment
+        // and references its own parameter through the canonical symbol.
+        assert!(lir.contains("__closure_env"), "environment parameter missing:\n{}", lir);
+        assert!(lir.contains("load.env"), "capture load missing:\n{}", lir);
+        assert!(lir.contains("symbol_2"), "parameter symbol missing:\n{}", lir);
+        assert!(!lir.contains("%n"), "raw uncanonical name leaked:\n{}", lir);
     }
 
     fn main_body(src: &str) -> Block {

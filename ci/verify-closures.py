@@ -46,6 +46,60 @@ function main() returns Unit:
     return ()
 """
 
+LOGGER = """#lingua: EN
+function with_logger(log: function<(string)> returns unit) returns unit:
+    log("hello")
+    return ()
+
+function main() returns Unit:
+    var prefix = "app"
+    with_logger(|message: string| {
+        print(prefix)
+        print(message)
+    })
+    return ()
+"""
+
+STORED_CLOSURE = """#lingua: EN
+struct Stored:
+    f: function<(string)> returns unit
+
+function store_it(log: function<(string)> returns unit) returns Stored:
+    return Stored { f: log }
+
+function main() returns Unit:
+    var prefix = "app"
+    var s = store_it(|message: string| {
+        print(prefix)
+        print(message)
+    })
+    return ()
+"""
+
+
+def run_temp(backend: str, name: str, source: str, expected: list) -> list:
+    with tempfile.TemporaryDirectory(prefix="lo-closure-") as tmp:
+        path = Path(tmp) / f"{name}.lo"
+        path.write_text(source, encoding="utf-8")
+        args = [str(LOC), "run"]
+        if backend != "c":
+            args += ["--backend", backend]
+        args.append(str(path))
+        result = subprocess.run(
+            args,
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    if result.returncode != 0:
+        return [f"{name}/{backend}: loc run failed ({result.returncode}): {result.stderr.strip()}"]
+    lines = [line for line in result.stdout.splitlines() if line.strip()]
+    if lines != expected:
+        return [f"{name}/{backend}: expected {expected}, got {lines}"]
+    return []
+
 
 def reject(name: str, source: str, expected: str) -> list:
     """The program must be rejected with an error containing `expected`."""
@@ -95,7 +149,10 @@ def main() -> int:
     errors = []
     for backend in ("c", "llvm", "x86_64"):
         errors += run(backend)
+        # A borrowing closure is allowed when the callee only calls it.
+        errors += run_temp(backend, "logger", LOGGER, ["app", "hello"])
     errors += reject("aggregate_escape", AGGREGATE_ESCAPE, "T0204")
+    errors += reject("stored_closure", STORED_CLOSURE, "M0206")
     errors += reject("indirect_effect", INDIRECT_EFFECT, "E0501")
     if errors:
         print("FAIL: escaping closures")

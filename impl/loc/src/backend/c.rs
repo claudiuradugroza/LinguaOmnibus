@@ -1533,6 +1533,9 @@ impl CBackend {
             "call" => {
                 return self.emit_call(None, instr, ctx);
             }
+            "call.indirect" => {
+                return self.emit_call(None, instr, ctx);
+            }
             "effect.enter" | "effect.exit" => {
                 // Quantum effect scopes are compile-time markers; the
                 // deterministic simulator tracks allocated qubits itself.

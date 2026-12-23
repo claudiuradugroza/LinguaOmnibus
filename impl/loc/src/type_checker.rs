@@ -43,6 +43,11 @@ pub struct TypeChecker {
     closure_vars: std::collections::HashMap<String, Vec<String>>,
     /// Variable name -> all captures (name, mode) of the closure it holds.
     closure_captures: std::collections::HashMap<String, Vec<(String, CaptureMode)>>,
+    /// Function name -> declaration (for call-only parameter analysis).
+    function_bodies: std::collections::HashMap<String, FunctionDecl>,
+    /// Memoized "parameter is only called, never stored/returned".
+    call_only_cache: std::collections::HashMap<(String, usize), bool>,
+    call_only_visiting: std::collections::HashSet<(String, usize)>,
 }
 
 /// Kind of an active borrow on a variable.
@@ -96,6 +101,9 @@ impl TypeChecker {
             implemented: std::collections::HashMap::new(),
             closure_vars: std::collections::HashMap::new(),
             closure_captures: std::collections::HashMap::new(),
+            function_bodies: std::collections::HashMap::new(),
+            call_only_cache: std::collections::HashMap::new(),
+            call_only_visiting: std::collections::HashSet::new(),
         }
     }
 
@@ -125,6 +133,7 @@ impl TypeChecker {
                 let params: Vec<Type> = f.params.iter().map(|p| p.ty.clone()).collect();
                 let ret = f.return_type.clone().unwrap_or(Type::Unit);
                 self.functions.insert(f.name.clone(), (params, ret, f.effects.clone()));
+                self.function_bodies.insert(f.name.clone(), f.clone());
                 if !f.type_params.is_empty() {
                     self.generic_params.insert(f.name.clone(), f.type_params.clone());
                 }
@@ -819,6 +828,131 @@ impl TypeChecker {
         ret
     }
 
+    /// True when the function's parameter `index` is only ever used as the
+    /// callee of a direct call inside the body (so a borrowed closure passed
+    /// there cannot outlive the call).
+    fn param_is_call_only(&mut self, fn_name: &str, index: usize) -> bool {
+        let key = (fn_name.to_string(), index);
+        if let Some(value) = self.call_only_cache.get(&key) {
+            return *value;
+        }
+        if !self.call_only_visiting.insert(key.clone()) {
+            return false; // recursive use: not provably call-only
+        }
+        let result = self
+            .function_bodies
+            .get(fn_name)
+            .cloned()
+            .and_then(|decl| {
+                decl.params
+                    .get(index)
+                    .map(|param| (decl.body, param.name.clone()))
+            })
+            .map(|(body, name)| !self.block_escapes_param(&body, &name))
+            .unwrap_or(false);
+        self.call_only_visiting.remove(&key);
+        self.call_only_cache.insert(key, result);
+        result
+    }
+
+    fn block_escapes_param(&self, block: &Block, param: &str) -> bool {
+        block
+            .statements
+            .iter()
+            .any(|stmt| self.stmt_escapes_param(stmt, param))
+    }
+
+    fn stmt_escapes_param(&self, stmt: &Statement, param: &str) -> bool {
+        match stmt {
+            Statement::VarDecl(v) => v
+                .value
+                .as_ref()
+                .map_or(false, |e| self.expr_escapes_param(e, param)),
+            Statement::ConstDecl(c) => self.expr_escapes_param(&c.value, param),
+            Statement::ExprStmt(e, _) => self.expr_escapes_param(e, param),
+            Statement::ReturnStmt(r) => r
+                .value
+                .as_ref()
+                .map_or(false, |e| self.expr_escapes_param(e, param)),
+            Statement::IfStmt(i) => {
+                self.expr_escapes_param(&i.cond, param)
+                    || self.block_escapes_param(&i.then_block, param)
+                    || i.else_block
+                        .as_ref()
+                        .map_or(false, |b| self.block_escapes_param(b, param))
+            }
+            Statement::WhileStmt(w) => {
+                self.expr_escapes_param(&w.cond, param)
+                    || self.block_escapes_param(&w.body, param)
+            }
+            Statement::ForStmt(f) => {
+                self.expr_escapes_param(&f.iterable, param)
+                    || self.block_escapes_param(&f.body, param)
+            }
+            Statement::MatchStmt(m) => {
+                self.expr_escapes_param(&m.expr, param)
+                    || m.arms
+                        .iter()
+                        .any(|arm| self.block_escapes_param(&arm.body, param))
+            }
+            Statement::QuantumBlock(b) => self.block_escapes_param(b, param),
+            Statement::BreakStmt(_) | Statement::ContinueStmt(_) | Statement::AsmStmt(_, _) => {
+                false
+            }
+        }
+    }
+
+    /// Any use of the parameter other than as a directly-called callee is an
+    /// escape (returned, stored, passed as an argument, captured, ...).
+    fn expr_escapes_param(&self, expr: &Expr, param: &str) -> bool {
+        match expr {
+            Expr::Ident(name, _) => name == param,
+            Expr::Literal(_, _) => false,
+            Expr::BinaryOp { left, right, .. } => {
+                self.expr_escapes_param(left, param) || self.expr_escapes_param(right, param)
+            }
+            Expr::UnaryOp { operand, .. } => self.expr_escapes_param(operand, param),
+            Expr::Borrow { operand, .. } => self.expr_escapes_param(operand, param),
+            Expr::Assign { target, value, .. } => {
+                self.expr_escapes_param(target, param) || self.expr_escapes_param(value, param)
+            }
+            Expr::Call { callee, args, .. } => {
+                let callee_is_param =
+                    matches!(callee.as_ref(), Expr::Ident(name, _) if name == param);
+                (!callee_is_param && self.expr_escapes_param(callee, param))
+                    || args.iter().any(|arg| self.expr_escapes_param(arg, param))
+            }
+            Expr::MethodCall { object, args, .. } => {
+                self.expr_escapes_param(object, param)
+                    || args.iter().any(|a| self.expr_escapes_param(a, param))
+            }
+            Expr::FieldAccess { object, .. } => self.expr_escapes_param(object, param),
+            Expr::Index { object, index, .. } => {
+                self.expr_escapes_param(object, param) || self.expr_escapes_param(index, param)
+            }
+            Expr::StructLit { fields, .. } => fields
+                .iter()
+                .any(|(_, value)| self.expr_escapes_param(value, param)),
+            Expr::ArrayLit { elements, .. }
+            | Expr::VecLit { elements, .. }
+            | Expr::TupleLit { elements, .. } => elements
+                .iter()
+                .any(|element| self.expr_escapes_param(element, param)),
+            Expr::IfExpr { cond, then, else_, .. } => {
+                self.expr_escapes_param(cond, param)
+                    || self.expr_escapes_param(then, param)
+                    || self.expr_escapes_param(else_, param)
+            }
+            Expr::Block(block) => self.block_escapes_param(block, param),
+            Expr::Cast { expr, .. } => self.expr_escapes_param(expr, param),
+            // Capturing the parameter in another closure is an escape.
+            Expr::Closure { body, .. } => self.block_escapes_param(body, param),
+            Expr::AwaitExpr { operand, .. } => self.expr_escapes_param(operand, param),
+            Expr::SpawnExpr { closure, .. } => self.expr_escapes_param(closure, param),
+            Expr::Try { operand, .. } => self.expr_escapes_param(operand, param),
+        }
+    }
+
     /// Captures stored in a closure that escapes its scope: borrowing a local
     /// is always invalid, and a moved value must be `'static`.
     fn check_escaping_captures(&mut self, captures: &[(String, CaptureMode)]) {
@@ -1472,6 +1606,16 @@ impl TypeChecker {
                     // Check args and ownership
                     for (i, arg) in args.iter().enumerate() {
                         if i < params.len() {
+                            // A borrowing closure may only be passed where the
+                            // callee uses the parameter as a call and never
+                            // stores or returns it.
+                            if matches!(params[i], Type::Function(_, _, _))
+                                && matches!(&arg_types[i], Type::Path(p) if p == "closure")
+                                && !self.param_is_call_only(&name, i)
+                            {
+                                self.errors
+                                    .push(LocError::EscapingClosure { binding: name.clone() });
+                            }
                             // Ownership: if arg is a variable passed by value to a non-Copy type, mark as moved
                             if let Expr::Ident(var_name, _) = arg {
                                 if !is_copy_type(&params[i]) {
