@@ -2468,7 +2468,7 @@ fn root_lines(
                 root_lines(&format!("{name}[{index}]"), elem, structs, out);
             }
         }
-        CType::I64 | CType::Opaque | CType::Simd(_, _) => {
+        CType::Opaque | CType::Simd(_, _) => {
             out.push_str(&format!(
                 "    lo_gc_root_add(&{name}, sizeof({name}));\n"
             ));

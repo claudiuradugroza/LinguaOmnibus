@@ -287,6 +287,7 @@ constants; x86_64 emits them in `.rodata`.
 
 Further precision work: the C backend registers array elements individually
 and chooses the option/result box descriptor from the payload type (pointer vs
-leaf); LLVM registers every alloca region as a root, fixing previously
-unrooted array contents. Integer (`i64`) slots remain conservative because
-their representation can carry boxed values depending on the backend.
+leaf); LLVM registers every alloca element with its descriptor (nested arrays
+included), and x86_64 registers array elements individually. Plain `i64` slots
+are no longer registered in the C backend; LLVM and x86_64 keep them
+conservative because their representation can carry boxed values.

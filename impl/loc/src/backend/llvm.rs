@@ -3096,6 +3096,60 @@ fn emit_root_register(out: &mut String, name: &str, ty: &LlTy) {
     }
 }
 
+/// Register the memory behind an alloca with per-element descriptors.
+/// `ptr` is an SSA name of type `ty*`.
+fn emit_region_roots(
+    out: &mut String,
+    ptr: &str,
+    ty: &LlTy,
+    unique: &str,
+    counter: &mut usize,
+) {
+    match ty {
+        LlTy::Str | LlTy::Ptr(_) | LlTy::Fn(_, _) => {
+            let cast = format!("{unique}_root{}", *counter);
+            *counter += 1;
+            out.push_str(&format!(
+                "  %{} = bitcast {}* %{} to i8*\n",
+                cast,
+                ty.ir(),
+                ptr
+            ));
+            out.push_str(&format!(
+                "  call void @lo_gc_root_add_typed(i8* %{}, i32 1)\n",
+                cast
+            ));
+        }
+        LlTy::I64 => {
+            let cast = format!("{unique}_root{}", *counter);
+            *counter += 1;
+            out.push_str(&format!("  %{} = bitcast i64* %{} to i8*\n", cast, ptr));
+            out.push_str(&format!(
+                "  call void @lo_gc_root_add(i8* %{}, i64 8)\n",
+                cast
+            ));
+        }
+        LlTy::Array(elem, len) => {
+            for index in 0..*len {
+                let elem_ptr = format!("{unique}_root{}", *counter);
+                *counter += 1;
+                out.push_str(&format!(
+                    "  %{} = getelementptr [{} x {}], [{} x {}]* %{}, i64 0, i64 {}\n",
+                    elem_ptr,
+                    (*len).max(1),
+                    elem.ir(),
+                    (*len).max(1),
+                    elem.ir(),
+                    ptr,
+                    index
+                ));
+                emit_region_roots(out, &elem_ptr, elem, unique, counter);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Update the root slots after every definition and pop the root frame before
 /// each return.
 fn instrument_llvm_roots(
@@ -3120,18 +3174,12 @@ fn instrument_llvm_roots(
                 if let (Some(index), Some(ty)) = (slots.get(name), values.get(name)) {
                     emit_root_store(&mut out, *index, array, name, ty);
                     emit_root_register(&mut out, name, ty);
-                    // The alloca's memory (array elements, spilled structs) is
-                    // not an SSA value: register its region conservatively.
+                    // The alloca's memory is not an SSA value: register its
+                    // region with precise per-element maps.
                     if trimmed.contains(" = alloca ") {
                         if let LlTy::Ptr(inner) = ty {
-                            out.push_str(&format!(
-                                "  %lo_alloca_{name} = bitcast {} %{name} to i8*\n",
-                                ty.ir()
-                            ));
-                            out.push_str(&format!(
-                                "  call void @lo_gc_root_add(i8* %lo_alloca_{name}, i64 {})\n",
-                                inner.byte_size()
-                            ));
+                            let mut counter = 0usize;
+                            emit_region_roots(&mut out, name, inner, name, &mut counter);
                         }
                     }
                 }
@@ -3179,18 +3227,18 @@ mod tests {
         let mut alloca_values = HashMap::new();
         alloca_values.insert(
             "r1".to_string(),
-            LlTy::Ptr(Box::new(LlTy::Array(Box::new(LlTy::I32), 4))),
+            LlTy::Ptr(Box::new(LlTy::Array(Box::new(LlTy::Str), 4))),
         );
-        let alloca_slots = collect_root_slots(&sig, &["%r1 = alloca [4 x i32]", "}"]);
+        let alloca_slots = collect_root_slots(&sig, &["%r1 = alloca [4 x i8*]", "}"]);
         let alloca_array = alloca_slots.len();
         let alloca_body = instrument_llvm_roots(
-            "  %r1 = alloca [4 x i32]\n  ret void\n",
+            "  %r1 = alloca [4 x i8*]\n  ret void\n",
             &alloca_values,
             &alloca_slots,
             alloca_array,
         );
-        assert!(alloca_body.contains("call void @lo_gc_root_add(i8*"));
-        assert!(alloca_body.contains("i64 16"));
+        assert_eq!(alloca_body.matches("getelementptr [4 x i8*]").count(), 4);
+        assert!(!alloca_body.contains("i64 16"));
     }
 
     #[test]

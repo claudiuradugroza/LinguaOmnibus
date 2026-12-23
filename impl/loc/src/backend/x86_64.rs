@@ -1511,10 +1511,21 @@ fn frame_root_registrations(st: &FnState) -> String {
     let mut arrays: Vec<&ArrayInfo> = st.array_info.values().collect();
     arrays.sort_by_key(|info| info.base_slot);
     for info in arrays {
-        if matches!(info.elem_ty, XTy::Str | XTy::Ptr | XTy::Int | XTy::Unknown) {
-            out.push_str(&format!("    lea {}, {}\n", ARG_REGS[0], mem(info.base_slot)));
-            out.push_str(&format!("    mov {}, {}\n", ARG_REGS[1], info.len * 8));
-            out.push_str("    call lo_gc_root_add\n");
+        for index in 0..info.len {
+            let slot = info.base_slot + index as i32 * 8;
+            match info.elem_ty {
+                XTy::Str | XTy::Ptr => {
+                    out.push_str(&format!("    lea {}, {}\n", ARG_REGS[0], mem(slot)));
+                    out.push_str(&format!("    mov {}, 1\n", ARG_REGS[1]));
+                    out.push_str("    call lo_gc_root_add_typed\n");
+                }
+                XTy::Int | XTy::Unknown => {
+                    out.push_str(&format!("    lea {}, {}\n", ARG_REGS[0], mem(slot)));
+                    out.push_str(&format!("    mov {}, 8\n", ARG_REGS[1]));
+                    out.push_str("    call lo_gc_root_add\n");
+                }
+                _ => {}
+            }
         }
     }
     out
