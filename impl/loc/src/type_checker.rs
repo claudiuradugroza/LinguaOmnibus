@@ -1542,6 +1542,35 @@ impl TypeChecker {
                         return Type::Int32;
                     }
                 }
+                // Map::new() and Map methods on variables.
+                if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
+                    if field == "new"
+                        && matches!(object.as_ref(), Expr::Ident(n, _) if n == "Map")
+                    {
+                        return Type::Map(Box::new(Type::String), Box::new(Type::String));
+                    }
+                    if let Expr::Ident(obj_name, _) = object.as_ref() {
+                        let object_ty = self
+                            .env
+                            .iter()
+                            .rev()
+                            .find_map(|scope| scope.get(obj_name))
+                            .map(|(ty, _)| ty.clone());
+                        if let Some(Type::Map(_, value_ty)) = object_ty {
+                            for arg in args {
+                                let _ = self.infer_expr(arg);
+                            }
+                            return match field.as_str() {
+                                "insert" => Type::Unit,
+                                "get" => *value_ty,
+                                "contains" | "has" => Type::Bool,
+                                "len" => Type::Int32,
+                                "remove" => Type::Bool,
+                                _ => Type::Int32,
+                            };
+                        }
+                    }
+                }
                 let name = if let Expr::Ident(n, _) = callee.as_ref() {
                     n.clone()
                 } else {

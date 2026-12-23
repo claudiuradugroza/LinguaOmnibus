@@ -1182,6 +1182,24 @@ impl LirEmitter {
                 }
             }
             Expr::Call { callee, args, .. } => {
+                if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
+                    if field == "new"
+                        && matches!(object.as_ref(), Expr::Ident(n, _) if n == "Map")
+                    {
+                        return Type::Map(Box::new(Type::String), Box::new(Type::String));
+                    }
+                    if let Expr::Ident(obj, _) = object.as_ref() {
+                        if let Some(Type::Map(_, value)) = self.var_types.get(obj) {
+                            return match field.as_str() {
+                                "insert" => Type::Unit,
+                                "get" => (**value).clone(),
+                                "contains" | "has" | "remove" => Type::Bool,
+                                "len" => Type::Int32,
+                                _ => Type::Int32,
+                            };
+                        }
+                    }
+                }
                 if let Expr::Ident(name, _) = callee.as_ref() {
                     if let Some(Type::Function(_, ret, _)) = self.var_types.get(name) {
                         return (**ret).clone();
@@ -1512,6 +1530,60 @@ impl LirEmitter {
                         let reg = self.new_reg();
                         self.output.push_str(&format!("    {} = join_thread {}\n", reg, obj));
                         return reg;
+                    }
+                }
+                // Map::new() and Map methods on variables.
+                if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
+                    if field == "new"
+                        && matches!(object.as_ref(), Expr::Ident(n, _) if n == "Map")
+                    {
+                        let reg = self.new_reg();
+                        self.output.push_str(&format!("    {} = map.new\n", reg));
+                        return reg;
+                    }
+                    if let Expr::Ident(obj_name, _) = object.as_ref() {
+                        if matches!(self.var_types.get(obj_name), Some(Type::Map(_, _))) {
+                            let map_reg = self.emit_expr(object);
+                            let arg_regs: Vec<String> =
+                                args.iter().map(|a| self.emit_expr(a)).collect();
+                            let reg = self.new_reg();
+                            match field.as_str() {
+                                "insert" => {
+                                    self.output.push_str(&format!(
+                                        "    map.set {}, {}\n",
+                                        map_reg,
+                                        arg_regs.join(", ")
+                                    ));
+                                    self.output.push_str(&format!("    {} = const.int 0\n", reg));
+                                }
+                                "get" => self.output.push_str(&format!(
+                                    "    {} = map.get {}, {}\n",
+                                    reg,
+                                    map_reg,
+                                    arg_regs.join(", ")
+                                )),
+                                "contains" | "has" => self.output.push_str(&format!(
+                                    "    {} = map.has {}, {}\n",
+                                    reg,
+                                    map_reg,
+                                    arg_regs.join(", ")
+                                )),
+                                "len" => self.output.push_str(&format!(
+                                    "    {} = map.len {}\n",
+                                    reg, map_reg
+                                )),
+                                "remove" => self.output.push_str(&format!(
+                                    "    {} = map.remove {}, {}\n",
+                                    reg,
+                                    map_reg,
+                                    arg_regs.join(", ")
+                                )),
+                                _ => self
+                                    .output
+                                    .push_str(&format!("    {} = const.int 0\n", reg)),
+                            }
+                            return reg;
+                        }
                     }
                 }
                 if let Expr::Ident(name, _) = callee.as_ref() {

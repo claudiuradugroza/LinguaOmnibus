@@ -99,17 +99,8 @@ fn resolve_module(path: &str, repo_root: &Path, entry_dir: &Path) -> Vec<PathBuf
     if segments.is_empty() {
         return Vec::new();
     }
-    // std.<name> -> stdlib/<name>/<name>.lo
-    if segments[0] == "std" && segments.len() >= 2 {
-        let name = segments[1];
-        let candidate = repo_root
-            .join("stdlib")
-            .join(name)
-            .join(format!("{}.lo", name));
-        if candidate.exists() {
-            return vec![candidate];
-        }
-    }
+    // std.* stays a namespace marker: std modules are compiler builtins
+    // (SPEC-10 Q3), not source files to merge.
     // <package> -> packages/<package>/src/**/*.lo (or vendor/)
     let package = segments[0];
     for base in [repo_root.join("packages"), repo_root.join("vendor")] {

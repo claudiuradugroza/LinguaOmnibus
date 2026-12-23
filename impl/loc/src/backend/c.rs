@@ -319,6 +319,8 @@ enum CType {
     Struct(String),
     /// First-class function value (TYPE-017): a code pointer.
     Function(Vec<CType>, Box<CType>),
+    /// Map<K, V>: a GC-managed handle (string keys, 8-byte values).
+    Map(Box<CType>, Box<CType>),
 }
 
 #[derive(Clone, Debug)]
@@ -370,6 +372,8 @@ impl CBackend {
         );
         header.push_str(QUANTUM_RUNTIME_C);
         header.push_str(GC_RUNTIME_C);
+        header.push_str(include_str!("../../../../stdlib/core/map_kernels.c"));
+        header.push('\n');
         // Strings and I/O buffers are leaf objects (no pointers inside).
         header.push_str("#define malloc(size) lo_alloc_typed((size), 8, LO_MAP_LEAF)\n");
         header.push_str(STRING_RUNTIME_C);
@@ -777,6 +781,89 @@ impl CBackend {
                     return Ok(format!(
                         "    int64_t {} = {} & ~(int64_t)1;",
                         lhs, src
+                    ));
+                }
+                "map.new" => {
+                    ctx.values.insert(
+                        lhs.clone(),
+                        CType::Map(Box::new(CType::Str), Box::new(CType::Str)),
+                    );
+                    return Ok(format!("    int64_t {} = lo_map_new();", lhs));
+                }
+                "map.get" => {
+                    let args = split_args(rhs["map.get".len()..].trim());
+                    if args.len() != 2 {
+                        return Err(BackendError::ParseError(format!(
+                            "malformed map.get: {}",
+                            instr
+                        )));
+                    }
+                    let map = self.sanitize_reg(args[0]);
+                    let key = self.sanitize_reg(args[1]);
+                    let value_ty = match ctx.values.get(&map) {
+                        Some(CType::Map(_, value)) => (**value).clone(),
+                        _ => CType::I64,
+                    };
+                    let raw = format!("lo_map_get({}, {})", map, key);
+                    let code = match &value_ty {
+                        CType::Str => {
+                            format!("    const char* {} = (const char*)(intptr_t){};", lhs, raw)
+                        }
+                        CType::Ptr(inner) => format!(
+                            "    {}* {} = ({}*)(intptr_t){};",
+                            c_type_name(inner),
+                            lhs,
+                            c_type_name(inner),
+                            raw
+                        ),
+                        CType::I32 => format!("    int32_t {} = (int32_t){};", lhs, raw),
+                        CType::Bool => format!("    int {} = (int){};", lhs, raw),
+                        CType::Char => format!("    int32_t {} = (int32_t){};", lhs, raw),
+                        CType::U8 => format!("    uint8_t {} = (uint8_t){};", lhs, raw),
+                        CType::F64 => format!(
+                            "    {{ int64_t _w = {}; double {}; memcpy(&{}, &_w, 8); }}",
+                            raw, lhs, lhs
+                        ),
+                        _ => format!("    int64_t {} = {};", lhs, raw),
+                    };
+                    ctx.values.insert(lhs.clone(), value_ty);
+                    return Ok(code);
+                }
+                "map.has" => {
+                    let args = split_args(rhs["map.has".len()..].trim());
+                    if args.len() != 2 {
+                        return Err(BackendError::ParseError(format!(
+                            "malformed map.has: {}",
+                            instr
+                        )));
+                    }
+                    let map = self.sanitize_reg(args[0]);
+                    let key = self.sanitize_reg(args[1]);
+                    ctx.values.insert(lhs.clone(), CType::Bool);
+                    return Ok(format!(
+                        "    int {} = lo_map_has({}, {});",
+                        lhs, map, key
+                    ));
+                }
+                "map.len" => {
+                    let map = self.sanitize_reg(rhs["map.len".len()..].trim());
+                    ctx.values.insert(lhs.clone(), CType::I32);
+                    return Ok(format!("    int32_t {} = lo_map_len({});", lhs, map));
+                }
+                "map.remove" => {
+                    let args = split_args(rhs["map.remove".len()..].trim());
+                    if args.len() != 2 {
+                        return Err(BackendError::ParseError(format!(
+                            "malformed map.remove: {}",
+                            instr
+                        )));
+                    }
+                    let map = self.sanitize_reg(args[0]);
+                    let key = self.sanitize_reg(args[1]);
+                    ctx.values.insert(lhs.clone(), CType::Bool);
+                    return Ok(format!(
+                        "    int {} = lo_map_remove({}, {});",
+                        lhs, map, key
                     ));
                 }
                 "const.null" => {
@@ -1462,6 +1549,36 @@ impl CBackend {
                 };
                 return Ok(code);
             }
+            "map.set" => {
+                let args = split_args(instr["map.set".len()..].trim());
+                if args.len() != 3 {
+                    return Err(BackendError::ParseError(format!(
+                        "malformed map.set: {}",
+                        instr
+                    )));
+                }
+                let map = self.sanitize_reg(args[0]);
+                let key = self.sanitize_reg(args[1]);
+                let value = self.sanitize_reg(args[2]);
+                let value_ty = ctx.values.get(&value).cloned().unwrap_or(CType::I64);
+                let code = match &value_ty {
+                    CType::F64 => format!(
+                        "    {{ int64_t _w; memcpy(&_w, &{}, 8); lo_map_set({}, {}, _w); }}",
+                        value, map, key
+                    ),
+                    CType::Str
+                    | CType::Ptr(_)
+                    | CType::Option(_)
+                    | CType::Result(_, _)
+                    | CType::Function(_, _)
+                    | CType::Map(_, _) => format!(
+                        "    lo_map_set({}, {}, (int64_t)(intptr_t){});",
+                        map, key, value
+                    ),
+                    _ => format!("    lo_map_set({}, {}, (int64_t){});", map, key, value),
+                };
+                return Ok(code);
+            }
             "store" => {
                 let args = split_args(instr["store".len()..].trim());
                 if args.len() >= 3 {
@@ -1933,6 +2050,12 @@ impl CBackend {
 
 fn parse_lir_type(raw: &str) -> CType {
     let t = raw.trim();
+    if let Some(inner) = t.strip_prefix("map<").and_then(|rest| rest.strip_suffix('>')) {
+        let parts = split_top_level(inner);
+        let key = parts.first().map(|p| parse_lir_type(p)).unwrap_or(CType::Str);
+        let value = parts.get(1).map(|p| parse_lir_type(p)).unwrap_or(CType::I64);
+        return CType::Map(Box::new(key), Box::new(value));
+    }
     if let Some(rest) = t.strip_prefix("fn(") {
         if let Some(close) = rest.find(") -> ") {
             let params = split_top_level(&rest[..close])
@@ -2057,6 +2180,7 @@ fn c_type_name(ty: &CType) -> String {
         CType::Option(_) | CType::Result(_, _) => "int64_t".into(),
         CType::Struct(name) => name.clone(),
         CType::Function(_, _) => "int64_t".into(),
+        CType::Map(_, _) => "int64_t".into(),
     }
 }
 
@@ -2107,6 +2231,7 @@ fn c_return_type(ty: &CType) -> &'static str {
         CType::Option(_) | CType::Result(_, _) => "int64_t",
         CType::Struct(_) => "void*",
         CType::Function(_, _) => "int64_t",
+        CType::Map(_, _) => "int64_t",
     }
 }
 
@@ -2189,6 +2314,7 @@ fn c_print_format(ty: &CType, name: &str) -> (String, String) {    match ty {
             ("%lld\\n".into(), format!("(long long){}", name))
         }
         CType::Function(_, _) => ("%p\\n".into(), format!("(void*){}", name)),
+        CType::Map(_, _) => ("%lld\\n".into(), format!("(long long){}", name)),
     }
 }
 
@@ -2459,7 +2585,7 @@ fn root_lines(
     out: &mut String,
 ) {
     match ty {
-        CType::Str | CType::Ptr(_) | CType::Option(_) | CType::Result(_, _) | CType::Function(_, _) => {
+        CType::Str | CType::Ptr(_) | CType::Option(_) | CType::Result(_, _) | CType::Function(_, _) | CType::Map(_, _) => {
             out.push_str(&format!(
                 "    lo_gc_root_add_typed(&{name}, LO_MAP_POINTER);\n"
             ));

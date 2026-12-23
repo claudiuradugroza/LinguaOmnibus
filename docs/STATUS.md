@@ -83,7 +83,7 @@ check requires `clang` as the assembler/linker driver.
 | SIMD (f32x4, i32x4, ...) | ⚠️ Partial | C backend: SSE/AVX intrinsics; LLVM backend: vector IR; x86_64 native: rejected explicitly |
 | FFI (extern function) | ⚠️ Partial | Declarations parsed/emitted; linking depends on symbols |
 | linguadb | ⚠️ Partial | Embedded persistent tables; WHERE; per-process ACID tx; no client-server |
-| stdlib | ⚠️ Partial | core, io, string (builtins incl. trim/index_of/substring/repeat/char_at/to_string/parse_int), db, quantum, profile |
+| stdlib | ⚠️ Partial | core, io, string (builtins incl. trim/index_of/substring/repeat/char_at/to_string/parse_int), db, quantum, profile, net; string-keyed Map runtime in the C backend |
 | security | ✅ Capability checking | SPEC-11; opt-in `--sandbox`; `lopm.toml` + CLI grants; no OS-level syscall sandbox |
 | LLM engine | ✅ Trainable transformer | Real decoder-only transformer in `packages/llm` (`transformer.c`): attention, LayerNorm, GELU, backprop, AdamW, sampling, weight save/load; legacy bigram model kept |
 | Hybrid quantum runtime | ✅ Functional | Deterministic state-vector simulator; measurement = most probable outcome |
