@@ -41,6 +41,8 @@ pub struct TypeChecker {
     /// Used to detect escaping closures (closures that outlive their captured
     /// variables by reference).
     closure_vars: std::collections::HashMap<String, Vec<String>>,
+    /// Variable name -> all captures (name, mode) of the closure it holds.
+    closure_captures: std::collections::HashMap<String, Vec<(String, CaptureMode)>>,
 }
 
 /// Kind of an active borrow on a variable.
@@ -93,6 +95,7 @@ impl TypeChecker {
             generic_params: std::collections::HashMap::new(),
             implemented: std::collections::HashMap::new(),
             closure_vars: std::collections::HashMap::new(),
+            closure_captures: std::collections::HashMap::new(),
         }
     }
 
@@ -543,6 +546,7 @@ impl TypeChecker {
                     if !borrowed.is_empty() {
                         self.closure_vars.insert(v.name.clone(), borrowed);
                     }
+                    self.closure_captures.insert(v.name.clone(), captures);
                 }
             }
         } else if let Some(ref ty) = v.ty {
@@ -693,38 +697,18 @@ impl TypeChecker {
                             }
                         }
                     }
-                    // Case 3: return closure that captures local borrows
-                    if let Expr::Closure { captured_vars, .. } = v {
-                        for (var_name, _) in captured_vars {
-                            if !self.current_params.iter().any(|p| p == var_name) {
-                                // Check if var_name is borrowed (has Ref/MutRef type)
-                                for scope in self.env.iter().rev() {
-                                    if let Some((ty, _)) = scope.get(var_name.as_str()) {
-                                        match ty {
-                                            Type::Ref(_) | Type::MutRef(_) => {
-                                                self.errors.push(LocError::ReturnLocalRef);
-                                            }
-                                            _ => {}
-                                        }
-                                        break;
-                                    }
-                                }
-                            }
-                        }
+                    // Case 3: returning a closure. Every capture that outlives
+                    // the return must be 'static (owned data, not a reference
+                    // to a local); borrowing captures are rejected too.
+                    if let Expr::Closure { params, captured_vars, capture_mode, body, .. } = v {
+                        let captures = self.closure_capture_modes(params, captured_vars, capture_mode, body);
+                        self.check_escaping_captures(&captures);
                     }
                     // Case 4: return closure variable that captures local borrows
                     // (e.g., `var r = |x| x + y; return r;` where y is local)
                     if let Expr::Ident(name, _) = v {
-                        if let Some(captured_vars) = self.closure_vars.get(name) {
-                            for var_name in captured_vars {
-                                if !self.current_params.iter().any(|p| p == var_name) {
-                                    // Check if var_name is still in scope (declared in current function)
-                                    if self.env.iter().rev().any(|scope| scope.contains_key(var_name.as_str())) {
-                                        self.errors.push(LocError::EscapingClosure { binding: name.clone() });
-                                        break;
-                                    }
-                                }
-                            }
+                        if let Some(captures) = self.closure_captures.get(name).cloned() {
+                            self.check_escaping_captures(&captures);
                         }
                     }
                     let vt = self.infer_expr(v);
@@ -833,6 +817,30 @@ impl TypeChecker {
         };
         self.env.pop();
         ret
+    }
+
+    /// Captures stored in a closure that escapes its scope: borrowing a local
+    /// is always invalid, and a moved value must be `'static`.
+    fn check_escaping_captures(&mut self, captures: &[(String, CaptureMode)]) {
+        for (var_name, mode) in captures {
+            if self.current_params.iter().any(|p| p == var_name) {
+                continue;
+            }
+            let Some((ty, _, is_global)) = self.lookup_binding(var_name) else {
+                continue;
+            };
+            if is_global {
+                continue;
+            }
+            let escapes = match mode {
+                CaptureMode::Move => !is_static_type(&ty, &self.structs),
+                CaptureMode::Shared | CaptureMode::Mutable => true,
+            };
+            if escapes {
+                self.errors
+                    .push(LocError::EscapingClosure { binding: var_name.clone() });
+            }
+        }
     }
 
     /// Find a binding in the scoped environment. The third value is true when

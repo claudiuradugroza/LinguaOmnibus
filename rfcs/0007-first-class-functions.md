@@ -248,3 +248,7 @@ owns all its captures can be returned and stored
 (`tests/conformance/eff/035/escaping_closure.lo`, C and x86_64). Borrowing
 closures keep the non-escaping direct-call path. LLVM does not yet lower the
 environment instructions.
+
+Escaping captures are checked: a returned closure must not borrow a local, and
+every moved capture must be `'static`
+(`tests/negative/041_escaping_closure_ref.lo`).
