@@ -1825,6 +1825,20 @@ impl TypeChecker {
                 Type::Int32
             },
             Expr::FieldAccess { object, field, .. } => {
+                // A dotted reference to a module function used as a value:
+                // `pons.with_logging`.
+                if let Expr::Ident(obj_name, _) = object.as_ref() {
+                    let is_local = self
+                        .env
+                        .iter()
+                        .rev()
+                        .any(|scope| scope.contains_key(obj_name));
+                    if obj_name.starts_with("KW_") || !is_local {
+                        if let Some((params, ret, effects)) = self.functions.get(field).cloned() {
+                            return Type::Function(params, Box::new(ret), effects);
+                        }
+                    }
+                }
                 let obj_ty = self.infer_expr(object);
                 if let Type::Path(name) = &obj_ty {
                     if let Some(fields) = self.structs.get(name) {

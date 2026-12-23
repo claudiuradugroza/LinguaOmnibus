@@ -1,5 +1,5 @@
 #lingua: EN
-// app.lo - App builder, routing and listen()
+// app.lo - App builder, routing, middleware and listen()
 //
 // Part of pons (RFC-0002).
 // Spec target: spec-0.1
@@ -18,9 +18,10 @@ extern function net_close(fd: int64) returns Unit
 // Public types
 // ─────────────────────────────────────────────────────────────
 
-/// The pons application.
+/// A pons request handler.
 pub struct App:
     routes: Map<String, function<(Request)> returns Response>
+    middleware: Map<String, function<(function<(Request)> returns Response)> returns function<(Request)> returns Response>
     default_lang: String
 
 /// A registered route.
@@ -30,13 +31,27 @@ pub struct Route:
     handler: String
 
 // ─────────────────────────────────────────────────────────────
+// Internal handlers
+// ─────────────────────────────────────────────────────────────
+
+function default_handler(req: Request) returns Response:
+    return Response { status: 404, body: "<h1>Not Found</h1>", headers: Map::new() }
+
+// ─────────────────────────────────────────────────────────────
 // Public functions
 // ─────────────────────────────────────────────────────────────
 
 /// Create a new application.
 pub function new_app() returns App:
     var routes = Map::new()
-    return App { routes: routes, default_lang: "en" }
+    var middleware = Map::new()
+    return App { routes: routes, middleware: middleware, default_lang: "en" }
+
+/// Add a middleware. Middleware runs in registration order around the handler.
+pub function use_middleware(app: App, mw: function<(function<(Request)> returns Response)> returns function<(Request)> returns Response) returns App:
+    var middleware = app.middleware
+    middleware.insert(to_string(middleware.len()), mw)
+    return app
 
 /// Register a GET route.
 pub function get(app: App, url: String, handler: function<(Request)> returns Response) returns App:
@@ -62,6 +77,36 @@ pub function delete(app: App, url: String, handler: function<(Request)> returns 
     routes.insert(concat("DELETE ", url), handler)
     return app
 
+/// Resolve one request against the routes and middleware.
+pub function dispatch(app: App, req: Request) returns Response:
+    var current = req
+    var handler = default_handler
+    var routes = app.routes
+    var index = 0
+    var matched = false
+    while index < routes.len():
+        var pattern = routes.key_at(index)
+        var space = index_of(pattern, " ")
+        var method = pattern
+        var route_path = pattern
+        if space >= 0 then:
+            method = substring(pattern, 0, space)
+            route_path = substring(pattern, space + 1, len(pattern) - space - 1)
+        if not matched then:
+            if method == current.method then:
+                if match_path(route_path, current.path) then:
+                    handler = routes.get(pattern)
+                    current.params = extract_params(route_path, current.path)
+                    matched = true
+        index = index + 1
+    var middleware = app.middleware
+    var mw_index = 0
+    while mw_index < middleware.len():
+        var mw = middleware.get(to_string(mw_index))
+        handler = mw(handler)
+        mw_index = mw_index + 1
+    return handler(current)
+
 /// Serve at most `limit` requests (used by tests and examples).
 pub function listen_n(app: App, port: int32, limit: int32) returns Unit with [IO, Network]:
     var server = net_listen(port)
@@ -74,13 +119,7 @@ pub function listen_n(app: App, port: int32, limit: int32) returns Unit with [IO
         var client = net_accept(server)
         if client >= 0 then:
             var raw = net_read(client)
-            var req = parse_request(raw)
-            var routes = app.routes
-            var key = concat(req.method, concat(" ", req.path))
-            var handler = routes.get(key)
-            var res = Response { status: 404, body: "<h1>Not Found</h1>", headers: Map::new() }
-            if handler != 0 then:
-                res = handler(req)
+            var res = dispatch(app, parse_request(raw))
             var http = to_http(res)
             var wrote = net_write(client, http)
             net_close(client)

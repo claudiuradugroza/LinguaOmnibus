@@ -1,6 +1,6 @@
 #lingua: EN
-// A real pons application: routing, sessions and middleware served by the
-// package's own App/listen implementation over TCP.
+// A real pons application: routing with path parameters, middleware,
+// sessions and JSON, served by the package's own App/listen over TCP.
 //
 // Run: loc run packages/pons/examples/app/main.lo
 // Then: curl http://127.0.0.1:8098/  (Cookie: pons.lang=ro for Romanian)
@@ -18,12 +18,22 @@ function index(req: Request) returns Response:
 function about(req: Request) returns Response:
     return pons.html("<h1>About pons</h1>")
 
+function hello(req: Request) returns Response:
+    var params = req.params
+    var name = params.get("name")
+    return pons.html(concat("<h1>Hello ", concat(pons.escape(name), "</h1>")))
+
+function api(req: Request) returns Response:
+    return pons.json(200, "{\"ok\": true}")
+
 function main() returns Unit with [IO, Network]:
     var app = pons.new_app()
-    var logged = pons.with_logging(index)
-    var decorated = pons.with_header(logged, "X-Pons", "app")
+    app = pons.use_middleware(app, pons.with_logging)
+    var decorated = pons.with_header(index, "X-Pons", "app")
     app = pons.get(app, "/", decorated)
     app = pons.get(app, "/about", about)
     app = pons.get(app, "/despre", about)
-    pons.listen_n(app, 8098, 3)
+    app = pons.get(app, "/hello/{name}", hello)
+    app = pons.get(app, "/api", api)
+    pons.listen_n(app, 8098, 5)
     return ()

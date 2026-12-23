@@ -10,20 +10,32 @@ fn type_from_lir_name(name: &str) -> Type {
         return Type::Map(Box::new(key), Box::new(value));
     }
     if let Some(rest) = name.strip_prefix("fn(") {
-        if let Some(close) = rest.find(") -> ") {
-            let params = split_type_list(&rest[..close])
-                .into_iter()
-                .map(type_from_lir_name)
-                .collect();
-            let ret = type_from_lir_name(&rest[close + 5..]);
-            return Type::Function(params, Box::new(ret), Vec::new());
+        let mut depth = 1i32;
+        let mut close = None;
+        for (index, ch) in rest.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(index);
+                        break;
+                    }
+                }
+                _ => {}
+            }
         }
-        if let Some(close) = rest.find(')') {
+        if let Some(close) = close {
             let params = split_type_list(&rest[..close])
                 .into_iter()
                 .map(type_from_lir_name)
                 .collect();
-            return Type::Function(params, Box::new(Type::Unit), Vec::new());
+            let after = rest[close + 1..].trim();
+            let ret = match after.strip_prefix("->") {
+                Some(ret) => type_from_lir_name(ret),
+                None => Type::Unit,
+            };
+            return Type::Function(params, Box::new(ret), Vec::new());
         }
     }
     if name.starts_with('[') && name.ends_with(']') {
@@ -1844,6 +1856,17 @@ impl LirEmitter {
                 slot
             }
             Expr::FieldAccess { object, field, .. } => {
+                // A dotted reference to a module function used as a value.
+                if let Expr::Ident(obj_name, _) = object.as_ref() {
+                    if obj_name.starts_with("KW_") || !self.var_map.contains_key(obj_name) {
+                        if self.fn_sigs.contains_key(field) {
+                            let reg = self.new_reg();
+                            self.output
+                                .push_str(&format!("    {} = const.fn {}\n", reg, field));
+                            return reg;
+                        }
+                    }
+                }
                 let obj = self.emit_expr(object);
                 let reg = self.new_reg();
                 let field_sym = self.canonical(&field);

@@ -2087,20 +2087,33 @@ fn parse_lir_type(raw: &str) -> CType {
         return CType::Map(Box::new(key), Box::new(value));
     }
     if let Some(rest) = t.strip_prefix("fn(") {
-        if let Some(close) = rest.find(") -> ") {
-            let params = split_top_level(&rest[..close])
-                .into_iter()
-                .map(parse_lir_type)
-                .collect();
-            let ret = parse_lir_type(&rest[close + 5..]);
-            return CType::Function(params, Box::new(ret));
+        // Find the matching ')' for the parameter list (types nest).
+        let mut depth = 1i32;
+        let mut close = None;
+        for (index, ch) in rest.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(index);
+                        break;
+                    }
+                }
+                _ => {}
+            }
         }
-        if let Some(close) = rest.find(')') {
+        if let Some(close) = close {
             let params = split_top_level(&rest[..close])
                 .into_iter()
                 .map(parse_lir_type)
                 .collect();
-            return CType::Function(params, Box::new(CType::Void));
+            let after = rest[close + 1..].trim();
+            let ret = match after.strip_prefix("->") {
+                Some(ret) => parse_lir_type(ret),
+                None => CType::Void,
+            };
+            return CType::Function(params, Box::new(ret));
         }
     }
     if t.starts_with('[') && t.ends_with(']') {

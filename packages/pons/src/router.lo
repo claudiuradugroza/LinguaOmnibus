@@ -69,6 +69,34 @@ function resolve_lang(accept_header: String, default_lang: String) returns Strin
         return default_lang
     return to_lower(first)
 
+/// Extract `{name}` segments from a matched path.
+pub function extract_params(pattern: String, path: String) returns Map<String, String>:
+    var params = Map::new()
+    var pattern_pos = 0
+    var path_pos = 0
+    while pattern_pos < len(pattern):
+        var pattern_rest = substring(pattern, pattern_pos, len(pattern) - pattern_pos)
+        var pattern_slash = index_of(pattern_rest, "/")
+        var pattern_seg = pattern_rest
+        if pattern_slash >= 0 then:
+            pattern_seg = substring(pattern_rest, 0, pattern_slash)
+            pattern_pos = pattern_pos + pattern_slash + 1
+        else:
+            pattern_pos = len(pattern)
+        var path_rest = substring(path, path_pos, len(path) - path_pos)
+        var path_slash = index_of(path_rest, "/")
+        var path_seg = path_rest
+        if path_slash >= 0 then:
+            path_seg = substring(path_rest, 0, path_slash)
+            path_pos = path_pos + path_slash + 1
+        else:
+            path_pos = len(path)
+        if len(pattern_seg) > 0 then:
+            if char_at(pattern_seg, 0) == 123 then:
+                var name = substring(pattern_seg, 1, len(pattern_seg) - 2)
+                params.insert(name, path_seg)
+    return params
+
 /// Handle 404 Not Found.
 function handle_404(req: String) returns Response:
     return Response { status: 404, body: "Not Found", headers: Map::new() }

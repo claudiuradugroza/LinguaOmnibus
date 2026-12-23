@@ -2552,20 +2552,32 @@ fn emit_default_ret(ret: &LlTy, ir: &mut String) {
 fn parse_ll_type(raw: &str) -> LlTy {
     let t = raw.trim();
     if let Some(rest) = t.strip_prefix("fn(") {
-        if let Some(close) = rest.find(") -> ") {
-            let params = split_top_level(&rest[..close])
-                .into_iter()
-                .map(parse_ll_type)
-                .collect();
-            let ret = parse_ll_type(&rest[close + 5..]);
-            return LlTy::Fn(params, Box::new(ret));
+        let mut depth = 1i32;
+        let mut close = None;
+        for (index, ch) in rest.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(index);
+                        break;
+                    }
+                }
+                _ => {}
+            }
         }
-        if let Some(close) = rest.find(')') {
+        if let Some(close) = close {
             let params = split_top_level(&rest[..close])
                 .into_iter()
                 .map(parse_ll_type)
                 .collect();
-            return LlTy::Fn(params, Box::new(LlTy::Void));
+            let after = rest[close + 1..].trim();
+            let ret = match after.strip_prefix("->") {
+                Some(ret) => parse_ll_type(ret),
+                None => LlTy::Void,
+            };
+            return LlTy::Fn(params, Box::new(ret));
         }
     }
     if t.starts_with('[') && t.ends_with(']') {

@@ -26,7 +26,3 @@ pub struct AppError:
 /// Render HTML response.
 pub function html(content: String) returns Response:
     return Response { status: 200, body: content, headers: Map::new() }
-
-/// Render JSON response.
-pub function json(status: int32, body: String) returns Response:
-    return Response { status: status, body: body, headers: Map::new() }

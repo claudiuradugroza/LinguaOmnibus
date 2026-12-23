@@ -40,6 +40,8 @@ def main() -> int:
         english, english_headers = fetch("/")
         romanian, _ = fetch("/", cookie="pons.lang=ro")
         about, about_headers = fetch("/about")
+        hello, _ = fetch("/hello/Ana")
+        api, api_headers = fetch("/api")
         code = process.wait(timeout=30)
         errors = []
         if "Hello from pons" not in english:
@@ -48,6 +50,10 @@ def main() -> int:
             errors.append(f"expected the Romanian home page, got {romanian!r}")
         if "About pons" not in about:
             errors.append(f"expected the about page, got {about!r}")
+        if "Hello Ana" not in hello:
+            errors.append(f"expected the path parameter to be routed, got {hello!r}")
+        if "application/json" not in (api_headers.get("Content-Type") or ""):
+            errors.append(f"expected a JSON content type, got {api_headers}")
         if english_headers.get("X-Pons") != "app":
             errors.append(f"missing X-Pons middleware header: {english_headers}")
         if "pons.seen=1" not in (english_headers.get("Set-Cookie") or ""):

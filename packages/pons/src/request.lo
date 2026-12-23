@@ -18,6 +18,7 @@ pub struct Request:
     headers: Map<String, String>
     body: String
     query: Map<String, String>
+    params: Map<String, String>
 
 // ─────────────────────────────────────────────────────────────
 // Internal helpers
@@ -120,7 +121,7 @@ pub function parse_request(raw: String) returns Request:
         if body_pos <= len(raw) then:
             body = substring(raw, body_pos, len(raw) - body_pos)
 
-    return Request { method: to_upper(method), path: path, headers: parse_headers(headers_text), body: body, query: parse_query(query_text) }
+    return Request { method: to_upper(method), path: path, headers: parse_headers(headers_text), body: body, query: parse_query(query_text), params: Map::new() }
 
 /// Get a header value (case-insensitive name).
 pub function get_header(req: Request, name: String) returns String:
@@ -134,6 +135,14 @@ pub function get_header(req: Request, name: String) returns String:
 pub function get_query(req: Request, name: String) returns String:
     var query = req.query
     var value = query.get(name)
+    if len(value) == 0 then:
+        return ""
+    return value
+
+/// Get a path parameter (`/users/{id}` -> "id").
+pub function path_param(req: Request, name: String) returns String:
+    var params = req.params
+    var value = params.get(name)
     if len(value) == 0 then:
         return ""
     return value
