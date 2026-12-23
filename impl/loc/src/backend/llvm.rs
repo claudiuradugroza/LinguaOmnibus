@@ -992,7 +992,13 @@ impl<'a> FnGen<'a> {
                     self.values.insert(lhs, closure_ty);
                 }
                 "alloc.env" => {
-                    let n: usize = rhs["alloc.env".len()..].trim().parse().unwrap_or(0);
+                    let n: usize = rhs["alloc.env".len()..]
+                        .trim()
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("0")
+                        .parse()
+                        .unwrap_or(0);
                     let tmp = self.fresh();
                     out.push_str(&format!(
                         "  %{} = call i8* @lo_alloc(i64 {}, i64 8)\n",

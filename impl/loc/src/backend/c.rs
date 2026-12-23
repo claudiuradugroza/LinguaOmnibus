@@ -336,6 +336,8 @@ struct GenCtx {
     current_ret: Option<CType>,
     // Struct type declarations: name -> [(field_name, c_type), ...]
     struct_types: HashMap<String, Vec<(String, CType)>>,
+    /// Unique ids for environment descriptor definitions.
+    env_map_counter: usize,
 }
 
 #[allow(unused_variables)]
@@ -731,13 +733,36 @@ impl CBackend {
                     ));
                 }
                 "alloc.env" => {
-                    // Environment record for a lowered closure: n words.
-                    let n: usize = rhs["alloc.env".len()..].trim().parse().unwrap_or(0);
+                    // Environment record: n words, word 0 is the code pointer
+                    // and word 1+i is capture i. The mask says which capture
+                    // words can hold GC pointers.
+                    let rest = rhs["alloc.env".len()..].trim();
+                    let mut parts = rest.split_whitespace();
+                    let n: usize = parts.next().unwrap_or("0").parse().unwrap_or(0);
+                    let mask: u64 = parts.next().unwrap_or("0").parse().unwrap_or(0);
+                    ctx.env_map_counter += 1;
+                    let id = ctx.env_map_counter;
+                    let mut bits = vec![0u8; ((n + 7) / 8).max(1)];
+                    for word in 0..n.min(64) {
+                        if mask & (1u64 << word) != 0 {
+                            bits[word / 8] |= 1 << (word % 8);
+                        }
+                    }
+                    let bits_literal = bits
+                        .iter()
+                        .map(|byte| byte.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ");
                     ctx.values.insert(lhs.clone(), CType::I64);
                     return Ok(format!(
-                        "    int64_t {} = (int64_t)(intptr_t)lo_alloc({}, 8);",
-                        lhs,
-                        n * 8
+                        "    static const uint8_t lo_env_bits_{id}[] = {{ {bits} }};\n\
+                         \x20   static const lo_gc_map lo_env_map_{id} = {{ {words}, lo_env_bits_{id} }};\n\
+                         \x20   int64_t {lhs} = (int64_t)(intptr_t)lo_alloc_map({bytes}, 8, &lo_env_map_{id});",
+                        id = id,
+                        bits = bits_literal,
+                        words = n,
+                        bytes = n * 8,
+                        lhs = lhs
                     ));
                 }
                 "untag.env" => {

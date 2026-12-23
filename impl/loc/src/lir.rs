@@ -88,6 +88,52 @@ fn split_type_list(s: &str) -> Vec<&str> {
     parts
 }
 
+/// Could a value of this type carry a GC pointer? Conservative for
+/// aggregates and unknown user types.
+fn may_hold_pointer_type(ty: &Type) -> bool {
+    !matches!(
+        ty,
+        Type::Int8
+            | Type::Int16
+            | Type::Int32
+            | Type::Int64
+            | Type::Int128
+            | Type::Uint8
+            | Type::Uint16
+            | Type::Uint32
+            | Type::Uint64
+            | Type::Uint128
+            | Type::F32
+            | Type::F64
+            | Type::Bool
+            | Type::Char
+            | Type::Byte
+            | Type::Unit
+            | Type::Qubit
+            | Type::QReg
+            | Type::QCircuit
+            | Type::QState
+            | Type::VecF32x4
+            | Type::VecF32x8
+            | Type::VecF64x2
+            | Type::VecI32x4
+            | Type::VecI32x8
+            | Type::VecI64x2
+    )
+}
+
+/// Environment descriptor mask: bit 0 is the code pointer (never a GC
+/// pointer); bit 1+i is set when capture i may hold a pointer.
+fn env_mask(cap_types: &[Type]) -> u64 {
+    let mut mask = 0u64;
+    for (index, ty) in cap_types.iter().enumerate() {
+        if index + 1 < 64 && may_hold_pointer_type(ty) {
+            mask |= 1 << (index + 1);
+        }
+    }
+    mask
+}
+
 fn is_vec_type(ty: &Type) -> bool {
     matches!(
         ty,
@@ -575,9 +621,10 @@ impl LirEmitter {
                         ));
                         let env = self.new_reg();
                         self.output.push_str(&format!(
-                            "    {} = alloc.env {}\n",
+                            "    {} = alloc.env {} {}\n",
                             env,
-                            info.captures.len() + 1
+                            info.captures.len() + 1,
+                            env_mask(&cap_types)
                         ));
                         let code = self.new_reg();
                         self.output
@@ -1625,9 +1672,10 @@ impl LirEmitter {
                     );
                     let env = self.new_reg();
                     self.output.push_str(&format!(
-                        "    {} = alloc.env {}\n",
+                        "    {} = alloc.env {} {}\n",
                         env,
-                        info.captures.len() + 1
+                        info.captures.len() + 1,
+                        env_mask(&cap_types)
                     ));
                     let code = self.new_reg();
                     self.output
@@ -1746,9 +1794,10 @@ impl LirEmitter {
                         // pass its pointer as the single thread argument.
                         let env = self.new_reg();
                         self.output.push_str(&format!(
-                            "    {} = alloc.env {}\n",
+                            "    {} = alloc.env {} {}\n",
                             env,
-                            info.captures.len() + 1
+                            info.captures.len() + 1,
+                            env_mask(&cap_types)
                         ));
                         let code = self.new_reg();
                         self.output.push_str(&format!(

@@ -391,7 +391,13 @@ impl X86_64Backend {
                 }
                 "alloc.env" => {
                     // Environment record for a lowered closure: n words.
-                    let n: i32 = rest.trim().parse().unwrap_or(0);
+                    let n: i32 = rest
+                        .trim()
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("0")
+                        .parse()
+                        .unwrap_or(0);
                     let dst = st.alloc_slot(&lhs)?;
                     asm.push_str(&format!("    mov {}, {}\n", ARG_REGS[0], n as i64 * 8));
                     asm.push_str(&format!("    mov {}, 8\n", ARG_REGS[1]));
