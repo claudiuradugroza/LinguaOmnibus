@@ -123,7 +123,7 @@ Notes:
 | WASM backend | ✅ Functional for the supported core (`loc build --target wasm32`; WASI-verified) |
 | ARM64 + RISC-V | ✅ Scalar emission through `loc build --target arm64/riscv64` (not runnable; no QEMU/cross-linker; verified instruction patterns + clang `-c`; `backend-arm64.yml` + `backend-riscv.yml`) |
 | PowerPC64 native emission | ✅ Scalar emission through `loc build --target powerpc64` (not runnable; no PowerPC toolchain; verified instruction patterns; `backend-powerpc.yml` manual) |
-| photonic netlist | ✅ Format + parser/validator (RFC-0009 milestone 1; no hardware execution) |
+| photonic netlist | ✅ Format + parser/validator + dual-rail mapping/unitary check (RFC-0009 milestones 1-2; no hardware execution) |
 | FFI (extern function) | ⚠️ Partial (declarations parsed/emitted; linking depends on symbols) |
 | linguadb | ⚠️ Implemented subset (embedded persistent tables; WHERE; per-process ACID tx; atomic rename; no client-server / full SQL) |
 | stdlib | ⚠️ Partial (core, io, string as compiler builtins, db, quantum, profile, net; string-keyed Map runtime in the C backend) |

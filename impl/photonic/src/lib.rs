@@ -4,6 +4,8 @@
 //! physical claim. The format describes optical modes and components so a
 //! simulator or vendor tool can consume it.
 
+pub mod dual_rail;
+
 /// How a photon detector reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DetectKind {

@@ -277,3 +277,19 @@ probabilistic gadget succeeds in practice.
 
 Milestone 2 is the first honest claim: a photonic netlist whose linear-optical
 unitary provably matches the qubit circuit on the encoded subspace.
+
+## 13. Implementation update (2026-12-23)
+
+Milestone 1 is implemented in `impl/photonic`: the `photonic 0.1` netlist
+format, a parser with line-numbered errors, a validator, a stable Display for
+round-trip, and a CLI (`photonic <file> [--normalize]`), with unit tests.
+
+Milestone 2 is implemented in `impl/photonic/src/dual_rail.rs`: dual-rail
+mapping for H/X/Z/phase/measure, a 2x2 unitary decomposition into phase
+shifters and a beam splitter, and verification of the optical unitary against
+the qubit unitary per qubit block (the gate set does not entangle qubits).
+Measurement emits threshold detectors and is excluded from unitary
+verification. Unit tests cover equivalence, netlist reconstruction,
+measurement and out-of-range qubits.
+
+This is still a mathematical claim about linear optics, not a hardware claim.

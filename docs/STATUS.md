@@ -57,7 +57,7 @@ check requires `clang` as the assembler/linker driver.
 | PowerPC64 scalar emission | `verify-powerpc.py` + `cargo test` + `backend-powerpc.yml` | `loc build --target powerpc64`; scalar emission; prologue/epilogue; recursion; loops; calls; printf; reject arrays/float; not runnable |
 | ARM64 + RISC-V scalar emission | `verify-arm64-riscv.py` + `cargo test` + `backend-arm64.yml` + `backend-riscv.yml` | `loc build --target arm64/riscv64`; scalar emission; prologue/epilogue; recursion; loops; calls; printf; `%ld` + `%s`; back-branches; string constants; reject arrays/floats/quantum; `clang -c` syntax checks where target available; no QEMU/cross-linker; not runnable |
 | Target matrix | `verify-targets.py` | `loc targets`; `loc build --target` for x86_64, arm64, riscv64, powerpc64, wasm32, qasm3; research targets rejected |
-| Photonic netlist | `cargo test -p photonic` | RFC-0009 milestone 1: format, parser, validator, round-trip, malformed inputs; no hardware execution |
+| Photonic netlist | `cargo test -p photonic` | RFC-0009 milestones 1-2: format, parser, validator, round-trip, dual-rail mapping, unitary verification; no hardware execution |
 
 ## Component status
 
