@@ -54,8 +54,9 @@ check requires `clang` as the assembler/linker driver.
 | linguadb | `verify-linguadb.py` + `cargo test` | embedded persistent tables; WHERE; type checks; update/delete; Unicode; restart; ACID tx rollback/commit; concurrency; format; CLI |
 | lodoc | `verify-lodoc.py` + `cargo test` | `///` + `/** */`; rendering; `--output`; `--preserve-bidi`; Bidi strip; BOM-free UTF-8; multi-language keyword; no-docs |
 | macros | `verify-macros.py` | `macro` + `name!`; expression + block bodies; nested; shadowing; arity; unknown; recursion; C/LLVM/x86_64 |
-| PowerPC64 scalar emission | `verify-powerpc.py` + `cargo test` + `backend-powerpc.yml` | scalar emission; prologue/epilogue; recursion; loops; calls; printf; reject arrays/float; not runnable |
-| ARM64 + RISC-V scalar emission | `verify-arm64-riscv.py` + `cargo test` + `backend-arm64.yml` + `backend-riscv.yml` + `ci.yml` `Validate ARM64 + RISC-V emission` | scalar emission; prologue/epilogue; recursion; loops; calls; printf; `%ld` + `%s`; back-branches; string constants; reject arrays/floats/quantum; `clang -c` syntax checks where target available; no QEMU/cross-linker; not runnable |
+| PowerPC64 scalar emission | `verify-powerpc.py` + `cargo test` + `backend-powerpc.yml` | `loc build --target powerpc64`; scalar emission; prologue/epilogue; recursion; loops; calls; printf; reject arrays/float; not runnable |
+| ARM64 + RISC-V scalar emission | `verify-arm64-riscv.py` + `cargo test` + `backend-arm64.yml` + `backend-riscv.yml` | `loc build --target arm64/riscv64`; scalar emission; prologue/epilogue; recursion; loops; calls; printf; `%ld` + `%s`; back-branches; string constants; reject arrays/floats/quantum; `clang -c` syntax checks where target available; no QEMU/cross-linker; not runnable |
+| Target matrix | `verify-targets.py` | `loc targets`; `loc build --target` for x86_64, arm64, riscv64, powerpc64, wasm32, qasm3; research targets rejected |
 
 ## Component status
 
@@ -69,11 +70,11 @@ check requires `clang` as the assembler/linker driver.
 | C backend | ✅ Functional | Supported core: scalars, strings, functions, recursion, loops, branches, arrays, closures, quantum; typed `printf` |
 | LLVM backend | ✅ Functional (core) | Same supported core as C |
 | x86_64 native backend | ✅ Functional (scalar core) | 99-example equivalence; scalars, strings, option/result with `?`, functions (≤4 params), recursion, loops, branches; rejects arrays/aggregates/quantum explicitly |
-| OpenQASM 3.0 emitter | ✅ Functional (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build` |
-| WASM | ✅ Functional (core, wasm32-wasi) | Direct wasm32 binary encoding (no external assembler); `WebAssembly.validate` + WASI run verified by `verify-wasm.py`; scalars, arrays, `len`, option/result with `?`; closures/quantum rejected explicitly |
-| ARM64 scalar emission | ✅ Implemented (not runnable) | AArch64 AAPCS64; `clang -c` syntax checks where target available; no QEMU/cross-linker |
-| RISC-V scalar emission | ✅ Implemented (not runnable) | RV64 LP64; `clang -c` syntax checks where target available; no QEMU/cross-linker |
-| PowerPC64 scalar emission | ✅ Implemented (not runnable) | ELFv2; instruction patterns verified; no PowerPC toolchain/QEMU |
+| OpenQASM 3.0 emitter | ✅ Functional (`loc build --target qasm3`) | Bell circuit emits `h` + `cx` |
+| WASM | ✅ Functional (core, wasm32-wasi) | `loc build --target wasm32`: direct wasm32 binary encoding (no external assembler); `WebAssembly.validate` + WASI run verified by `verify-wasm.py`; scalars, arrays, `len`, option/result with `?`; closures/quantum rejected explicitly |
+| ARM64 scalar emission | ✅ Implemented (not runnable) | `loc build --target arm64`: AArch64 AAPCS64; `clang -c` syntax checks where target available; no QEMU/cross-linker |
+| RISC-V scalar emission | ✅ Implemented (not runnable) | `loc build --target riscv64`: RV64 LP64; `clang -c` syntax checks where target available; no QEMU/cross-linker |
+| PowerPC64 scalar emission | ✅ Implemented (not runnable) | `loc build --target powerpc64`: ELFv2; instruction patterns verified; no PowerPC toolchain/QEMU |
 | Package manager (lopm) | ⚠️ Partial | Local packaging + vendor + Ed25519 signing (keygen/verify); HTTP registry client; reference registry server in `impl/loregistry` (no public deployment); `publish` stages locally by default |
 | Registry (loregistry) | ✅ Implemented | `GET`/`PUT /packages/{name}/{version}`, `X-LOPM-Signature`, `/index.json`, `latest`, optional bearer token; unit tests + end-to-end publish/install |
 | WASM playground (loc-wasm) | ✅ Implemented | `wasm32-unknown-unknown`, no WASI imports; check/AST/LIR parity with native `loc` on all examples and negative tests; compiled programs execute in a Web Worker with a minimal WASI shim |
@@ -135,7 +136,7 @@ The following are explicitly **not** guaranteed:
    strings, functions, recursion, loops and branches.
 9. **Benchmark superiority.** The benchmarks are indicative, not a rigorous
    comparison; current output is slower than hand-written C/Rust.
-10. **QASM integration into `loc build`.** The emitter is a separate tool.
+10. **QASM integration into `loc build`.** Resolved: `loc build --target qasm3`.
 11. **WASM, ARM64, RISC-V, PowerPC production readiness.** Scalar-core
     assembly emission only; no QEMU, no cross-linker, no runnable binary, no
     machine-output checks.

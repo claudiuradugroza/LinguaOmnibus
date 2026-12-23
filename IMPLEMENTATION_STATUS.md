@@ -30,7 +30,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | C backend | Yes | Yes | Yes (supported core) |
 | LLVM backend | Yes | Partial | Partial (supported core) |
 | x86_64 native backend | Yes | Partial | Yes (99-example C equivalence subset; scalars, strings, option/result with `?`, functions ≤4 params, recursion, loops, branches) |
-| OpenQASM 3.0 emitter | Yes | Yes | Partial (Bell circuit) |
+| OpenQASM 3.0 emitter | Yes | Yes | Partial (Bell circuit; `loc build --target qasm3`) |
 | WASM backend | Yes | Yes (core) | Yes (direct wasm32 binary; validated + run under WASI; scalars, loops, branches, calls, print; arrays/closures/quantum rejected) |
 | ARM64 scalar emission | Partial | Scalar emission only | Yes (instruction patterns; clang `-c` where target available; no QEMU/cross-linker; rejects arrays/floats/quantum; not runnable) |
 | RISC-V scalar emission | Partial | Scalar emission only | Yes (instruction patterns; clang `-c` where target available; no QEMU/cross-linker; rejects arrays/floats/quantum; not runnable) |
@@ -119,10 +119,10 @@ Notes:
 | C backend | ✅ Functional for supported core (x86_64 via clang) |
 | LLVM backend | ✅ Functional for supported core (via clang) |
 | x86_64 native backend | ✅ Functional for scalar subset (hello, fib, while, functions, variables, closure, borrow); rejects arrays/quantum with explicit error |
-| OpenQASM 3.0 emitter | ✅ Separate `qasm3` tool (Bell verified) |
-| WASM backend | ✅ Functional for the supported core (direct wasm32 binary; WASI-verified) |
-| ARM64 + RISC-V | ✅ Scalar emission (not runnable; no QEMU/cross-linker; verified instruction patterns + clang `-c`; `backend-arm64.yml` + `backend-riscv.yml`; `Validate ARM64 + RISC-V emission` in `ci.yml`) |
-| PowerPC64 native emission | ✅ Scalar emission (not runnable; no PowerPC toolchain; verified instruction patterns; `backend-powerpc.yml` manual) |
+| OpenQASM 3.0 emitter | ✅ `loc build --target qasm3` (Bell verified) |
+| WASM backend | ✅ Functional for the supported core (`loc build --target wasm32`; WASI-verified) |
+| ARM64 + RISC-V | ✅ Scalar emission through `loc build --target arm64/riscv64` (not runnable; no QEMU/cross-linker; verified instruction patterns + clang `-c`; `backend-arm64.yml` + `backend-riscv.yml`) |
+| PowerPC64 native emission | ✅ Scalar emission through `loc build --target powerpc64` (not runnable; no PowerPC toolchain; verified instruction patterns; `backend-powerpc.yml` manual) |
 | FFI (extern function) | ⚠️ Partial (declarations parsed/emitted; linking depends on symbols) |
 | linguadb | ⚠️ Implemented subset (embedded persistent tables; WHERE; per-process ACID tx; atomic rename; no client-server / full SQL) |
 | stdlib | ⚠️ Partial (core, io, string as compiler builtins, db, quantum, profile, net; string-keyed Map runtime in the C backend) |
@@ -158,8 +158,8 @@ Notes:
 9. **`lopm test`, lolsp code-action refactors, and a hosted public registry**
    are not implemented. `impl/loregistry` is a reference HTTP registry
    (publish/install end-to-end tested), but it is not deployed publicly.
-10. **QASM is not integrated into `loc build`.** `--backend qasm3` currently
-    selects the C backend; use the `qasm3` tool on `emit-lir` output.
+10. **QASM integration — resolved.** `loc build --target qasm3` emits
+    OpenQASM 3.0 text. The `qasm3` tool remains available for LIR input.
 11. **No byte-identical machine-code guarantee.** Only normalized LIR structure
     and supported-core behavior are verified. Cross-language claims are
     structural AST/LIR parity, not byte-identical machine code.

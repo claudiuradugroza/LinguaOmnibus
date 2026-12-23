@@ -4,6 +4,10 @@ version = "0.1.0-rc2"
 edition = "2021"
 description = "Lingua Omnibus backends (LLVM, WASM, ARM64, OpenQASM 3.0)"
 
+[lib]
+name = "backends"
+path = "src/lib.rs"
+
 [[bin]]
 name = "backends"
 path = "src/main.rs"

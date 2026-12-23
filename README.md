@@ -239,11 +239,13 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | C → x86_64 | ✅ Functional | Reference backend; 115-example C/LLVM equivalence subset |
 | LLVM | ✅ Functional (core) | Same 115-example C/LLVM equivalence subset as C |
 | x86_64 native | ✅ Functional (scalar core) | 99-example equivalence; scalars, strings, option/result with `?`, functions (≤4 params), recursion, loops, branches |
-| OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build` |
-| WASM | ✅ Functional (core, wasm32-wasi) | Direct wasm32 binary encoding (no external assembler); validated with `WebAssembly.validate` and run under WASI for scalars, arrays, `len`, loops, branches, calls, print, option/result with `?`; closures/quantum rejected explicitly |
-| ARM64 | ✅ Scalar emission (not runnable) | AArch64 AAPCS64; `clang -c` where target available; no QEMU/cross-linker |
-| RISC-V | ✅ Scalar emission (not runnable) | RV64 LP64; `clang -c` where target available; no QEMU/cross-linker |
-| PowerPC | ✅ Scalar emission (not runnable) | PowerPC64 ELFv2; instruction patterns verified; no toolchain/QEMU |
+| OpenQASM 3.0 | ✅ Emitter (`loc build --target qasm3`) | Bell circuit emits `h` + `cx` |
+| WASM | ✅ Functional (core, wasm32-wasi) | `loc build --target wasm32`: direct wasm32 binary encoding (no external assembler); validated with `WebAssembly.validate` and run under WASI for scalars, arrays, `len`, loops, branches, calls, print, option/result with `?`; closures/quantum rejected explicitly |
+| ARM64 | ✅ Scalar emission (not runnable) | `loc build --target arm64`: AArch64 AAPCS64; `clang -c` where target available; no QEMU/cross-linker |
+| RISC-V | ✅ Scalar emission (not runnable) | `loc build --target riscv64`: RV64 LP64; `clang -c` where target available; no QEMU/cross-linker |
+| PowerPC | ✅ Scalar emission (not runnable) | `loc build --target powerpc64`: PowerPC64 ELFv2; instruction patterns verified; no toolchain/QEMU |
+
+`loc targets` prints this matrix, including research targets (photonic, neuromorphic, chiplet) that have no backend.
 
 ---
 

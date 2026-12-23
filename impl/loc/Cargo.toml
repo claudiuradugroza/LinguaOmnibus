@@ -10,6 +10,9 @@ serde_json = "1"
 walkdir = "2"
 clap = { version = "4", features = ["derive"] }
 unicode-normalization = "0.1"
+backends = { path = "../backends" }
+wasm_backend = { package = "wasm", path = "../wasm" }
+qasm3 = { path = "../qasm3" }
 
 [profile.release]
 opt-level = 2

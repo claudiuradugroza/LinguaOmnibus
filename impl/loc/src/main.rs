@@ -75,6 +75,8 @@ enum Commands {
     },
     /// Print version information
     Version,
+    /// List the supported build targets and their status
+    Targets,
 }
 
 fn load_capabilities(
@@ -118,6 +120,33 @@ fn parse_and_resolve(file: &Path, repo_root: &Path) -> LocResult<File> {
     modules::resolve_imports(file_ast, repo_root, file.parent().unwrap_or(Path::new(".")))
 }
 
+fn write_text_artifact(file: &Path, extension: &str, text: String) -> LocResult<()> {
+    let path = file.with_extension(extension);
+    std::fs::write(&path, text).map_err(|e| {
+        error::LocError::IoError(format!("cannot write {}: {}", path.display(), e))
+    })?;
+    println!("Emitted: {}", path.display());
+    Ok(())
+}
+
+/// The honest target matrix: what exists, what only emits, what is research.
+fn print_targets() {
+    println!("{:<16} {:<14} {}", "TARGET", "OUTPUT", "STATUS");
+    for (target, output, status) in [
+        ("x86_64", "binary", "runnable (C/LLVM/x86_64 backends)"),
+        ("arm64/aarch64", "assembly", "emission only (no cross-linker/QEMU)"),
+        ("riscv64", "assembly", "emission only"),
+        ("powerpc64", "assembly", "emission only"),
+        ("wasm32", "wasm", "runs under WASI"),
+        ("qasm3", "OpenQASM 3.0", "quantum circuit text"),
+        ("photonic", "-", "research: no backend"),
+        ("neuromorphic", "-", "research: no backend"),
+        ("chiplet", "-", "research: no backend"),
+    ] {
+        println!("{:<16} {:<14} {}", target, output, status);
+    }
+}
+
 fn run_command(cmd: Commands) -> LocResult<()> {
     let repo_root = find_repo_root(&std::env::current_dir().unwrap_or_default());
     match cmd {
@@ -130,12 +159,6 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             Ok(())
         }
         Commands::Build { file, backend, target, sandbox, capabilities } => {
-            // The runnable backends emit x86_64 code only. Other targets are
-            // produced by the separate `backends` tool (ARM64, RISC-V, PowerPC)
-            // or the `wasm` tool. Reject instead of silently ignoring the flag.
-            if !matches!(target.as_str(), "x86_64" | "x86_64-pc-windows" | "x86_64-unknown-linux") {
-                return Err(error::LocError::UnsupportedTarget { target });
-            }
             let file_ast = parse_and_resolve(&file, &repo_root)?;
             let mut tc = type_checker::TypeChecker::new();
             tc.set_capabilities(load_capabilities(&repo_root, &file, sandbox, &capabilities));
@@ -143,36 +166,71 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             let mut emitter = lir::LirEmitter::new();
             let lir = emitter.emit(&file_ast);
 
-            // Use C backend to compile to native binary
-            let be = backend::select_backend(&backend);
-            match be.emit(&lir, &[]) {
-                Ok(binary) => {
-                    let output_path = file.with_extension("bin");
-                    std::fs::write(&output_path, &binary)
-                        .map_err(|e| error::LocError::IoError(format!("cannot write binary: {}", e)))?;
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::PermissionsExt;
-                        let mut perms = std::fs::metadata(&output_path)?.permissions();
-                        perms.set_mode(0o755);
-                        std::fs::set_permissions(&output_path, perms)?;
+            match target.as_str() {
+                "x86_64" | "x86_64-pc-windows" | "x86_64-unknown-linux" => {
+                    let be = backend::select_backend(&backend);
+                    match be.emit(&lir, &[]) {
+                        Ok(binary) => {
+                            let output_path = file.with_extension("bin");
+                            std::fs::write(&output_path, &binary).map_err(|e| {
+                                error::LocError::IoError(format!("cannot write binary: {}", e))
+                            })?;
+                            #[cfg(unix)]
+                            {
+                                use std::os::unix::fs::PermissionsExt;
+                                let mut perms = std::fs::metadata(&output_path)?.permissions();
+                                perms.set_mode(0o755);
+                                std::fs::set_permissions(&output_path, perms)?;
+                            }
+                            println!("Built: {} ({} bytes)", output_path.display(), binary.len());
+                            Ok(())
+                        }
+                        Err(e) => {
+                            // Fallback: emit LIR and C source
+                            println!("{}", lir);
+                            eprintln!("Backend error: {}", e);
+                            let c_be = backend::c::CBackend::new();
+                            if let Ok(c_source) = c_be.emit_c_source(&lir) {
+                                let c_path = file.with_extension("c");
+                                let _ = std::fs::write(&c_path, &c_source);
+                                eprintln!("C source written to: {}", c_path.display());
+                            }
+                            Err(error::LocError::Internal(e.to_string()))
+                        }
                     }
-                    println!("Built: {} ({} bytes)", output_path.display(), binary.len());
+                }
+                "arm64" | "aarch64" => {
+                    let asm = backends::arm64::emit_arm64(&lir)
+                        .map_err(|e| error::LocError::Internal(format!("ARM64 backend: {e}")))?;
+                    write_text_artifact(&file, "s", asm)
+                }
+                "riscv64" => {
+                    let asm = backends::riscv64::emit_riscv64(&lir)
+                        .map_err(|e| error::LocError::Internal(format!("RISC-V backend: {e}")))?;
+                    write_text_artifact(&file, "s", asm)
+                }
+                "powerpc64" | "powerpc" | "ppc64" => {
+                    let asm = backends::powerpc::emit_powerpc(&lir)
+                        .map_err(|e| error::LocError::Internal(format!("PowerPC backend: {e}")))?;
+                    write_text_artifact(&file, "s", asm)
+                }
+                "wasm32" | "wasm" => {
+                    let bytes = wasm_backend::emit_wasm(&lir)
+                        .map_err(|e| error::LocError::Internal(format!("WASM backend: {e}")))?;
+                    let path = file.with_extension("wasm");
+                    std::fs::write(&path, &bytes).map_err(|e| {
+                        error::LocError::IoError(format!("cannot write {}: {}", path.display(), e))
+                    })?;
+                    println!("Built: {} ({} bytes)", path.display(), bytes.len());
                     Ok(())
                 }
-                Err(e) => {
-                    // Fallback: emit LIR and C source
-                    println!("{}", lir);
-                    eprintln!("Backend error: {}", e);
-                    // Also emit C source for debugging
-                    let c_be = backend::c::CBackend::new();
-                    if let Ok(c_source) = c_be.emit_c_source(&lir) {
-                        let c_path = file.with_extension("c");
-                        let _ = std::fs::write(&c_path, &c_source);
-                        eprintln!("C source written to: {}", c_path.display());
-                    }
-                    Err(error::LocError::Internal(e.to_string()))
+                "qasm3" | "openqasm3" => {
+                    let text = qasm3::emit_qasm3(&lir);
+                    write_text_artifact(&file, "qasm", text)
                 }
+                other => Err(error::LocError::UnsupportedTarget {
+                    target: other.to_string(),
+                }),
             }
         }
         Commands::Run { file, backend, sandbox, capabilities } => {
@@ -235,6 +293,10 @@ fn run_command(cmd: Commands) -> LocResult<()> {
                 format!("{:?}", file_ast)
             };
             println!("{}", json);
+            Ok(())
+        }
+        Commands::Targets => {
+            print_targets();
             Ok(())
         }
         Commands::Version => {
@@ -310,6 +372,7 @@ fn pack_for_command(cmd: &Commands) -> Option<langpack::LanguagePack> {
         | Commands::EmitLir { file, .. }
         | Commands::DumpAst { file, .. } => file,
         Commands::Version => return None,
+        Commands::Targets => return None,
     };
     let source = std::fs::read_to_string(file).ok()?;
     let root = find_repo_root(&std::env::current_dir().unwrap_or_default());
