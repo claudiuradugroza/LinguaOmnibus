@@ -14,6 +14,8 @@
 /// Parse a Cookie header ("a=1; b=2") into a map.
 pub function parse_cookies(text: String) returns Map<String, String>:
     var map = Map::new()
+    if len(text) == 0 then:
+        return map
     var pos = 0
     while pos < len(text):
         var rest = substring(text, pos, len(text) - pos)
@@ -33,13 +35,16 @@ pub function parse_cookies(text: String) returns Map<String, String>:
     return map
 
 /// Read a session value from the request cookies (`pons.<key>`).
-pub function get(req: Request, key: String) returns String:
+pub function session_get(req: Request, key: String) returns String:
     var headers = req.headers
     var cookies = parse_cookies(headers.get("cookie"))
-    return cookies.get(concat("pons.", key))
+    var value = cookies.get(concat("pons.", key))
+    if len(value) == 0 then:
+        return ""
+    return value
 
 /// Attach a session cookie to a response.
-pub function set(res: Response, key: String, value: String) returns Response:
+pub function session_set(res: Response, key: String, value: String) returns Response:
     var headers = res.headers
     var cookie = concat(concat("pons.", key), concat("=", value))
     headers.insert("Set-Cookie", concat(cookie, "; Path=/; HttpOnly"))

@@ -26,6 +26,8 @@ pub struct Request:
 /// Parse `a=1&b=2` into a map.
 function parse_query(text: String) returns Map<String, String>:
     var map = Map::new()
+    if len(text) == 0 then:
+        return map
     var pos = 0
     while pos < len(text):
         var rest = substring(text, pos, len(text) - pos)
@@ -48,6 +50,8 @@ function parse_query(text: String) returns Map<String, String>:
 /// Parse `Key: Value` lines into a map with lower-case keys.
 function parse_headers(text: String) returns Map<String, String>:
     var map = Map::new()
+    if len(text) == 0 then:
+        return map
     var pos = 0
     while pos < len(text):
         var rest = substring(text, pos, len(text) - pos)
@@ -121,9 +125,15 @@ pub function parse_request(raw: String) returns Request:
 /// Get a header value (case-insensitive name).
 pub function get_header(req: Request, name: String) returns String:
     var headers = req.headers
-    return headers.get(to_lower(name))
+    var value = headers.get(to_lower(name))
+    if len(value) == 0 then:
+        return ""
+    return value
 
 /// Get a query parameter.
 pub function get_query(req: Request, name: String) returns String:
     var query = req.query
-    return query.get(name)
+    var value = query.get(name)
+    if len(value) == 0 then:
+        return ""
+    return value

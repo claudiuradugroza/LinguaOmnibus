@@ -20,10 +20,10 @@ import session
 function main() returns Unit:
     var raw = "GET / HTTP/1.1\r\nCookie: pons.lang=ro; theme=dark\r\n\r\n"
     var req = request.parse_request(raw)
-    var lang = session.get(req, "lang")
+    var lang = session.session_get(req, "lang")
     print(lang)
     var res = response.html("hi")
-    res = session.set(res, "user", "vemeth")
+    res = session.session_set(res, "user", "vemeth")
     var http = response.to_http(res)
     if contains(http, "Set-Cookie: pons.user=vemeth") then:
         print("cookie ok")

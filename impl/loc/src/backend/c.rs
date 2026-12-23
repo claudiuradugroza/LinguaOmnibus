@@ -674,7 +674,12 @@ impl CBackend {
                     if parts.len() >= 2 {
                         let obj = self.sanitize_reg(parts[0]);
                         let field = parts[1];
-                        let field_type = self.get_field_type(ctx, &obj, field)?;
+                        let field_type = self.get_field_type(ctx, &obj, field).map_err(|error| {
+                            BackendError::UnsupportedInstruction(format!(
+                                "in function {}: {}",
+                                func_name, error
+                            ))
+                        })?;
                         ctx.values.insert(lhs.clone(), field_type.clone());
                         return Ok(format!("    {} = {}.{};", c_decl(&lhs, &field_type), obj, field));
                     }
@@ -2064,8 +2069,8 @@ impl CBackend {
                     })
             }
             _ => Err(BackendError::UnsupportedInstruction(format!(
-                "getfield on non-struct variable `{}`",
-                obj
+                "getfield `{}` on non-struct variable `{}` (type {:?})",
+                field, obj, obj_ty
             ))),
         }
     }

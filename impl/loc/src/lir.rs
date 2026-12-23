@@ -310,6 +310,17 @@ impl LirEmitter {
                         self.fn_returns.insert(name, ret_ty.lir_name());
                     }
                 }
+                Item::StructDecl(s) => {
+                    // Field types are needed while lowering functions, which may
+                    // appear before the struct declaration in the file.
+                    self.struct_fields.insert(
+                        s.name.clone(),
+                        s.fields
+                            .iter()
+                            .map(|field| (field.name.clone(), field.ty.clone()))
+                            .collect(),
+                    );
+                }
                 _ => {}
             }
         }
@@ -380,13 +391,6 @@ impl LirEmitter {
                 }
             }
             Item::StructDecl(s) => {
-                self.struct_fields.insert(
-                    s.name.clone(),
-                    s.fields
-                        .iter()
-                        .map(|field| (field.name.clone(), field.ty.clone()))
-                        .collect(),
-                );
                 // Top-level struct type declaration for C backend.
                 let fields_str = s.fields.iter()
                     .map(|f| format!("{} {}", f.ty.lir_name(), self.canonical(&f.name)))
@@ -1687,6 +1691,25 @@ impl LirEmitter {
                                     .output
                                     .push_str(&format!("    {} = const.int 0\n", reg)),
                             }
+                            return reg;
+                        }
+                    }
+                }
+                // String methods (`s.contains(x)`, `s.len()`, ...) map to the
+                // std.string builtins.
+                if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
+                    if let Expr::Ident(obj_name, _) = object.as_ref() {
+                        if matches!(self.var_types.get(obj_name), Some(Type::String)) {
+                            let obj_reg = self.emit_expr(object);
+                            let mut call_args = vec![obj_reg];
+                            call_args.extend(args.iter().map(|a| self.emit_expr(a)));
+                            let reg = self.new_reg();
+                            self.output.push_str(&format!(
+                                "    {} = call {}({})\n",
+                                reg,
+                                field,
+                                call_args.join(", ")
+                            ));
                             return reg;
                         }
                     }
