@@ -279,10 +279,11 @@ The two GC implementations are now unified (Q4): `impl/runtime` compiles
 `stdlib/core/gc_kernels.c` through `build.rs` and exposes it with Rust types,
 so the runtime, the tests and every code generator share one collector.
 
-Closure environment payloads are precise in the C backend: each `alloc.env`
-site carries a capture mask, and codegen emits a static descriptor (word 0 is
-the code pointer; capture words are marked only when their type can hold a
-pointer). LLVM and x86_64 still allocate environments conservatively.
+Closure environment payloads are precise: each `alloc.env` site carries a
+capture mask, and codegen emits a static descriptor (word 0 is the code
+pointer; capture words are marked only when their type can hold a pointer).
+The C backend embeds descriptors directly; LLVM emits module-level map
+constants; x86_64 emits them in `.rodata`.
 
 Further precision work: the C backend registers array elements individually
 and chooses the option/result box descriptor from the payload type (pointer vs

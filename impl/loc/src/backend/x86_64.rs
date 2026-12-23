@@ -110,6 +110,8 @@ struct FnState {
     try_counter: i32,
     /// Counter for unique labels created by indirect-call dispatch.
     call_counter: i32,
+    /// Counter for environment descriptor labels.
+    env_counter: i32,
 }
 
 impl FnState {
@@ -124,6 +126,7 @@ impl FnState {
             next_slot: -8,
             try_counter: 0,
             call_counter: 0,
+            env_counter: 0,
         }
     }
 
@@ -209,6 +212,7 @@ impl X86_64Backend {
 
         let lines: Vec<&str> = lir_source.lines().collect();
         let mut strings: Vec<Vec<u8>> = Vec::new();
+        let mut env_maps: Vec<String> = Vec::new();
         let mut i = 0;
 
         while i < lines.len() {
@@ -272,7 +276,7 @@ impl X86_64Backend {
                     asm.push_str(&format!("{}:\n", label));
                     continue;
                 }
-                self.emit_instr(&mut asm, &mut st, instr, &mut strings, &info)?;
+                self.emit_instr(&mut asm, &mut st, instr, &mut strings, &mut env_maps, &info)?;
             }
 
             // Typed root registration for every pointer-bearing slot (the
@@ -306,6 +310,9 @@ impl X86_64Backend {
                 asm.push_str(&format!("    .byte {}\n", values.join(", ")));
             }
         }
+        for map in &env_maps {
+            asm.push_str(map);
+        }
 
         Ok(asm)
     }
@@ -316,6 +323,7 @@ impl X86_64Backend {
         st: &mut FnState,
         instr: &str,
         strings: &mut Vec<Vec<u8>>,
+        env_maps: &mut Vec<String>,
         info: &GenInfo,
     ) -> Result<(), BackendError> {
         if let Some((lhs_raw, rhs)) = instr.split_once(" = ") {
@@ -390,18 +398,35 @@ impl X86_64Backend {
                     st.reg_ty.insert(lhs, XTy::Int);
                 }
                 "alloc.env" => {
-                    // Environment record for a lowered closure: n words.
-                    let n: i32 = rest
-                        .trim()
-                        .split_whitespace()
-                        .next()
-                        .unwrap_or("0")
-                        .parse()
-                        .unwrap_or(0);
+                    // Environment record: n words; word 0 is the code pointer
+                    // and the mask marks capture words that may hold pointers.
+                    let rest = rest.trim();
+                    let mut parts = rest.split_whitespace();
+                    let n: i32 = parts.next().unwrap_or("0").parse().unwrap_or(0);
+                    let mask: u64 = parts.next().unwrap_or("0").parse().unwrap_or(0);
+                    st.env_counter += 1;
+                    let label = format!(".Lenv_map_{}_{}", st.asm_name, st.env_counter);
+                    let bits_label = format!("{}_bits", label);
+                    let words = n.max(0) as usize;
+                    let mut bytes = vec![0u8; ((words + 7) / 8).max(1)];
+                    for word in 0..words.min(64) {
+                        if mask & (1u64 << word) != 0 {
+                            bytes[word / 8] |= 1 << (word % 8);
+                        }
+                    }
+                    let byte_list = bytes
+                        .iter()
+                        .map(|byte| byte.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    env_maps.push(format!(
+                        ".align 8\n{label}:\n    .quad {words}\n    .quad {bits_label}\n{bits_label}:\n    .byte {byte_list}\n"
+                    ));
                     let dst = st.alloc_slot(&lhs)?;
                     asm.push_str(&format!("    mov {}, {}\n", ARG_REGS[0], n as i64 * 8));
                     asm.push_str(&format!("    mov {}, 8\n", ARG_REGS[1]));
-                    asm.push_str("    call lo_alloc\n");
+                    asm.push_str(&format!("    lea {}, [rip + {}]\n", ARG_REGS[2], label));
+                    asm.push_str("    call lo_alloc_map\n");
                     asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
                     st.reg_ty.insert(lhs, XTy::Int);
                 }

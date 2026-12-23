@@ -624,6 +624,8 @@ struct FnGen<'a> {
     externs: &'a HashSet<String>,
     strings_by_line: &'a HashMap<usize, usize>,
     strings: &'a [Vec<u8>],
+    env_maps: Vec<String>,
+    env_index: usize,
     values: HashMap<String, LlTy>,
     slots: HashMap<String, LlTy>,
     ret: LlTy,
@@ -637,6 +639,7 @@ impl<'a> FnGen<'a> {
         externs: &'a HashSet<String>,
         strings_by_line: &'a HashMap<usize, usize>,
         strings: &'a [Vec<u8>],
+        env_maps: Vec<String>,
     ) -> Self {
         let mut values = HashMap::new();
         for (ty, name) in &sig.params {
@@ -647,6 +650,8 @@ impl<'a> FnGen<'a> {
             externs,
             strings_by_line,
             strings,
+            env_maps,
+            env_index: 0,
             values,
             slots: HashMap::new(),
             ret: sig.ret.clone(),
@@ -999,11 +1004,18 @@ impl<'a> FnGen<'a> {
                         .unwrap_or("0")
                         .parse()
                         .unwrap_or(0);
+                    let map = self.env_maps.get(self.env_index).cloned().ok_or_else(|| {
+                        BackendError::UnsupportedInstruction(
+                            "missing environment descriptor".into(),
+                        )
+                    })?;
+                    self.env_index += 1;
                     let tmp = self.fresh();
                     out.push_str(&format!(
-                        "  %{} = call i8* @lo_alloc(i64 {}, i64 8)\n",
+                        "  %{} = call i8* @lo_alloc_map(i64 {}, i64 8, %lo_gc_map* @{})\n",
                         tmp,
-                        n * 8
+                        n * 8,
+                        map
                     ));
                     out.push_str(&format!("  %{} = ptrtoint i8* %{} to i64\n", lhs, tmp));
                     self.values.insert(lhs, LlTy::I64);
@@ -2233,6 +2245,8 @@ impl LlvmBackend {
         ir.push_str(&format!("target triple = \"{}\"\n\n", triple));
         ir.push_str("declare i32 @printf(i8*, ...)\n");
         ir.push_str("declare i32 @strcmp(i8*, i8*)\n");
+        ir.push_str("%lo_gc_map = type { i32, i8* }\n");
+        ir.push_str("declare i8* @lo_alloc_map(i64, i64, %lo_gc_map*)\n");
         ir.push_str("declare void @llvm.memcpy.p0i8.p0i8.i64(i8*, i8*, i64, i1)\n");
         ir.push_str("declare void @lo_gc_root_begin()\n");
         ir.push_str("declare void @lo_gc_root_add(i8*, i64)\n");
@@ -2294,6 +2308,7 @@ impl LlvmBackend {
         // collisions between functions.
         let mut strings_by_line: HashMap<usize, usize> = HashMap::new();
         let mut strings: Vec<Vec<u8>> = Vec::new();
+        let mut env_counter: usize = 0;
         for (line_no, line) in lir_source.lines().enumerate() {
             let t = line.trim();
             if t.contains("const.str") {
@@ -2364,6 +2379,49 @@ impl LlvmBackend {
                 .collect::<Vec<_>>()
                 .join(", ");
 
+            // Environment descriptors for this function, emitted as
+            // module-level constants before the function body.
+            let mut env_maps: Vec<String> = Vec::new();
+            {
+                let mut j = i;
+                while j < lines.len() {
+                    let text = lines[j].trim();
+                    j += 1;
+                    if text == "}" {
+                        break;
+                    }
+                    let Some((_, rhs)) = split_assignment(text) else {
+                        continue;
+                    };
+                    let Some(rest) = rhs.strip_prefix("alloc.env") else {
+                        continue;
+                    };
+                    let mut parts = rest.trim().split_whitespace();
+                    let n: usize = parts.next().unwrap_or("0").parse().unwrap_or(0);
+                    let mask: u64 = parts.next().unwrap_or("0").parse().unwrap_or(0);
+                    let mut bits = vec![0u8; ((n + 7) / 8).max(1)];
+                    for word in 0..n.min(64) {
+                        if mask & (1u64 << word) != 0 {
+                            bits[word / 8] |= 1 << (word % 8);
+                        }
+                    }
+                    env_counter += 1;
+                    let bits_name = format!(".env_bits_{}", env_counter);
+                    let map_name = format!(".env_map_{}", env_counter);
+                    ir.push_str(&format!(
+                        "@{} = private unnamed_addr constant [{} x i8] c\"{}\"\n",
+                        bits_name,
+                        bits.len(),
+                        llvm_escape_bytes(&bits)
+                    ));
+                    ir.push_str(&format!(
+                        "@{} = private unnamed_addr constant %lo_gc_map {{ i32 {}, i8* bitcast ([{} x i8]* @{} to i8*) }}\n",
+                        map_name, n, bits.len(), bits_name
+                    ));
+                    env_maps.push(map_name);
+                }
+            }
+
             ir.push_str(&format!(
                 "define {} @{}({}) {{\n",
                 sig.ret.ir(),
@@ -2376,7 +2434,7 @@ impl LlvmBackend {
             emit_root_prologue(&mut ir, &sig, &root_slots, root_array);
             let fn_body_start = ir.len();
 
-            let mut gen = FnGen::new(&sig, &sigs, &externs, &strings_by_line, &strings);
+            let mut gen = FnGen::new(&sig, &sigs, &externs, &strings_by_line, &strings, env_maps);
             let mut terminated = false;
             let mut body_closed = false;
 
