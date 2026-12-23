@@ -534,6 +534,9 @@ enum LlTy {
     I16,
     I32,
     I64,
+    /// A GC-managed pointer stored in an i64 word (boxed option/result,
+    /// closure environment). Distinct from a plain `I64` integer.
+    Box,
     F32,
     F64,
     Str,
@@ -555,6 +558,7 @@ impl LlTy {
             LlTy::I16 => "i16".into(),
             LlTy::I32 => "i32".into(),
             LlTy::I64 => "i64".into(),
+            LlTy::Box => "i64".into(),
             LlTy::F32 => "float".into(),
             LlTy::F64 => "double".into(),
             LlTy::Str => "i8*".into(),
@@ -569,7 +573,7 @@ impl LlTy {
     fn is_int(&self) -> bool {
         matches!(
             self,
-            LlTy::I1 | LlTy::I8 | LlTy::I16 | LlTy::I32 | LlTy::I64 | LlTy::Opaque
+            LlTy::I1 | LlTy::I8 | LlTy::I16 | LlTy::I32 | LlTy::I64 | LlTy::Box | LlTy::Opaque
         )
     }
 
@@ -584,6 +588,7 @@ impl LlTy {
             LlTy::I16 => 16,
             LlTy::I32 | LlTy::Opaque => 32,
             LlTy::I64 => 64,
+            LlTy::Box => 64,
             _ => 0,
         }
     }
@@ -592,7 +597,7 @@ impl LlTy {
         match self {
             LlTy::Void => String::new(),
             LlTy::I1 => "false".into(),
-            LlTy::I8 | LlTy::I16 | LlTy::I32 | LlTy::I64 | LlTy::Opaque => "0".into(),
+            LlTy::I8 | LlTy::I16 | LlTy::I32 | LlTy::I64 | LlTy::Box | LlTy::Opaque => "0".into(),
             LlTy::F32 | LlTy::F64 => "0.0".into(),
             LlTy::Str | LlTy::Ptr(_) | LlTy::Fn(_, _) => "null".into(),
             LlTy::Array(_, _) | LlTy::Vec(_, _) => "zeroinitializer".into(),
@@ -606,7 +611,7 @@ impl LlTy {
             LlTy::I1 | LlTy::I8 => 1,
             LlTy::I16 => 2,
             LlTy::I32 | LlTy::F32 | LlTy::Opaque => 4,
-            LlTy::I64 | LlTy::F64 | LlTy::Str | LlTy::Ptr(_) | LlTy::Fn(_, _) => 8,
+            LlTy::I64 | LlTy::Box | LlTy::F64 | LlTy::Str | LlTy::Ptr(_) | LlTy::Fn(_, _) => 8,
             LlTy::Array(elem, len) => elem.byte_size() * (*len).max(1),
             LlTy::Vec(len, elem) => elem.byte_size() * (*len).max(1),
         }
@@ -685,6 +690,10 @@ impl<'a> FnGen<'a> {
         }
         let tmp = self.fresh();
         match (from, to) {
+            // Same 64-bit storage; only the GC classification differs.
+            (LlTy::Box, LlTy::I64) | (LlTy::I64, LlTy::Box) => {
+                return Ok(format!("%{}", val));
+            }
             (LlTy::I1, to) if to.is_int() => {
                 out.push_str(&format!(
                     "  %{} = zext i1 %{} to {}\n",
@@ -901,7 +910,7 @@ impl<'a> FnGen<'a> {
                 "const.null" => {
                     // None: the option/result representation uses 0.
                     out.push_str(&format!("  %{} = add i64 0, 0\n", lhs));
-                    self.values.insert(lhs, LlTy::I64);
+                    self.values.insert(lhs, LlTy::Box);
                 }
                 "cast" => {
                     // `%r = cast %x as option<i32>` boxes the value (tag 1).
@@ -922,7 +931,7 @@ impl<'a> FnGen<'a> {
                             "  %{} = call i64 @lo_box(i32 1, i64 {})\n",
                             lhs, src_expr
                         ));
-                        self.values.insert(lhs, LlTy::I64);
+                        self.values.insert(lhs, LlTy::Box);
                     } else {
                         return Err(BackendError::UnsupportedInstruction(format!(
                             "cast to a non-option/result type: {}",
@@ -961,7 +970,7 @@ impl<'a> FnGen<'a> {
                          %{payload} = getelementptr i64, i64* %{ptr}, i64 1\n \
                          %{lhs} = load i64, i64* %{payload}\n"
                     ));
-                    self.values.insert(lhs, LlTy::I64);
+                    self.values.insert(lhs, LlTy::Box);
                 }
                 "const.fn" => {
                     // TYPE-017: a named function used as a value.
@@ -1018,14 +1027,14 @@ impl<'a> FnGen<'a> {
                         map
                     ));
                     out.push_str(&format!("  %{} = ptrtoint i8* %{} to i64\n", lhs, tmp));
-                    self.values.insert(lhs, LlTy::I64);
+                    self.values.insert(lhs, LlTy::Box);
                 }
                 "untag.env" => {
                     let src = sanitize_reg(rhs["untag.env".len()..].trim());
                     let src_ty = self.value_type(&src)?;
                     let as_i64 = self.convert(out, &src, &src_ty, &LlTy::I64)?;
                     out.push_str(&format!("  %{} = and i64 {}, -2\n", lhs, as_i64));
-                    self.values.insert(lhs, LlTy::I64);
+                    self.values.insert(lhs, LlTy::Box);
                 }
                 "alloca" => {
                     let ty = parse_ll_type(rhs["alloca".len()..].trim());
@@ -2101,6 +2110,7 @@ impl<'a> FnGen<'a> {
                     (".fmt_i32", format!("i32 {}", e))
                 }
                 LlTy::I64 => (".fmt_i64", format!("i64 %{}", arg)),
+                LlTy::Box => (".fmt_i64", format!("i64 %{}", arg)),
                 LlTy::I8 => {
                     let e = self.convert(out, &arg, &ty, &LlTy::I32)?;
                     (".fmt_char", format!("i32 {}", e))
@@ -2149,7 +2159,7 @@ impl<'a> FnGen<'a> {
                     "  %{} = call i64 @lo_box(i32 {}, i64 {})\n",
                     lhs, tag, arg_expr
                 ));
-                self.values.insert(lhs.to_string(), LlTy::I64);
+                self.values.insert(lhs.to_string(), LlTy::Box);
             } else {
                 out.push_str(&format!(
                     "  call i64 @lo_box(i32 {}, i64 {})\n",
@@ -2191,7 +2201,7 @@ impl<'a> FnGen<'a> {
             // std.db
             "db_create_table" | "db_insert" | "db_update" | "db_delete" => LlTy::I1,
             "db_select" => LlTy::Str,
-            _ => LlTy::I64,
+            _ => LlTy::Box,
         });
         let call = format!("call {} @{}({})", ret.ir(), c_func, call_args.join(", "));
         if let Some(lhs) = lhs {
@@ -2589,8 +2599,8 @@ fn parse_ll_type(raw: &str) -> LlTy {
         "v4i32" => LlTy::Vec(4, Box::new(LlTy::I32)),
         "v8i32" => LlTy::Vec(8, Box::new(LlTy::I32)),
         "v2i64" => LlTy::Vec(2, Box::new(LlTy::I64)),
-        t if t.starts_with("option<") => LlTy::I64,
-        t if t.starts_with("result<") => LlTy::I64,
+        t if t.starts_with("option<") => LlTy::Box,
+        t if t.starts_with("result<") => LlTy::Box,
         _ => LlTy::Opaque,
     }
 }
@@ -2605,7 +2615,7 @@ fn common_type(a: &LlTy, b: &LlTy) -> LlTy {
     if matches!(a, LlTy::F32) || matches!(b, LlTy::F32) {
         return LlTy::F32;
     }
-    if matches!(a, LlTy::I64) || matches!(b, LlTy::I64) {
+    if matches!(a, LlTy::I64 | LlTy::Box) || matches!(b, LlTy::I64 | LlTy::Box) {
         return LlTy::I64;
     }
     if matches!(a, LlTy::I1) && matches!(b, LlTy::I1) {
@@ -2619,7 +2629,7 @@ fn type_size_bytes(ty: &LlTy) -> usize {
         LlTy::I1 | LlTy::I8 => 1,
         LlTy::I16 => 2,
         LlTy::I32 | LlTy::F32 | LlTy::Opaque => 4,
-        LlTy::I64 | LlTy::F64 | LlTy::Str | LlTy::Ptr(_) | LlTy::Fn(_, _) => 8,
+        LlTy::I64 | LlTy::Box | LlTy::F64 | LlTy::Str | LlTy::Ptr(_) | LlTy::Fn(_, _) => 8,
         LlTy::Array(elem, len) => type_size_bytes(elem) * (*len).max(1),
         LlTy::Vec(len, elem) => type_size_bytes(elem) * (*len).max(1),
         LlTy::Void => 0,
@@ -3075,8 +3085,7 @@ fn emit_root_store(out: &mut String, index: usize, array: usize, name: &str, ty:
 /// scalars.
 fn emit_root_register(out: &mut String, name: &str, ty: &LlTy) {
     let map = match ty {
-        LlTy::Str | LlTy::Ptr(_) | LlTy::Fn(_, _) => Some(1),
-        LlTy::I64 => Some(0),
+        LlTy::Str | LlTy::Ptr(_) | LlTy::Fn(_, _) | LlTy::Box => Some(1),
         _ => None,
     };
     let Some(map) = map else {
@@ -3208,14 +3217,24 @@ mod tests {
         assert!(ir.contains("store i8* %s"));
 
         let boxed = LlFnSig {
-            params: vec![(LlTy::I64, "box".into())],
+            params: vec![(LlTy::Box, "box".into())],
             ret: LlTy::Void,
         };
         let boxed_slots = collect_root_slots(&boxed, &["}"]);
         let mut boxed_ir = String::new();
         emit_root_prologue(&mut boxed_ir, &boxed, &boxed_slots, 1);
-        assert!(boxed_ir.contains("call void @lo_gc_root_add(i8*"));
-        assert!(!boxed_ir.contains("lo_gc_root_add_typed"));
+        assert!(boxed_ir.contains("lo_gc_root_add_typed"));
+        assert!(!boxed_ir.contains("@lo_gc_root_add(i8*"));
+
+        // A plain i64 is not a GC pointer: it is not registered at all.
+        let plain = LlFnSig {
+            params: vec![(LlTy::I64, "n".into())],
+            ret: LlTy::Void,
+        };
+        let plain_slots = collect_root_slots(&plain, &["}"]);
+        let mut plain_ir = String::new();
+        emit_root_prologue(&mut plain_ir, &plain, &plain_slots, 1);
+        assert!(!plain_ir.contains("lo_gc_root_add"));
 
         let mut values = HashMap::new();
         values.insert("r1".to_string(), LlTy::I32);

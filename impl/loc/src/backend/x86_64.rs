@@ -40,6 +40,8 @@ enum XTy {
     Byte,
     Unit,
     Ptr,
+    /// GC-managed pointer stored in an i64 slot (boxed option/result, env).
+    Box,
     Unknown,
 }
 
@@ -66,7 +68,7 @@ impl XTy {
             "char" => XTy::Char,
             "byte" => XTy::Byte,
             "unit" | "void" => XTy::Unit,
-            t if t.starts_with("option<") || t.starts_with("result<") => XTy::Int,
+            t if t.starts_with("option<") || t.starts_with("result<") => XTy::Box,
             _ => XTy::Unknown,
         }
     }
@@ -428,7 +430,7 @@ impl X86_64Backend {
                     asm.push_str(&format!("    lea {}, [rip + {}]\n", ARG_REGS[2], label));
                     asm.push_str("    call lo_alloc_map\n");
                     asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
-                    st.reg_ty.insert(lhs, XTy::Int);
+                    st.reg_ty.insert(lhs, XTy::Box);
                 }
                 "untag.env" => {
                     let src = norm(rest.trim());
@@ -437,7 +439,7 @@ impl X86_64Backend {
                     asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(src_slot)));
                     asm.push_str("    and rax, -2\n");
                     asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
-                    st.reg_ty.insert(lhs, XTy::Int);
+                    st.reg_ty.insert(lhs, XTy::Box);
                 }
                 "const.fn" => {
                     // TYPE-017: address of a named function.
@@ -686,7 +688,7 @@ impl X86_64Backend {
                     asm.push_str(&format!("    mov {}, rax\n", ARG_REGS[0]));
                     asm.push_str("    call join_thread\n");
                     asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
-                    st.reg_ty.insert(lhs, XTy::Int);
+                    st.reg_ty.insert(lhs, XTy::Box);
                 }
                 "const.null" => {
                     // None: option/result representation is 0.
@@ -722,7 +724,7 @@ impl X86_64Backend {
                     ));
                     asm.push_str("    call lo_box\n");
                     asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
-                    st.reg_ty.insert(lhs, XTy::Int);
+                    st.reg_ty.insert(lhs, XTy::Box);
                 }
                 "try" => {
                     // TYPE-035 propagation: return the operand when it is
@@ -748,7 +750,7 @@ impl X86_64Backend {
                     asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(src_slot)));
                     asm.push_str("    mov rsp, rbp\n    pop rbp\n    ret\n");
                     asm.push_str(&format!("{}:\n", cont));
-                    st.reg_ty.insert(lhs, XTy::Int);
+                    st.reg_ty.insert(lhs, XTy::Box);
                 }
                 "call" => {
                     self.emit_call(asm, st, Some(&lhs), instr, info)?;
@@ -1217,7 +1219,7 @@ impl X86_64Backend {
             if let Some(lhs) = lhs {
                 let dst = st.alloc_slot(lhs)?;
                 asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
-                st.reg_ty.insert(lhs.to_string(), XTy::Int);
+                st.reg_ty.insert(lhs.to_string(), XTy::Box);
             }
             return Ok(());
         }
@@ -1495,12 +1497,12 @@ fn frame_root_registrations(st: &FnState) -> String {
     slots.sort_by_key(|(slot, _)| *slot);
     for (slot, reg) in slots {
         match st.value_ty(reg) {
-            XTy::Str | XTy::Ptr => {
+            XTy::Str | XTy::Ptr | XTy::Box => {
                 out.push_str(&format!("    lea {}, {}\n", ARG_REGS[0], mem(slot)));
                 out.push_str(&format!("    mov {}, 1\n", ARG_REGS[1]));
                 out.push_str("    call lo_gc_root_add_typed\n");
             }
-            XTy::Int | XTy::Unknown => {
+            XTy::Unknown => {
                 out.push_str(&format!("    lea {}, {}\n", ARG_REGS[0], mem(slot)));
                 out.push_str(&format!("    mov {}, 8\n", ARG_REGS[1]));
                 out.push_str("    call lo_gc_root_add\n");
@@ -1514,12 +1516,12 @@ fn frame_root_registrations(st: &FnState) -> String {
         for index in 0..info.len {
             let slot = info.base_slot + index as i32 * 8;
             match info.elem_ty {
-                XTy::Str | XTy::Ptr => {
+                XTy::Str | XTy::Ptr | XTy::Box => {
                     out.push_str(&format!("    lea {}, {}\n", ARG_REGS[0], mem(slot)));
                     out.push_str(&format!("    mov {}, 1\n", ARG_REGS[1]));
                     out.push_str("    call lo_gc_root_add_typed\n");
                 }
-                XTy::Int | XTy::Unknown => {
+                XTy::Unknown => {
                     out.push_str(&format!("    lea {}, {}\n", ARG_REGS[0], mem(slot)));
                     out.push_str(&format!("    mov {}, 8\n", ARG_REGS[1]));
                     out.push_str("    call lo_gc_root_add\n");
@@ -1656,13 +1658,16 @@ mod tests {
         st.slots.insert("r1".into(), -8);
         st.reg_ty.insert("r1".into(), XTy::Str);
         st.slots.insert("r2".into(), -16);
-        st.reg_ty.insert("r2".into(), XTy::Int);
+        st.reg_ty.insert("r2".into(), XTy::Box);
         st.slots.insert("r3".into(), -24);
         st.reg_ty.insert("r3".into(), XTy::Bool);
+        st.slots.insert("r4".into(), -32);
+        st.reg_ty.insert("r4".into(), XTy::Int);
         let out = frame_root_registrations(&st);
         assert!(out.contains("lo_gc_root_add_typed"));
-        assert!(out.contains("lo_gc_root_add\n"));
+        assert!(!out.contains("lo_gc_root_add\n"));
         assert!(!out.contains("[rbp - 24]"));
-        assert_eq!(out.matches("call lo_gc_root").count(), 2);
+        assert!(!out.contains("[rbp - 32]"));
+        assert_eq!(out.matches("call lo_gc_root_add_typed").count(), 2);
     }
 }

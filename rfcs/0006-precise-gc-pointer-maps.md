@@ -289,5 +289,6 @@ Further precision work: the C backend registers array elements individually
 and chooses the option/result box descriptor from the payload type (pointer vs
 leaf); LLVM registers every alloca element with its descriptor (nested arrays
 included), and x86_64 registers array elements individually. Plain `i64` slots
-are no longer registered in the C backend; LLVM and x86_64 keep them
-conservative because their representation can carry boxed values.
+are no longer registered on any backend: LLVM and x86_64 carry a distinct
+`Box` classification for boxed values and GC pointers, so plain integers are
+leaves. Only the explicit FFI fallback stays conservative.
