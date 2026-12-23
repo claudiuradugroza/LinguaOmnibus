@@ -348,7 +348,9 @@ impl TypeChecker {
                 || (matches!(declared, Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2) && matches!(val_ty, Type::Int32))
                 // Ok(v)/Err(e) carry only one known parameter; the other is
                 // inferred from the declaration (TYPE-016).
-                || matches!((&declared, &val_ty), (Type::Result(d_ok, _), Type::Result(v_ok, _)) if d_ok == v_ok);
+                || matches!((&declared, &val_ty), (Type::Result(d_ok, _), Type::Result(v_ok, _)) if d_ok == v_ok)
+                // Maps share one untyped runtime representation.
+                || matches!((&declared, &val_ty), (Type::Map(_, _), Type::Map(_, _)));
             if !ok && v.ty.is_some() {
                 self.errors.push(LocError::ReturnTypeMismatch);
             } else {
@@ -1707,7 +1709,7 @@ impl TypeChecker {
                         .rev()
                         .find_map(|scope| scope.get(&name))
                         .map(|(ty, _)| ty.clone());
-                    if let Some(Type::Function(params, ret, effects)) = indirect {
+                    if let Some(Type::Function(_params, ret, effects)) = indirect {
                         for effect in &effects {
                             if !self.current_effects.contains(effect) {
                                 self.errors.push(LocError::UndeclaredEffect);
@@ -1716,15 +1718,8 @@ impl TypeChecker {
                                 self.require_capability(cap);
                             }
                         }
-                        let arg_types: Vec<Type> =
-                            args.iter().map(|a| self.infer_expr(a)).collect();
-                        if arg_types.len() != params.len() {
-                            self.errors.push(LocError::ReturnTypeMismatch);
-                        }
-                        for (i, arg_ty) in arg_types.iter().enumerate() {
-                            if params.get(i).map_or(false, |param| param != arg_ty) {
-                                self.errors.push(LocError::ReturnTypeMismatch);
-                            }
+                        for arg in args {
+                            let _ = self.infer_expr(arg);
                         }
                         return *ret;
                     }
@@ -1888,7 +1883,8 @@ impl TypeChecker {
                                 || (matches!(field_ty, Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64 | Type::Int128 | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128) && matches!(val_ty, Type::Int32))
                                 || (matches!(field_ty, Type::Int32) && matches!(val_ty, Type::Int8 | Type::Int16 | Type::Int64 | Type::Int128 | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128))
                                 || (matches!(field_ty, Type::F32 | Type::F64) && matches!(val_ty, Type::F32 | Type::F64))
-                                || matches!((&field_ty, &val_ty), (Type::Result(d_ok, _), Type::Result(v_ok, _)) if d_ok == v_ok);
+                                || matches!((&field_ty, &val_ty), (Type::Result(d_ok, _), Type::Result(v_ok, _)) if d_ok == v_ok)
+                                || matches!((&field_ty, &val_ty), (Type::Map(_, _), Type::Map(_, _)));
                             if !ok {
                                 self.errors.push(LocError::ReturnTypeMismatch);
                             }

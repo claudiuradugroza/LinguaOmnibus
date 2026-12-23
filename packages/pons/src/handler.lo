@@ -19,9 +19,9 @@ pub type Handler = String
 // ─────────────────────────────────────────────────────────────
 
 /// Create a handler from a function name.
-pub function make_handler(f: String) returns String:
+pub function make_handler(f: function<(Request)> returns Response) returns function<(Request)> returns Response:
     return f
 
-/// Invoke a handler with a request name.
-pub function invoke(h: String, req: String) returns String:
-    return h
+/// Invoke a handler with a request.
+pub function invoke(h: function<(Request)> returns Response, req: Request) returns Response:
+    return h(req)

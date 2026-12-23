@@ -1,56 +1,29 @@
 #lingua: EN
-// A real pons application: the whole pons package (request/response,
-// sessions, middleware, router helpers) served over TCP sockets.
+// A real pons application: routing, sessions and middleware served by the
+// package's own App/listen implementation over TCP.
 //
 // Run: loc run packages/pons/examples/app/main.lo
 // Then: curl http://127.0.0.1:8098/  (Cookie: pons.lang=ro for Romanian)
 
 import pons
 
-extern function net_listen(port: int32) returns int64
-extern function net_accept(fd: int64) returns int64
-extern function net_read(fd: int64) returns string
-extern function net_write(fd: int64, data: string) returns int32
-extern function net_close(fd: int64) returns Unit
-
 function index(req: Request) returns Response:
     var lang = pons.session_get(req, "lang")
+    var res = pons.html("<h1>Hello from pons</h1>")
     if lang == "ro" then:
-        return pons.html("<h1>Salut de la pons</h1>")
-    return pons.html("<h1>Hello from pons</h1>")
+        res = pons.html("<h1>Salut de la pons</h1>")
+    res = pons.session_set(res, "seen", "1")
+    return res
 
 function about(req: Request) returns Response:
     return pons.html("<h1>About pons</h1>")
 
-function not_found(req: Request) returns Response:
-    return pons.error(404, "<h1>Not found</h1>")
-
-function dispatch(req: Request) returns Response:
-    if req.path == "/" then:
-        return index(req)
-    if req.path == "/about" or req.path == "/despre" then:
-        return about(req)
-    return not_found(req)
-
-function main() returns Unit:
-    var server = net_listen(8098)
-    if server < 0 then:
-        print("cannot listen on 127.0.0.1:8098")
-        return ()
-    print("pons app listening on http://127.0.0.1:8098")
-    var served = 0
-    while served < 3:
-        var client = net_accept(server)
-        if client >= 0 then:
-            var raw = net_read(client)
-            var req = pons.parse_request(raw)
-            var handler = pons.with_logging(dispatch)
-            var decorated = pons.with_header(handler, "X-Pons", "app")
-            var res = decorated(req)
-            res = pons.session_set(res, "seen", "1")
-            var http = pons.to_http(res)
-            var wrote = net_write(client, http)
-            net_close(client)
-            served = served + 1
-    net_close(server)
+function main() returns Unit with [IO, Network]:
+    var app = pons.new_app()
+    var logged = pons.with_logging(index)
+    var decorated = pons.with_header(logged, "X-Pons", "app")
+    app = pons.get(app, "/", decorated)
+    app = pons.get(app, "/about", about)
+    app = pons.get(app, "/despre", about)
+    pons.listen_n(app, 8098, 3)
     return ()

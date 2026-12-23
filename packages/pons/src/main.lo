@@ -23,10 +23,6 @@ pub struct AppError:
 // Public functions
 // ─────────────────────────────────────────────────────────────
 
-/// Create a new pons application.
-pub function new_app() returns Unit:
-    return ()
-
 /// Render HTML response.
 pub function html(content: String) returns Response:
     return Response { status: 200, body: content, headers: Map::new() }
@@ -34,11 +30,3 @@ pub function html(content: String) returns Response:
 /// Render JSON response.
 pub function json(status: int32, body: String) returns Response:
     return Response { status: status, body: body, headers: Map::new() }
-
-/// Translate a message key to the active locale.
-pub function t(key: String) returns String:
-    return key
-
-/// Set the active language.
-pub function set_lang(code: String) returns Unit:
-    return ()

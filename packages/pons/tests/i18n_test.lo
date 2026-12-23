@@ -1,13 +1,17 @@
 #lingua: EN
-// i18n_test.lo — tests for pons i18n
+// i18n_test.lo - tests for pons i18n
 
 import pons
 
 function test_translate() returns Unit:
-    var msg = pons.t("about.title")
+    var catalog = pons.new_i18n("en")
+    catalog = pons.add_message(catalog, "about.title", "About")
+    var msg = pons.translate(catalog, "about.title")
     print(msg)
     return ()
 
 function test_set_lang() returns Unit:
-    pons.set_lang("ro")
+    var catalog = pons.new_i18n("en")
+    catalog = pons.set_lang(catalog, "ro")
+    print(catalog.lang)
     return ()

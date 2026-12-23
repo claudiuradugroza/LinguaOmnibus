@@ -1,5 +1,5 @@
 #lingua: EN
-// app.lo — App builder, listen()
+// app.lo - App builder, routing and listen()
 //
 // Part of pons (RFC-0002).
 // Spec target: spec-0.1
@@ -7,8 +7,12 @@
 //
 // See: rfcs/0002-pons-web-framework.md §4.2
 
-import std.io
-import std.net
+// Socket kernels (stdlib/net/net_kernels.c).
+extern function net_listen(port: int32) returns int64
+extern function net_accept(fd: int64) returns int64
+extern function net_read(fd: int64) returns string
+extern function net_write(fd: int64, data: string) returns int32
+extern function net_close(fd: int64) returns Unit
 
 // ─────────────────────────────────────────────────────────────
 // Public types
@@ -16,7 +20,7 @@ import std.net
 
 /// The pons application.
 pub struct App:
-    routes: String
+    routes: Map<String, function<(Request)> returns Response>
     default_lang: String
 
 /// A registered route.
@@ -29,23 +33,61 @@ pub struct Route:
 // Public functions
 // ─────────────────────────────────────────────────────────────
 
-/// Listen on a port.
-pub function listen(app: App, port: int32) returns Unit with [IO, Network]:
-    print("pons listening on http://localhost:")
-    return ()
+/// Create a new application.
+pub function new_app() returns App:
+    var routes = Map::new()
+    return App { routes: routes, default_lang: "en" }
 
 /// Register a GET route.
-pub function get(app: App, url: String, handler: String) returns Unit:
-    return ()
+pub function get(app: App, url: String, handler: function<(Request)> returns Response) returns App:
+    var routes = app.routes
+    routes.insert(concat("GET ", url), handler)
+    return app
 
 /// Register a POST route.
-pub function post(app: App, url: String, handler: String) returns Unit:
-    return ()
+pub function post(app: App, url: String, handler: function<(Request)> returns Response) returns App:
+    var routes = app.routes
+    routes.insert(concat("POST ", url), handler)
+    return app
 
 /// Register a PUT route.
-pub function put(app: App, url: String, handler: String) returns Unit:
-    return ()
+pub function put(app: App, url: String, handler: function<(Request)> returns Response) returns App:
+    var routes = app.routes
+    routes.insert(concat("PUT ", url), handler)
+    return app
 
 /// Register a DELETE route.
-pub function delete(app: App, url: String, handler: String) returns Unit:
+pub function delete(app: App, url: String, handler: function<(Request)> returns Response) returns App:
+    var routes = app.routes
+    routes.insert(concat("DELETE ", url), handler)
+    return app
+
+/// Serve at most `limit` requests (used by tests and examples).
+pub function listen_n(app: App, port: int32, limit: int32) returns Unit with [IO, Network]:
+    var server = net_listen(port)
+    if server < 0 then:
+        print("pons: cannot listen on the requested port")
+        return ()
+    print("pons listening")
+    var served = 0
+    while served < limit:
+        var client = net_accept(server)
+        if client >= 0 then:
+            var raw = net_read(client)
+            var req = parse_request(raw)
+            var routes = app.routes
+            var key = concat(req.method, concat(" ", req.path))
+            var handler = routes.get(key)
+            var res = Response { status: 404, body: "<h1>Not Found</h1>", headers: Map::new() }
+            if handler != 0 then:
+                res = handler(req)
+            var http = to_http(res)
+            var wrote = net_write(client, http)
+            net_close(client)
+            served = served + 1
+    net_close(server)
     return ()
+
+/// Listen forever on a port.
+pub function listen(app: App, port: int32) returns Unit with [IO, Network]:
+    return listen_n(app, port, 1000000)

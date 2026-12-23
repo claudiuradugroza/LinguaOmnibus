@@ -18,6 +18,8 @@ import router
 import html
 import validate
 import response
+import i18n
+import json
 
 function main() returns Unit:
     print(match_path("/users/{id}", "/users/42"))
@@ -32,6 +34,17 @@ function main() returns Unit:
     print(is_valid_email("ana.example.com"))
     print(is_valid_email("a@b"))
     print(is_valid_email("a@b.co"))
+    var vars = Map::new()
+    vars.insert("name", "Ana & <b>")
+    print(render_template("<p>Hello {{name}}</p>{{missing}}", vars))
+    var catalog = new_i18n("en")
+    catalog = add_message(catalog, "hello", "Hello")
+    print(translate(catalog, "hello"))
+    var missing_catalog = new_i18n("en")
+    print(translate(missing_catalog, "missing"))
+    var loaded = new_i18n("en")
+    loaded = load_messages(loaded, "{\"a\": \"A\", \"b\": \"B\"}")
+    print(translate(loaded, "a"))
     return ()
 """
 
@@ -48,6 +61,10 @@ EXPECTED = [
     "0",
     "0",
     "1",
+    "<p>Hello Ana &amp; &lt;b&gt;</p>{{missing}}",
+    "Hello",
+    "missing",
+    "A",
 ]
 
 
@@ -57,7 +74,7 @@ def main() -> int:
         return 0
     with tempfile.TemporaryDirectory(prefix="lo-pons-core-") as tmp:
         directory = Path(tmp)
-        for name in ("router.lo", "response.lo", "html.lo", "validate.lo"):
+        for name in ("router.lo", "response.lo", "html.lo", "validate.lo", "i18n.lo", "json.lo"):
             shutil.copy(SRC / name, directory / name)
         (directory / "main.lo").write_text(DRIVER, encoding="utf-8")
         result = subprocess.run(

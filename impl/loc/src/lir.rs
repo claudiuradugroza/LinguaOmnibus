@@ -808,8 +808,13 @@ impl LirEmitter {
                         _ => {
                             let ty = self.infer_expr_type(v);
                             let reg = self.emit_expr(v);
-                            self.last_return_type = Some(ty);
-                            self.output.push_str(&format!("    ret {}\n", reg));
+                            if ty == Type::Unit {
+                                self.last_return_type = Some(Type::Unit);
+                                self.output.push_str("    ret unit\n");
+                            } else {
+                                self.last_return_type = Some(ty);
+                                self.output.push_str(&format!("    ret {}\n", reg));
+                            }
                         }
                     }
                 } else {

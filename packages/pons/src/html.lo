@@ -13,7 +13,37 @@
 
 /// Render an HTML template with variables.
 pub function render(template: String, vars: Map<String, String>) returns Response:
-    return Response { status: 200, body: template, headers: Map::new() }
+    return Response { status: 200, body: render_template(template, vars), headers: Map::new() }
+
+/// Replace `{{key}}` with the escaped variable value. Unknown keys are kept
+/// verbatim.
+pub function render_template(template: String, vars: Map<String, String>) returns String:
+    var out = ""
+    var pos = 0
+    while pos < len(template):
+        var rest = substring(template, pos, len(template) - pos)
+        var open = index_of(rest, "{{")
+        if open < 0 then:
+            out = concat(out, rest)
+            pos = len(template)
+        else:
+            out = concat(out, substring(rest, 0, open))
+            var after = substring(rest, open + 2, len(rest) - open - 2)
+            var close = index_of(after, "}}")
+            if close < 0 then:
+                out = concat(out, after)
+                pos = len(template)
+            else:
+                var key = trim(substring(after, 0, close))
+                var value = vars.get(key)
+                if len(value) == 0 then:
+                    out = concat(out, "{{")
+                    out = concat(out, key)
+                    out = concat(out, "}}")
+                else:
+                    out = concat(out, escape(value))
+                pos = pos + open + 2 + close + 2
+    return out
 
 /// Escape HTML special characters.
 pub function escape(text: String) returns String:

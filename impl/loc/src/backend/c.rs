@@ -2063,8 +2063,10 @@ impl CBackend {
                     .map(|(_, fty)| fty.clone())
                     .ok_or_else(|| {
                         BackendError::UnsupportedInstruction(format!(
-                            "unknown field `{}` in struct `{}`",
-                            field, name
+                            "unknown field `{}` in struct `{}` (have {:?})",
+                            field,
+                            name,
+                            fields.iter().map(|(field_name, _)| field_name).collect::<Vec<_>>()
                         ))
                     })
             }
@@ -2169,7 +2171,7 @@ fn parse_struct_decl(line: &str) -> Option<(String, Vec<(String, String)>)> {
     let brace_end = rest.rfind('}')?;
     let fields_str = &rest[brace_start + 1..brace_end];
     let mut fields = Vec::new();
-    for field_str in fields_str.split(';') {
+    for field_str in split_top_level(fields_str) {
         let field_str = field_str.trim();
         if field_str.is_empty() {
             continue;
