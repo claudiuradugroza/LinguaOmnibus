@@ -730,6 +730,16 @@ impl CBackend {
                         self.sanitize_ident(fname)
                     ));
                 }
+                "alloc.env" => {
+                    // Environment record for a lowered closure: n words.
+                    let n: usize = rhs["alloc.env".len()..].trim().parse().unwrap_or(0);
+                    ctx.values.insert(lhs.clone(), CType::I64);
+                    return Ok(format!(
+                        "    int64_t {} = (int64_t)(intptr_t)lo_alloc({}, 8);",
+                        lhs,
+                        n * 8
+                    ));
+                }
                 "const.null" => {
                     // None: the option/result representation uses 0.
                     ctx.values.insert(lhs.clone(), CType::I64);
@@ -1322,6 +1332,97 @@ impl CBackend {
         let op = parts.first().copied().unwrap_or("");
 
         match op {
+            "load.env" => {
+                let args = split_args(instr["load.env".len()..].trim());
+                if args.len() != 3 {
+                    return Err(BackendError::ParseError(format!(
+                        "malformed load.env: {}",
+                        instr
+                    )));
+                }
+                let env = self.sanitize_reg(args[0]);
+                let index: usize = args[1].trim().parse().unwrap_or(0);
+                let slot = self.sanitize_reg(args[2]);
+                let slot_ty = ctx.values.get(&slot).cloned().ok_or_else(|| {
+                    BackendError::UnsupportedInstruction(format!(
+                        "unknown type for capture slot `%{}`",
+                        slot
+                    ))
+                })?;
+                let word = format!("((int64_t*)(intptr_t){})[{}]", env, index);
+                let code = match &slot_ty {
+                    CType::Str => format!("    {} = (const char*)(intptr_t){};", slot, word),
+                    CType::Ptr(inner) => format!(
+                        "    {} = ({}*)(intptr_t){};",
+                        slot,
+                        c_type_name(inner),
+                        word
+                    ),
+                    CType::Option(_) | CType::Result(_, _) | CType::I64 | CType::Function(_, _) => {
+                        format!("    {} = {};", slot, word)
+                    }
+                    CType::I32 => format!("    {} = (int32_t){};", slot, word),
+                    CType::Bool => format!("    {} = (int){};", slot, word),
+                    CType::Char => format!("    {} = (int32_t){};", slot, word),
+                    CType::U8 => format!("    {} = (uint8_t){};", slot, word),
+                    CType::F64 => format!(
+                        "    {{ int64_t _w = {}; memcpy(&{}, &_w, 8); }}",
+                        word, slot
+                    ),
+                    CType::F32 => format!(
+                        "    {{ int64_t _w = {}; int32_t _v = (int32_t)_w; memcpy(&{}, &_v, 4); }}",
+                        word, slot
+                    ),
+                    CType::Unit => format!("    {} = 0;", slot),
+                    other => {
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "load.env capture of type {} is not supported",
+                            c_type_name(other)
+                        )))
+                    }
+                };
+                return Ok(code);
+            }
+            "store.env" => {
+                let args = split_args(instr["store.env".len()..].trim());
+                if args.len() != 3 {
+                    return Err(BackendError::ParseError(format!(
+                        "malformed store.env: {}",
+                        instr
+                    )));
+                }
+                let env = self.sanitize_reg(args[0]);
+                let index: usize = args[1].trim().parse().unwrap_or(0);
+                let value = self.sanitize_reg(args[2]);
+                let value_ty = ctx.values.get(&value).cloned().unwrap_or(CType::I64);
+                let target = format!("((int64_t*)(intptr_t){})[{}]", env, index);
+                let code = match &value_ty {
+                    CType::F64 => format!(
+                        "    {{ int64_t _w; memcpy(&_w, &{}, 8); {} = _w; }}",
+                        value, target
+                    ),
+                    CType::F32 => format!(
+                        "    {{ float _f = {}; int32_t _w; memcpy(&_w, &_f, 4); {} = (int64_t)_w; }}",
+                        value, target
+                    ),
+                    CType::Str
+                    | CType::Ptr(_)
+                    | CType::Option(_)
+                    | CType::Result(_, _)
+                    | CType::Function(_, _) => {
+                        format!("    {} = (int64_t)(intptr_t){};", target, value)
+                    }
+                    CType::Unit => format!("    {} = 0;", target),
+                    CType::Struct(_) | CType::Array(_, _) => {
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "store.env of an aggregate capture is not supported: {}",
+                            instr
+                        )))
+                    }
+                    _ => format!("    {} = (int64_t){};", target, value),
+                };
+                return Ok(code);
+            }
             "store" => {
                 let args = split_args(instr["store".len()..].trim());
                 if args.len() >= 3 {

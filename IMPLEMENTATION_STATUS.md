@@ -43,7 +43,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | INDENT/DEDENT tokens | Yes | Yes | Yes |
 | `#lingua:` case-insensitive | Yes | Yes | Yes |
 | Pattern matching (match) | Yes | Yes | Yes (literal patterns, `_`, or-patterns; tuple/struct/enum patterns not implemented) |
-| Closures / lambdas | Yes | Partial | Non-capturing lambdas are first-class function values (TYPE-017) and named functions work through indirect calls; capturing closures remain non-escaping (no environment), lowered to `__closure_N` direct calls |
+| Closures / lambdas | Yes | Partial | Non-capturing lambdas are first-class function values (TYPE-017) and named functions work through indirect calls; spawn closures use a heap environment record; other capturing closures remain non-escaping, lowered to `__closure_N` direct calls |
 | Async / await / spawn | Yes | Yes | Yes (real OS threads; spawn creates OS thread via spawn_thread, await/join waits via join_thread; no scheduling; spawn closures are checked for 'static and Send captures, E0301/E0302) |
 | `#version` directive | Planned | No | No |
 

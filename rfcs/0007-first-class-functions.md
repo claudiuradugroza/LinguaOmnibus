@@ -235,3 +235,8 @@ Capturing closures with environments are still lowered to direct calls
 (milestone 2). As a first slice of it, non-capturing lambdas are now
 first-class too: they lower to a function pointer and can be stored, passed and
 called indirectly (`tests/conformance/eff/034/first_class_lambda.lo`).
+
+The spawn path now uses a real environment record: captures are packed into one
+heap record and the thread receives a single environment pointer, so spawn
+closures with several captures work (previously they emitted an invalid
+multi-argument `spawn_thread`). `ci/verify-spawn.py` covers it on C and x86_64.

@@ -30,6 +30,9 @@ typedef int (*thread_func_t)(void*);
 /* Register spawned threads with the GC so a collection can park them. */
 extern void lo_gc_thread_enter(void);
 extern void lo_gc_thread_leave(void);
+extern void lo_gc_root_begin(void);
+extern void lo_gc_root_add(void *slot, size_t size);
+extern void lo_gc_root_end(void);
 typedef struct { thread_func_t func; void *arg; } lo_thread_start;
 
 #ifdef _WIN32
@@ -39,7 +42,10 @@ static DWORD WINAPI lo_thread_entry(LPVOID data) {
     void *arg = start->arg;
     free(start);
     lo_gc_thread_enter();
+    lo_gc_root_begin();
+    lo_gc_root_add(&arg, sizeof(arg));
     int result = func(arg);
+    lo_gc_root_end();
     lo_gc_thread_leave();
     return (DWORD)result;
 }
@@ -50,7 +56,10 @@ static void *lo_thread_entry(void *data) {
     void *arg = start->arg;
     free(start);
     lo_gc_thread_enter();
+    lo_gc_root_begin();
+    lo_gc_root_add(&arg, sizeof(arg));
     int result = func(arg);
+    lo_gc_root_end();
     lo_gc_thread_leave();
     return (void*)(intptr_t)result;
 }

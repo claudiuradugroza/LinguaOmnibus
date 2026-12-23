@@ -65,6 +65,15 @@ struct ClosureInfo {
     is_void: bool,
 }
 
+/// How a lowered closure receives its captures.
+#[derive(Clone, Copy, PartialEq)]
+enum CaptureStyle {
+    /// Captures are extra leading parameters (direct calls only).
+    Params,
+    /// One `i64` environment pointer; captures are read from it.
+    Env,
+}
+
 /// Emit LIR text from an AST (SPEC-15).
 /// Uses canonical register names (%r1, %r2, ...) and canonical symbols
 /// (symbol_1, symbol_2, ...) for byte-identical output across languages,
@@ -494,7 +503,7 @@ impl LirEmitter {
                         cap_regs.push(reg);
                         cap_types.push(ty);
                     }
-                    let info = self.lower_closure(params, &captured, body, &cap_types, cap_regs);
+                    let info = self.lower_closure(params, &captured, body, &cap_types, cap_regs, CaptureStyle::Params);
                     if captured.is_empty() {
                         // No environment: the closure is an ordinary function
                         // pointer and can be used as a first-class value.
@@ -830,6 +839,7 @@ impl LirEmitter {
         body: &Block,
         cap_types: &[Type],
         cap_regs: Vec<String>,
+        style: CaptureStyle,
     ) -> ClosureInfo {
         self.closure_counter += 1;
         let fn_name = format!("__closure_{}", self.closure_counter);
@@ -843,8 +853,12 @@ impl LirEmitter {
         self.reg_counter = 0;
 
         let mut sig_params = Vec::new();
-        for (i, ty) in cap_types.iter().enumerate() {
-            sig_params.push(format!("{} cap{}", ty.lir_name(), i));
+        if style == CaptureStyle::Env {
+            sig_params.push("i64 __closure_env".to_string());
+        } else {
+            for (i, ty) in cap_types.iter().enumerate() {
+                sig_params.push(format!("{} cap{}", ty.lir_name(), i));
+            }
         }
         for p in params {
             sig_params.push(format!("{} {}", p.ty.lir_name(), self.canonical(&p.name)));
@@ -854,7 +868,14 @@ impl LirEmitter {
         for (i, (name, ty)) in captured_vars.iter().zip(cap_types.iter()).enumerate() {
             let slot = self.new_reg();
             prelude.push_str(&format!("    {} = alloca {}\n", slot, ty.lir_name()));
-            prelude.push_str(&format!("    store {}, %cap{}\n", slot, i));
+            if style == CaptureStyle::Env {
+                prelude.push_str(&format!(
+                    "    load.env %__closure_env, {}, {}\n",
+                    i, slot
+                ));
+            } else {
+                prelude.push_str(&format!("    store {}, %cap{}\n", slot, i));
+            }
             self.var_map.insert(name.clone(), slot);
             self.var_types.insert(name.clone(), ty.clone());
         }
@@ -1447,7 +1468,7 @@ impl LirEmitter {
             Expr::Closure { capture_mode, params, captured_vars, body, .. } => {
                 // A closure with no captures is just a function pointer.
                 if self.closure_captures(params, captured_vars, body).is_empty() {
-                    let info = self.lower_closure(params, &[], body, &[], Vec::new());
+                    let info = self.lower_closure(params, &[], body, &[], Vec::new(), CaptureStyle::Params);
                     let reg = self.new_reg();
                     self.output
                         .push_str(&format!("    {} = const.fn {}\n", reg, info.fn_name));
@@ -1545,33 +1566,26 @@ impl LirEmitter {
                             cap_regs.push(reg);
                             cap_types.push(ty);
                         }
-                        let info = self.lower_closure(params, &captured, body, &cap_types, cap_regs);
-                        // Emit spawn_thread(closure_fn, arg) -> thread handle.
-                        // If no captures, emit const.int 0 first, then use it as arg.
-                        let all_args = info.captures.clone();
-                        let (call_args, dummy_const) = if all_args.is_empty() {
-                            let dummy = self.new_reg();
-                            self.output.push_str(&format!("    {} = const.int 0\n", dummy));
-                            (vec![dummy.clone()], true)
-                        } else {
-                            (all_args, false)
-                        };
-                        let reg = self.new_reg();
-                        if info.is_void {
+                        let info = self.lower_closure(params, &captured, body, &cap_types, cap_regs, CaptureStyle::Env);
+                        // Pack the captures into one environment object and
+                        // pass its pointer as the single thread argument.
+                        let env = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = alloc.env {}\n",
+                            env,
+                            info.captures.len()
+                        ));
+                        for (index, capture) in info.captures.iter().enumerate() {
                             self.output.push_str(&format!(
-                                "    {} = spawn_thread {}, {}\n",
-                                reg,
-                                info.fn_name,
-                                call_args.join(", ")
-                            ));
-                        } else {
-                            self.output.push_str(&format!(
-                                "    {} = spawn_thread {}, {}\n",
-                                reg,
-                                info.fn_name,
-                                call_args.join(", ")
+                                "    store.env {}, {}, {}\n",
+                                env, index, capture
                             ));
                         }
+                        let reg = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = spawn_thread {}, {}\n",
+                            reg, info.fn_name, env
+                        ));
                         reg
                     }
                     other => self.emit_expr(other),

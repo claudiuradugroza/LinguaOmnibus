@@ -61,6 +61,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Validate GC root registration
         run: python ci/verify-gc.py
+      - name: Validate spawn capture environments
+        run: python ci/verify-spawn.py
       - name: Check language pack tests
         run: |
           Get-ChildItem langpacks -Recurse -Filter *.lo | ForEach-Object {

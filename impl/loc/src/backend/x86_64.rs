@@ -386,6 +386,16 @@ impl X86_64Backend {
                     ));
                     st.reg_ty.insert(lhs, XTy::Int);
                 }
+                "alloc.env" => {
+                    // Environment record for a lowered closure: n words.
+                    let n: i32 = rest.trim().parse().unwrap_or(0);
+                    let dst = st.alloc_slot(&lhs)?;
+                    asm.push_str(&format!("    mov {}, {}\n", ARG_REGS[0], n as i64 * 8));
+                    asm.push_str(&format!("    mov {}, 8\n", ARG_REGS[1]));
+                    asm.push_str("    call lo_alloc\n");
+                    asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
+                    st.reg_ty.insert(lhs, XTy::Int);
+                }
                 "const.fn" => {
                     // TYPE-017: address of a named function.
                     let fname = rest.trim();
@@ -715,6 +725,44 @@ impl X86_64Backend {
 
         let op = instr.split_whitespace().next().unwrap_or("");
         match op {
+            "load.env" => {
+                // load.env %env, <i>, %slot
+                let args = split_args(&instr["load.env".len()..]);
+                if args.len() != 3 {
+                    return Err(BackendError::ParseError(format!(
+                        "malformed load.env: {}",
+                        instr
+                    )));
+                }
+                let env_slot = st.slot(&norm(&args[0]))?;
+                let index: i32 = args[1].parse().unwrap_or(0);
+                let dst = st.slot(&norm(&args[2]))?;
+                asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(env_slot)));
+                asm.push_str(&format!(
+                    "    mov rcx, qword ptr [rax + {}]\n",
+                    index * 8
+                ));
+                asm.push_str(&format!("    mov qword ptr {}, rcx\n", mem(dst)));
+            }
+            "store.env" => {
+                // store.env %env, <i>, %value
+                let args = split_args(&instr["store.env".len()..]);
+                if args.len() != 3 {
+                    return Err(BackendError::ParseError(format!(
+                        "malformed store.env: {}",
+                        instr
+                    )));
+                }
+                let env_slot = st.slot(&norm(&args[0]))?;
+                let index: i32 = args[1].parse().unwrap_or(0);
+                let value_slot = st.slot(&norm(&args[2]))?;
+                asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(env_slot)));
+                asm.push_str(&format!("    mov rcx, qword ptr {}\n", mem(value_slot)));
+                asm.push_str(&format!(
+                    "    mov qword ptr [rax + {}], rcx\n",
+                    index * 8
+                ));
+            }
             "store" => {
                 let args = split_args(&instr["store".len()..]);
                 if args.len() == 3 {
