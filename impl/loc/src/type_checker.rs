@@ -21,8 +21,8 @@ pub struct TypeChecker {
     functions: std::collections::HashMap<String, (Vec<Type>, Type, Vec<Effect>)>,
     /// Struct name -> field (name, type) list
     structs: std::collections::HashMap<String, Vec<(String, Type)>>,
-    /// Enum name -> variant list
-    enums: std::collections::HashMap<String, Vec<String>>,
+    /// Enum name -> variant (name, arg types) list
+    enums: std::collections::HashMap<String, Vec<(String, Vec<Type>)>>,
     /// Current function return type
     current_return_type: Option<Type>,
     /// Current effects
@@ -145,7 +145,13 @@ impl TypeChecker {
                 self.structs.insert(s.name.clone(), fields);
             }
             Item::EnumDecl(e) => {
-                self.enums.insert(e.name.clone(), e.variants.iter().map(|v| v.name.clone()).collect());
+                self.enums.insert(
+                    e.name.clone(),
+                    e.variants
+                        .iter()
+                        .map(|v| (v.name.clone(), v.args.clone()))
+                        .collect(),
+                );
             }
             Item::InterfaceDecl(i) => {
                 for m in &i.methods {
@@ -664,6 +670,27 @@ impl TypeChecker {
                                 }
                             }
                         }
+                        Pattern::Enum { name, variant, .. } => {
+                            // Enum patterns are supported: validate that the
+                            // scrutinee is of the declared enum type and the
+                            // variant exists. A `Type::Unknown` scrutinee is
+                            // accepted leniently.
+                            if let Type::Path(s) = &scrutinee_ty {
+                                if s != name || !self.enums.contains_key(name) {
+                                    self.errors.push(LocError::UnsupportedPattern {
+                                        kind: format!("enum {}::{}", name, variant),
+                                    });
+                                    pattern_supported = false;
+                                } else if let Some(variants) = self.enums.get(name) {
+                                    if !variants.iter().any(|(vname, _)| vname == variant) {
+                                        self.errors.push(LocError::UnsupportedPattern {
+                                            kind: format!("enum {}::{}", name, variant),
+                                        });
+                                        pattern_supported = false;
+                                    }
+                                }
+                            }
+                        }
                         Pattern::Or(left, right)
                             if pattern_has_bindings(left) || pattern_has_bindings(right) =>
                         {
@@ -685,6 +712,7 @@ impl TypeChecker {
                             &arm.pattern,
                             &scrutinee_ty,
                             &self.structs,
+                            &self.enums,
                             &mut scope,
                         );
                         self.env.push(scope);
@@ -981,6 +1009,9 @@ impl TypeChecker {
             Expr::StructLit { fields, .. } => fields
                 .iter()
                 .any(|(_, value)| self.expr_escapes_param(value, param)),
+            Expr::EnumLit { args, .. } => args
+                .iter()
+                .any(|element| self.expr_escapes_param(element, param)),
             Expr::ArrayLit { elements, .. }
             | Expr::VecLit { elements, .. }
             | Expr::TupleLit { elements, .. } => elements
@@ -1960,6 +1991,31 @@ impl TypeChecker {
                 }
                 Type::Path(path.clone())
             },
+            Expr::EnumLit { path, variant, args, .. } => {
+                // Validate that the enum and variant exist and arg types match.
+                if let Some(variants) = self.enums.get(path) {
+                    if let Some((_, variant_args)) =
+                        variants.iter().find(|(vname, _)| vname == variant)
+                    {
+                        let variant_args = variant_args.clone();
+                        if variant_args.len() != args.len() {
+                            self.errors.push(LocError::ReturnTypeMismatch);
+                        }
+                        for (arg_ty, arg_expr) in variant_args.iter().zip(args.iter()) {
+                            let arg_val_ty = self.infer_expr(arg_expr);
+                            let ok = arg_val_ty == *arg_ty || matches!(arg_val_ty, Type::Unknown);
+                            if !ok {
+                                self.errors.push(LocError::ReturnTypeMismatch);
+                            }
+                        }
+                    } else {
+                        self.errors.push(LocError::ReturnTypeMismatch);
+                    }
+                } else {
+                    self.errors.push(LocError::ReturnTypeMismatch);
+                }
+                Type::Path(path.clone())
+            }
             Expr::IfExpr { then, else_, .. } => {
                 let _ = self.infer_expr(then);
                 self.infer_expr(else_)
@@ -2111,6 +2167,7 @@ fn insert_pattern_bindings(
     pattern: &Pattern,
     scrutinee_ty: &Type,
     structs: &std::collections::HashMap<String, Vec<(String, Type)>>,
+    enums: &std::collections::HashMap<String, Vec<(String, Vec<Type>)>>,
     scope: &mut std::collections::HashMap<String, (Type, Ownership)>,
 ) {
     match pattern {
@@ -2121,11 +2178,11 @@ fn insert_pattern_bindings(
         Pattern::Tuple(items) => {
             if let Type::Tuple(ts) = scrutinee_ty {
                 for (item, ty) in items.iter().zip(ts.iter()) {
-                    insert_pattern_bindings(item, ty, structs, scope);
+                    insert_pattern_bindings(item, ty, structs, enums, scope);
                 }
             } else {
                 for item in items {
-                    insert_pattern_bindings(item, scrutinee_ty, structs, scope);
+                    insert_pattern_bindings(item, scrutinee_ty, structs, enums, scope);
                 }
             }
         }
@@ -2137,7 +2194,22 @@ fn insert_pattern_bindings(
                             if let Some((_, field_ty)) =
                                 struct_fields.iter().find(|(fn_, _)| fn_ == fname)
                             {
-                                insert_pattern_bindings(pat, field_ty, structs, scope);
+                                insert_pattern_bindings(pat, field_ty, structs, enums, scope);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Pattern::Enum { name, variant, fields } => {
+            if let Type::Path(s) = scrutinee_ty {
+                if s == name {
+                    if let Some(variants) = enums.get(name) {
+                        if let Some((_, variant_args)) =
+                            variants.iter().find(|(vname, _)| vname == variant)
+                        {
+                            for ((_, pat), arg_ty) in fields.iter().zip(variant_args.iter()) {
+                                insert_pattern_bindings(pat, arg_ty, structs, enums, scope);
                             }
                         }
                     }
@@ -2145,8 +2217,8 @@ fn insert_pattern_bindings(
             }
         }
         Pattern::Or(left, right) => {
-            insert_pattern_bindings(left, scrutinee_ty, structs, scope);
-            insert_pattern_bindings(right, scrutinee_ty, structs, scope);
+            insert_pattern_bindings(left, scrutinee_ty, structs, enums, scope);
+            insert_pattern_bindings(right, scrutinee_ty, structs, enums, scope);
         }
     }
 }
@@ -2158,6 +2230,7 @@ fn pattern_has_bindings(pattern: &Pattern) -> bool {
         Pattern::Wildcard | Pattern::Literal(_) => false,
         Pattern::Tuple(items) => items.iter().any(pattern_has_bindings),
         Pattern::Struct { fields, .. } => fields.iter().any(|(_, p)| pattern_has_bindings(p)),
+        Pattern::Enum { fields, .. } => fields.iter().any(|(_, p)| pattern_has_bindings(p)),
         Pattern::Or(left, right) => pattern_has_bindings(left) || pattern_has_bindings(right),
     }
 }
@@ -2265,6 +2338,11 @@ fn collect_mutated_expr(expr: &Expr, out: &mut std::collections::HashSet<String>
         Expr::StructLit { fields, .. } => {
             for (_, value) in fields {
                 collect_mutated_expr(value, out);
+            }
+        }
+        Expr::EnumLit { args, .. } => {
+            for arg in args {
+                collect_mutated_expr(arg, out);
             }
         }
         Expr::ArrayLit { elements, .. }

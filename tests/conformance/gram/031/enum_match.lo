@@ -1,0 +1,34 @@
+# conformance/gram/031/enum_match.lo
+# covers: GRAM-030 (match_stmt), enum pattern matching
+#lingua: EN
+
+enum Color { Red, Green, Blue }
+
+enum Option { Some(int32), None }
+
+function color_name(c: Color) returns int32:
+    match c:
+        Color::Red :
+            return 1
+        Color::Green :
+            return 2
+        Color::Blue :
+            return 3
+        _ :
+            return 0
+
+function option_value(o: Option) returns int32:
+    match o:
+        Option::Some(x) :
+            return x
+        Option::None :
+            return 0
+
+function main() returns int32:
+    var c = Color::Red
+    var n = color_name(c)
+    var o = Option::Some(42)
+    var v = option_value(o)
+    print(n)
+    print(v)
+    return n + v

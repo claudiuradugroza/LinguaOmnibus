@@ -346,6 +346,24 @@ fn dump_pattern(pattern: &Pattern, canon: &mut Canonicalizer) -> String {
                 fields.join(",")
             )
         }
+        Pattern::Enum { name, variant, fields } => {
+            let fields: Vec<String> = fields
+                .iter()
+                .map(|(field_name, field_pattern)| {
+                    format!(
+                        "{{\"kind\":\"FieldPattern\",\"name\":\"{}\",\"pattern\":{}}}",
+                        canon.canon(field_name),
+                        dump_pattern(field_pattern, canon)
+                    )
+                })
+                .collect();
+            format!(
+                "{{\"kind\":\"EnumPattern\",\"name\":\"{}\",\"variant\":\"{}\",\"fields\":[{}]}}",
+                canon.canon(name),
+                canon.canon(variant),
+                fields.join(",")
+            )
+        }
         Pattern::Or(left, right) => format!(
             "{{\"kind\":\"OrPattern\",\"left\":{},\"right\":{}}}",
             dump_pattern(left, canon),
@@ -482,6 +500,15 @@ fn dump_expr(e: &Expr, canon: &mut Canonicalizer) -> String {
                 "{{\"kind\":\"StructLit\",\"path\":\"{}\",\"fields\":[{}]}}",
                 canon.canon(path),
                 fields.join(",")
+            )
+        }
+        Expr::EnumLit { path, variant, args, .. } => {
+            let parts: Vec<String> = args.iter().map(|e| dump_expr(e, canon)).collect();
+            format!(
+                "{{\"kind\":\"EnumLit\",\"path\":\"{}\",\"variant\":\"{}\",\"args\":[{}]}}",
+                canon.canon(path),
+                canon.canon(variant),
+                parts.join(",")
             )
         }
         Expr::ArrayLit { elements, .. } => {

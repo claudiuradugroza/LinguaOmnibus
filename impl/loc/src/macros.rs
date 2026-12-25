@@ -285,6 +285,12 @@ fn expand_expr(expr: &Expr, macros: &HashMap<String, Macro>, depth: usize) -> Lo
             elements: expand_vec(elements, macros, depth)?,
             span: span.clone(),
         }),
+        Expr::EnumLit { path, variant, args, span } => Ok(Expr::EnumLit {
+            path: path.clone(),
+            variant: variant.clone(),
+            args: expand_vec(args, macros, depth)?,
+            span: span.clone(),
+        }),
         Expr::IfExpr { cond, then, else_, span } => Ok(Expr::IfExpr {
             cond: Box::new(expand_expr(cond, macros, depth)?),
             then: Box::new(expand_expr(then, macros, depth)?),
@@ -402,6 +408,7 @@ fn collect_pattern(pattern: &Pattern, out: &mut HashSet<String>) {
         Pattern::Wildcard | Pattern::Literal(_) => {}
         Pattern::Tuple(items) => { for p in items { collect_pattern(p, out); } }
         Pattern::Struct { fields, .. } => { for (_, p) in fields { collect_pattern(p, out); } }
+        Pattern::Enum { fields, .. } => { for (_, p) in fields { collect_pattern(p, out); } }
         Pattern::Or(l, r) => { collect_pattern(l, out); collect_pattern(r, out); }
     }
 }
@@ -471,6 +478,12 @@ fn subst_expr(expr: &Expr, env: &HashMap<String, Expr>) -> Expr {
         },
         Expr::TupleLit { elements, span } => Expr::TupleLit {
             elements: elements.iter().map(|e| subst_expr(e, env)).collect(),
+            span: span.clone(),
+        },
+        Expr::EnumLit { path, variant, args, span } => Expr::EnumLit {
+            path: path.clone(),
+            variant: variant.clone(),
+            args: args.iter().map(|e| subst_expr(e, env)).collect(),
             span: span.clone(),
         },
         Expr::IfExpr { cond, then, else_, span } => Expr::IfExpr {

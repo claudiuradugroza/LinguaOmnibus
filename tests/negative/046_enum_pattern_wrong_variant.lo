@@ -1,0 +1,13 @@
+# negative: enum pattern names a variant that does not exist in the enum
+#lingua: EN
+
+enum Color { Red, Green, Blue }
+
+function main() returns int32:
+    var c = Color::Red
+    match c:
+        Color::Yellow :
+            return 1
+        _ :
+            return 0
+    return 0

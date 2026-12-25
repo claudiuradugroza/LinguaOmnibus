@@ -1294,6 +1294,53 @@ impl Parser {
                 self.expect(&Token::RBrace)?;
                 Ok(Pattern::Struct { name: s, fields })
             }
+            // Enum variant pattern: EnumName::VariantName { field: p1, ... } or EnumName::VariantName(p1, p2)
+            Token::Ident(enum_name) if matches!(self.peek(), Token::ColonColon) => {
+                self.advance(); // consume ::
+                let variant = match self.advance() {
+                    Token::Ident(s) => s,
+                    Token::Keyword(s) => s,
+                    t => return Err(LocError::Internal(format!("expected variant name, got {:?}", t))),
+                };
+                if matches!(self.peek(), Token::LBrace) {
+                    self.advance(); // consume {
+                    let mut fields = Vec::new();
+                    while !matches!(self.peek(), Token::RBrace) {
+                        let field_name = match self.advance() {
+                            Token::Ident(n) => n,
+                            t => return Err(LocError::Internal(format!("expected field name, got {:?}", t))),
+                        };
+                        self.expect(&Token::Colon)?;
+                        let field_pattern = self.parse_pattern()?;
+                        fields.push((field_name, field_pattern));
+                        if matches!(self.peek(), Token::Comma) {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                    self.expect(&Token::RBrace)?;
+                    Ok(Pattern::Enum { name: enum_name, variant, fields })
+                } else if matches!(self.peek(), Token::LParen) {
+                    self.advance(); // consume (
+                    let mut fields = Vec::new();
+                    if !matches!(self.peek(), Token::RParen) {
+                        loop {
+                            fields.push(("".to_string(), self.parse_pattern()?));
+                            if matches!(self.peek(), Token::Comma) {
+                                self.advance();
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                    self.expect(&Token::RParen)?;
+                    Ok(Pattern::Enum { name: enum_name, variant, fields })
+                } else {
+                    // Unit variant: Enum::Variant with no arguments
+                    Ok(Pattern::Enum { name: enum_name, variant, fields: vec![] })
+                }
+            }
             Token::Ident(s) => Ok(Pattern::Ident(s)),
             // Tuple pattern: (p1, p2, ...)
             Token::LParen => {
@@ -1715,7 +1762,61 @@ impl Parser {
                         Token::Keyword(s) => s,
                         t => return Err(LocError::Internal(format!("expected path part, got {:?}", t))),
                     };
-                    expr = Expr::FieldAccess { object: Box::new(expr), field: part, span: Span::default() };
+                    // Enum literal: Enum::Variant { field: value } or Enum::Variant(arg1, arg2)
+                    if matches!(self.peek(), Token::LBrace | Token::LParen) {
+                        let path = if let Expr::Ident(name, _) = &expr {
+                            name.clone()
+                        } else {
+                            String::new()
+                        };
+                        if matches!(self.peek(), Token::LBrace) {
+                            // Enum variant with named fields: Enum::Variant { f1: e1, f2: e2 }
+                            self.advance(); // skip {
+                            let mut fields = Vec::new();
+                            if !matches!(self.peek(), Token::RBrace) {
+                                loop {
+                                    let field_name = match self.advance() {
+                                        Token::Ident(s) => s,
+                                        t => return Err(LocError::Internal(format!("expected field name, got {:?}", t))),
+                                    };
+                                    self.expect(&Token::Colon)?;
+                                    let value = self.parse_expr()?;
+                                    fields.push((field_name, value));
+                                    if matches!(self.peek(), Token::Comma) {
+                                        self.advance();
+                                    } else {
+                                        break;
+                                    }
+                                }
+                            }
+                            self.expect(&Token::RBrace)?;
+                            expr = Expr::EnumLit { path, variant: part, args: fields.into_iter().map(|(_, v)| v).collect(), span: Span::default() };
+                        } else {
+                            // Enum variant with positional args: Enum::Variant(e1, e2)
+                            self.advance(); // skip (
+                            let mut args = Vec::new();
+                            if !matches!(self.peek(), Token::RParen) {
+                                loop {
+                                    args.push(self.parse_expr()?);
+                                    if matches!(self.peek(), Token::Comma) {
+                                        self.advance();
+                                    } else {
+                                        break;
+                                    }
+                                }
+                            }
+                            self.expect(&Token::RParen)?;
+                            expr = Expr::EnumLit { path, variant: part, args, span: Span::default() };
+                        }
+                    } else {
+                        // Unit variant: Enum::Variant with no arguments
+                        let path = if let Expr::Ident(name, _) = &expr {
+                            name.clone()
+                        } else {
+                            String::new()
+                        };
+                        expr = Expr::EnumLit { path, variant: part, args: vec![], span: Span::default() };
+                    }
                 }
                 Token::LParen => {
                     self.advance();
@@ -1955,6 +2056,7 @@ fn contains_try(expr: &Expr) -> bool {
         Expr::FieldAccess { object, .. } => contains_try(object),
         Expr::Index { object, index, .. } => contains_try(object) || contains_try(index),
         Expr::StructLit { fields, .. } => fields.iter().any(|(_, e)| contains_try(e)),
+        Expr::EnumLit { args, .. } => args.iter().any(contains_try),
         Expr::ArrayLit { elements, .. }
         | Expr::VecLit { elements, .. }
         | Expr::TupleLit { elements, .. } => elements.iter().any(contains_try),

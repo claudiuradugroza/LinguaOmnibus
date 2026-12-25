@@ -242,6 +242,7 @@ pub enum Pattern {
     Literal(Literal),
     Tuple(Vec<Pattern>),
     Struct { name: String, fields: Vec<(String, Pattern)> },
+    Enum { name: String, variant: String, fields: Vec<(String, Pattern)> },
     Or(Box<Pattern>, Box<Pattern>),
 }
 
@@ -260,6 +261,10 @@ pub enum Expr {
     FieldAccess { object: Box<Expr>, field: String, span: Span },
     Index { object: Box<Expr>, index: Box<Expr>, span: Span },
     StructLit { path: String, fields: Vec<(String, Expr)>, span: Span },
+    /// Enum variant literal: `VariantName { field: expr, ... }` or `VariantName(arg1, arg2)`.
+    /// The `path` is the enum type name; `variant` is the variant name; `args` are
+    /// the payload expressions (empty for unit variants).
+    EnumLit { path: String, variant: String, args: Vec<Expr>, span: Span },
     ArrayLit { elements: Vec<Expr>, span: Span },
     VecLit { elements: Vec<Expr>, span: Span },
     TupleLit { elements: Vec<Expr>, span: Span },

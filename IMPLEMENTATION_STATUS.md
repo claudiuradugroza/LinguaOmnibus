@@ -42,7 +42,7 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | Multi-word keywords | Yes | Yes | Yes |
 | INDENT/DEDENT tokens | Yes | Yes | Yes |
 | `#lingua:` case-insensitive | Yes | Yes | Yes |
-| Pattern matching (match) | Yes | Yes | Yes (literal patterns, `_`, bindings, or-patterns, struct patterns, and tuple patterns; enum patterns not yet implemented) |
+| Pattern matching (match) | Yes | Yes | Yes (literal patterns, `_`, bindings, or-patterns, struct patterns, tuple patterns, and enum patterns) |
 | Closures / lambdas | Yes | Partial | Non-capturing lambdas are first-class function values (TYPE-017); move-capturing closures are heap environments with tagged pointers and can escape (C and x86_64); borrowed-capture closures remain non-escaping with `__closure_N` direct calls |
 | Async / await / spawn | Yes | Yes | Yes (real OS threads; spawn creates OS thread via spawn_thread, await/join waits via join_thread; no scheduling; spawn closures are checked for 'static and Send captures, E0301/E0302) |
 | `#version` directive | Planned | No | No |

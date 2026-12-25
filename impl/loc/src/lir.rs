@@ -202,6 +202,8 @@ pub struct LirEmitter {
     var_types: std::collections::HashMap<String, Type>,
     /// Struct name -> declared fields, for field type inference.
     struct_fields: std::collections::HashMap<String, Vec<(String, Type)>>,
+    /// Enum name -> variant (name, arg types) list, for enum variant index lookup.
+    enum_fields: std::collections::HashMap<String, Vec<(String, Vec<Type>)>>,
     /// Map from source identifier name to canonical symbol (symbol_1, ...).
     symbol_map: std::collections::HashMap<String, String>,
     symbol_counter: usize,
@@ -264,6 +266,7 @@ impl LirEmitter {
             var_map: std::collections::HashMap::new(),
             var_types: std::collections::HashMap::new(),
             struct_fields: std::collections::HashMap::new(),
+            enum_fields: std::collections::HashMap::new(),
             symbol_map: std::collections::HashMap::new(),
             symbol_counter: 0,
             builtin_names,
@@ -409,6 +412,16 @@ impl LirEmitter {
                     .collect::<Vec<_>>()
                     .join(", ");
                 self.output.push_str(&format!("  struct {} : {{ {} }}\n", s.name, fields_str));
+            }
+            Item::EnumDecl(e) => {
+                // Top-level enum type declaration: a struct with a `tag` field
+                // (variant index) and a `payload` field (variant argument, or 0
+                // for unit variants).
+                self.output.push_str(&format!("  struct {} : {{ i32 tag, i64 payload }}\n", e.name));
+                self.enum_fields.insert(
+                    e.name.clone(),
+                    e.variants.iter().map(|v| (v.name.clone(), v.args.clone())).collect(),
+                );
             }
             Item::MacroDecl(_) => {}
             _ => {}
@@ -1106,6 +1119,69 @@ impl LirEmitter {
                 }
                 if conds.is_empty() {
                     // Only bindings / wildcards: always matches.
+                    None
+                } else {
+                    let mut acc = conds.remove(0);
+                    for c in conds {
+                        let reg = self.new_reg();
+                        self.output.push_str(&format!("    {} = and {}, {}\n", reg, acc, c));
+                        acc = reg;
+                    }
+                    Some(acc)
+                }
+            }
+            Pattern::Enum { name, variant, fields } => {
+                // Check the tag matches the variant index, then check each
+                // payload field condition. Conditions are AND-ed.
+                let variant_index = self
+                    .enum_fields
+                    .get(name)
+                    .and_then(|fs| fs.iter().position(|(vname, _)| vname == variant))
+                    .unwrap_or(0);
+                let mut conds: Vec<String> = Vec::new();
+
+                // Tag check: getfield scrutinee tag == variant_index
+                let tag_reg = self.new_reg();
+                self.output.push_str(&format!(
+                    "    {} = getfield {}, tag\n",
+                    tag_reg, scrutinee
+                ));
+                let idx_reg = self.new_reg();
+                self.output.push_str(&format!(
+                    "    {} = const.int {}\n",
+                    idx_reg, variant_index
+                ));
+                let tag_eq = self.new_reg();
+                self.output.push_str(&format!(
+                    "    {} = eq {}, {}\n",
+                    tag_eq, tag_reg, idx_reg
+                ));
+                conds.push(tag_eq);
+
+                // Payload field checks
+                let variant_args_clone: Vec<(String, Vec<Type>)> = self
+                    .enum_fields
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_default();
+                if let Some((_, variant_args)) = variant_args_clone
+                    .iter()
+                    .find(|(vname, _)| vname == variant)
+                {
+                    for ((fname, pat), arg_ty) in fields.iter().zip(variant_args.iter()) {
+                        let payload_reg = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = getfield {}, {}\n",
+                            payload_reg, scrutinee, fname
+                        ));
+                        match self.emit_pattern_cond(pat, &payload_reg, arg_ty) {
+                            Some(c) => conds.push(c),
+                            None => {}
+                        }
+                    }
+                }
+
+                if conds.is_empty() {
                     None
                 } else {
                     let mut acc = conds.remove(0);
@@ -1916,6 +1992,46 @@ impl LirEmitter {
                 }
                 slot
             }
+            Expr::EnumLit { path, variant, args, .. } => {
+                // Find the variant index to use as the tag.
+                let variant_index = self
+                    .enum_fields
+                    .get(path)
+                    .and_then(|fs| fs.iter().position(|(vname, _)| vname == variant))
+                    .unwrap_or(0);
+                let slot = self.new_reg();
+                self.output
+                    .push_str(&format!("    {} = alloca {}\n", slot, path));
+                // Set the tag field to the variant index.
+                let tag_reg = self.new_reg();
+                self.output.push_str(&format!(
+                    "    {} = const.int {}\n",
+                    tag_reg, variant_index
+                ));
+                self.output.push_str(&format!(
+                    "    setfield {}, tag, {}\n",
+                    slot, tag_reg
+                ));
+                // Set the payload field to the argument value (or 0 for unit variants).
+                if let Some(arg) = args.first() {
+                    let val = self.emit_expr(arg);
+                    self.output.push_str(&format!(
+                        "    setfield {}, payload, {}\n",
+                        slot, val
+                    ));
+                } else {
+                    let zero_reg = self.new_reg();
+                    self.output.push_str(&format!(
+                        "    {} = const.int 0\n",
+                        zero_reg
+                    ));
+                    self.output.push_str(&format!(
+                        "    setfield {}, payload, {}\n",
+                        slot, zero_reg
+                    ));
+                }
+                slot
+            }
             Expr::TupleLit { elements, .. } => {
                 let elem_types: Vec<Type> = elements
                     .iter()
@@ -2181,6 +2297,7 @@ fn pattern_has_bindings(pattern: &Pattern) -> bool {
         Pattern::Wildcard | Pattern::Literal(_) => false,
         Pattern::Tuple(items) => items.iter().any(pattern_has_bindings),
         Pattern::Struct { fields, .. } => fields.iter().any(|(_, p)| pattern_has_bindings(p)),
+        Pattern::Enum { fields, .. } => fields.iter().any(|(_, p)| pattern_has_bindings(p)),
         Pattern::Or(left, right) => pattern_has_bindings(left) || pattern_has_bindings(right),
     }
 }
@@ -2201,6 +2318,11 @@ fn collect_pattern_binding_names(pattern: &Pattern, out: &mut Vec<String>) {
             }
         }
         Pattern::Struct { fields, .. } => {
+            for (_, item) in fields {
+                collect_pattern_binding_names(item, out);
+            }
+        }
+        Pattern::Enum { fields, .. } => {
             for (_, item) in fields {
                 collect_pattern_binding_names(item, out);
             }
@@ -2255,6 +2377,11 @@ fn collect_pattern_bindings(pattern: &Pattern, out: &mut std::collections::HashS
             }
         }
         Pattern::Struct { fields, .. } => {
+            for (_, item) in fields {
+                collect_pattern_bindings(item, out);
+            }
+        }
+        Pattern::Enum { fields, .. } => {
             for (_, item) in fields {
                 collect_pattern_bindings(item, out);
             }
@@ -2348,6 +2475,11 @@ fn collect_expr_idents(expr: &Expr, out: &mut Vec<String>) {
         Expr::StructLit { fields, .. } => {
             for (_, value) in fields {
                 collect_expr_idents(value, out);
+            }
+        }
+        Expr::EnumLit { args, .. } => {
+            for arg in args {
+                collect_expr_idents(arg, out);
             }
         }
         Expr::ArrayLit { elements, .. }
@@ -2520,6 +2652,11 @@ fn collect_free_vars_expr(
         Expr::StructLit { fields, .. } => {
             for (_, value) in fields {
                 collect_free_vars_expr(value, scopes, out);
+            }
+        }
+        Expr::EnumLit { args, .. } => {
+            for arg in args {
+                collect_free_vars_expr(arg, scopes, out);
             }
         }
         Expr::ArrayLit { elements, .. }
