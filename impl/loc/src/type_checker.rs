@@ -633,18 +633,28 @@ impl TypeChecker {
                 let scrutinee_ty = self.infer_expr(&m.expr);
                 for arm in &m.arms {
                     // Reject unsupported pattern kinds explicitly (no silent wrong paths)
-                    let pattern_supported = match &arm.pattern {
+                    let mut pattern_supported = true;
+                    match &arm.pattern {
                         Pattern::Tuple(_) => {
                             self.errors.push(LocError::UnsupportedPattern {
                                 kind: "tuple".into(),
                             });
-                            false
+                            pattern_supported = false;
                         }
                         Pattern::Struct { name, .. } => {
-                            self.errors.push(LocError::UnsupportedPattern {
-                                kind: format!("struct {}", name),
-                            });
-                            false
+                            // Struct patterns are supported: validate that the
+                            // scrutinee is of the declared struct type and the
+                            // struct exists. A `Type::Unknown` scrutinee
+                            // (unresolved call in a partial compilation) is
+                            // accepted leniently.
+                            if let Type::Path(s) = &scrutinee_ty {
+                                if s != name || !self.structs.contains_key(name) {
+                                    self.errors.push(LocError::UnsupportedPattern {
+                                        kind: format!("struct {}", name),
+                                    });
+                                    pattern_supported = false;
+                                }
+                            }
                         }
                         Pattern::Or(left, right)
                             if pattern_has_bindings(left) || pattern_has_bindings(right) =>
@@ -656,14 +666,19 @@ impl TypeChecker {
                             self.errors.push(LocError::UnsupportedPattern {
                                 kind: "or-pattern with bindings".into(),
                             });
-                            false
+                            pattern_supported = false;
                         }
-                        _ => true,
-                    };
+                        _ => {}
+                    }
                     if pattern_supported {
                         // Bindings introduced by patterns are scoped to the arm.
                         let mut scope = std::collections::HashMap::new();
-                        insert_pattern_bindings(&arm.pattern, &scrutinee_ty, &mut scope);
+                        insert_pattern_bindings(
+                            &arm.pattern,
+                            &scrutinee_ty,
+                            &self.structs,
+                            &mut scope,
+                        );
                         self.env.push(scope);
                         self.borrow_stack.push(std::collections::HashMap::new());
                         self.last_use_stack.push(std::collections::HashMap::new());
@@ -2085,6 +2100,7 @@ fn capability_for_effect(eff: &Effect) -> Option<&'static str> {
 fn insert_pattern_bindings(
     pattern: &Pattern,
     scrutinee_ty: &Type,
+    structs: &std::collections::HashMap<String, Vec<(String, Type)>>,
     scope: &mut std::collections::HashMap<String, (Type, Ownership)>,
 ) {
     match pattern {
@@ -2093,18 +2109,34 @@ fn insert_pattern_bindings(
         }
         Pattern::Wildcard | Pattern::Literal(_) => {}
         Pattern::Tuple(items) => {
-            for item in items {
-                insert_pattern_bindings(item, scrutinee_ty, scope);
+            if let Type::Tuple(ts) = scrutinee_ty {
+                for (item, ty) in items.iter().zip(ts.iter()) {
+                    insert_pattern_bindings(item, ty, structs, scope);
+                }
+            } else {
+                for item in items {
+                    insert_pattern_bindings(item, scrutinee_ty, structs, scope);
+                }
             }
         }
-        Pattern::Struct { fields, .. } => {
-            for (_, item) in fields {
-                insert_pattern_bindings(item, scrutinee_ty, scope);
+        Pattern::Struct { name, fields } => {
+            if let Type::Path(s) = scrutinee_ty {
+                if s == name {
+                    if let Some(struct_fields) = structs.get(name) {
+                        for (fname, pat) in fields {
+                            if let Some((_, field_ty)) =
+                                struct_fields.iter().find(|(fn_, _)| fn_ == fname)
+                            {
+                                insert_pattern_bindings(pat, field_ty, structs, scope);
+                            }
+                        }
+                    }
+                }
             }
         }
         Pattern::Or(left, right) => {
-            insert_pattern_bindings(left, scrutinee_ty, scope);
-            insert_pattern_bindings(right, scrutinee_ty, scope);
+            insert_pattern_bindings(left, scrutinee_ty, structs, scope);
+            insert_pattern_bindings(right, scrutinee_ty, structs, scope);
         }
     }
 }

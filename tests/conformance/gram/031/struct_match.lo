@@ -1,0 +1,21 @@
+# conformance/gram/031/struct_match.lo
+# covers: GRAM-030 (match_stmt), struct pattern matching
+#lingua: EN
+
+struct Point { x: int32, y: int32 }
+
+function make_point(x: int32, y: int32) returns Point:
+    return Point { x: x, y: y }
+
+function get_x(p: Point) returns int32:
+    match p:
+        Point { x: px, y: _ } :
+            return px
+        _ :
+            return 0
+
+function main() returns int32:
+    var p = make_point(10, 20)
+    var x = get_x(p)
+    print(x)
+    return x

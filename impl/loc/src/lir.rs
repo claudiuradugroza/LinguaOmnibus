@@ -1048,13 +1048,49 @@ impl LirEmitter {
                     (Some(_), None) | (None, Some(_)) | (None, None) => None,
                 }
             }
-            Pattern::Tuple(_) | Pattern::Struct { .. } => {
-                // Tuple/enum/struct patterns require aggregate pattern matching;
-                // not implemented. Emit a clearly-failed match rather than
+            Pattern::Tuple(_) => {
+                // Tuple patterns require tuple element extraction; not
+                // implemented. Emit a clearly-failed match rather than
                 // silently accepting.
                 let reg = self.new_reg();
                 self.output.push_str(&format!("    {} = const.bool 0\n", reg));
                 Some(reg)
+            }
+            Pattern::Struct { name, fields } => {
+                // Lower each field: getfield the field value, then recurse.
+                // Literal fields produce `eq` conditions; ident fields bind a
+                // slot to the getfield result. Conditions are AND-ed.
+                let mut conds: Vec<String> = Vec::new();
+                for (fname, pat) in fields {
+                    let field_ty = self
+                        .struct_fields
+                        .get(name)
+                        .and_then(|fs| fs.iter().find(|(fn_, _)| fn_ == fname))
+                        .map(|(_, ty)| ty.clone())
+                        .unwrap_or(Type::Unknown);
+                    let fsym = self.canonical(fname);
+                    let temp = self.new_reg();
+                    self.output.push_str(&format!(
+                        "    {} = getfield {}, {}\n",
+                        temp, scrutinee, fsym
+                    ));
+                    match self.emit_pattern_cond(pat, &temp, &field_ty) {
+                        Some(c) => conds.push(c),
+                        None => {}
+                    }
+                }
+                if conds.is_empty() {
+                    // Only bindings / wildcards: always matches.
+                    None
+                } else {
+                    let mut acc = conds.remove(0);
+                    for c in conds {
+                        let reg = self.new_reg();
+                        self.output.push_str(&format!("    {} = and {}, {}\n", reg, acc, c));
+                        acc = reg;
+                    }
+                    Some(acc)
+                }
             }
         }
     }
