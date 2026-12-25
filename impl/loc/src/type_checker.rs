@@ -635,11 +635,19 @@ impl TypeChecker {
                     // Reject unsupported pattern kinds explicitly (no silent wrong paths)
                     let mut pattern_supported = true;
                     match &arm.pattern {
-                        Pattern::Tuple(_) => {
-                            self.errors.push(LocError::UnsupportedPattern {
-                                kind: "tuple".into(),
-                            });
-                            pattern_supported = false;
+                        Pattern::Tuple(items) => {
+                            // Tuple patterns are supported: validate that the
+                            // scrutinee is a tuple of the same arity. A
+                            // `Type::Unknown` scrutinee (unresolved call in a
+                            // partial compilation) is accepted leniently.
+                            if let Type::Tuple(elem_types) = &scrutinee_ty {
+                                if elem_types.len() != items.len() {
+                                    self.errors.push(LocError::UnsupportedPattern {
+                                        kind: format!("tuple arity {}", items.len()),
+                                    });
+                                    pattern_supported = false;
+                                }
+                            }
                         }
                         Pattern::Struct { name, .. } => {
                             // Struct patterns are supported: validate that the
@@ -1928,7 +1936,9 @@ impl TypeChecker {
                     _ => Type::VecF32x4,
                 }
             }
-            Expr::TupleLit { .. } => Type::Tuple(vec![]),
+            Expr::TupleLit { elements, .. } => {
+                Type::Tuple(elements.iter().map(|e| self.infer_expr(e)).collect())
+            }
             Expr::StructLit { path, fields, .. } => {
                 for (fname, val) in fields {
                     let val_ty = self.infer_expr(val);

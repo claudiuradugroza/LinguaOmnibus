@@ -340,6 +340,8 @@ struct GenCtx {
     struct_types: HashMap<String, Vec<(String, CType)>>,
     /// Unique ids for environment descriptor definitions.
     env_map_counter: usize,
+    /// Monotonic counter for generated tuple struct names.
+    tuple_counter: usize,
 }
 
 #[allow(unused_variables)]
@@ -409,12 +411,12 @@ impl CBackend {
         for line in lir_source.lines() {
             let t = line.trim();
             if t.starts_with("extern fn ") {
-                if let Some((name, sig)) = parse_fn_header(&t["extern ".len()..]) {
+                if let Some((name, sig)) = parse_fn_header(&mut ctx, &t["extern ".len()..]) {
                     ctx.externs.insert(name.clone());
                     ctx.sigs.insert(name, sig);
                 }
             } else if t.starts_with("fn ") {
-                if let Some((name, sig)) = parse_fn_header(t) {
+                if let Some((name, sig)) = parse_fn_header(&mut ctx, t) {
                     ctx.defined.insert(name.clone());
                     ctx.sigs.insert(name.clone(), sig);
                     function_order.push(name);
@@ -422,7 +424,7 @@ impl CBackend {
             } else if let Some((name, fields)) = parse_struct_decl(t) {
                 let c_fields: Vec<(String, CType)> = fields
                     .into_iter()
-                    .map(|(fname, fty_str)| (fname, parse_lir_type(&fty_str)))
+                    .map(|(fname, fty_str)| (fname, parse_lir_type(&mut ctx, &fty_str)))
                     .collect();
                 ctx.struct_types.insert(name, c_fields);
             }
@@ -482,7 +484,7 @@ impl CBackend {
             }
 
             if trimmed.starts_with("fn ") {
-                if let Some((name, sig)) = parse_fn_header(trimmed) {
+                if let Some((name, sig)) = parse_fn_header(&mut ctx, trimmed) {
                     in_function = true;
                     current_body.clear();
                     ctx.values.clear();
@@ -664,7 +666,7 @@ impl CBackend {
                     let ty = if ctx.struct_types.contains_key(type_str) {
                         CType::Struct(type_str.to_string())
                     } else {
-                        parse_lir_type(type_str)
+                        parse_lir_type(ctx, type_str)
                     };
                     if matches!(ty, CType::Opaque) {
                         return Err(BackendError::UnsupportedInstruction(format!(
@@ -693,6 +695,52 @@ impl CBackend {
                     }
                     return Err(BackendError::ParseError(format!(
                         "malformed getfield: {}",
+                        instr
+                    )));
+                }
+                "gettupleelem" => {
+                    let rest = rhs["gettupleelem".len()..].trim();
+                    let parts: Vec<&str> = rest.split(',').map(|s| s.trim()).collect();
+                    if parts.len() >= 2 {
+                        let obj = self.sanitize_reg(parts[0]);
+                        let index: usize = parts[1].parse().map_err(|_| {
+                            BackendError::ParseError(format!(
+                                "malformed gettupleelem index: {}",
+                                instr
+                            ))
+                        })?;
+                        let obj_ty = ctx.values.get(&obj).cloned().unwrap_or(CType::Opaque);
+                        if let CType::Struct(name) = &obj_ty {
+                            let fields = ctx.struct_types.get(name).ok_or_else(|| {
+                                BackendError::UnsupportedInstruction(format!(
+                                    "in function {}: unknown struct type `{}`",
+                                    func_name, name
+                                ))
+                            })?;
+                            let (_, field_type) = fields.get(index).ok_or_else(|| {
+                                BackendError::UnsupportedInstruction(format!(
+                                    "in function {}: tuple index {} out of range (have {} fields)",
+                                    func_name,
+                                    index,
+                                    fields.len()
+                                ))
+                            })?;
+                            ctx.values.insert(lhs.clone(), field_type.clone());
+                            let field_name = format!("f{}", index);
+                            return Ok(format!(
+                                "    {} = {}.{};",
+                                c_decl(&lhs, field_type),
+                                obj,
+                                field_name
+                            ));
+                        }
+                        return Err(BackendError::UnsupportedInstruction(format!(
+                            "in function {}: gettupleelem on non-tuple variable `{}` (type {:?})",
+                            func_name, obj, obj_ty
+                        )));
+                    }
+                    return Err(BackendError::ParseError(format!(
+                        "malformed gettupleelem: {}",
                         instr
                     )));
                 }
@@ -911,7 +959,7 @@ impl CBackend {
                         )));
                     }
                     let src = self.sanitize_reg(parts[0]);
-                    let target = parse_lir_type(parts[2].trim());
+                    let target = parse_lir_type(ctx, parts[2].trim());
                     let src_ty = ctx.values.get(&src).cloned().unwrap_or(CType::I64);
                     match target {
                         CType::Option(_) | CType::Result(_, _) => {
@@ -2029,7 +2077,7 @@ impl CBackend {
             };
             fields.push((
                 field_name.trim().to_string(),
-                parse_lir_type(field_type.trim()),
+                parse_lir_type(ctx, field_type.trim()),
             ));
         }
 
@@ -2086,12 +2134,29 @@ impl CBackend {
     }
 }
 
-fn parse_lir_type(raw: &str) -> CType {
+fn parse_lir_type(ctx: &mut GenCtx, raw: &str) -> CType {
     let t = raw.trim();
+    // Tuple type (T1, T2, ...): lowered to an anonymous struct with fields
+    // f0, f1, ... registered under a generated name.
+    if let Some(inner) = t.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
+        if inner.is_empty() {
+            return CType::Unit;
+        }
+        let parts = split_top_level(inner);
+        let mut fields = Vec::new();
+        for (i, part) in parts.iter().enumerate() {
+            let elem_ty = parse_lir_type(ctx, part.trim());
+            fields.push((format!("f{}", i), elem_ty));
+        }
+        let struct_name = format!("__tuple_{}", ctx.tuple_counter);
+        ctx.tuple_counter += 1;
+        ctx.struct_types.insert(struct_name.clone(), fields);
+        return CType::Struct(struct_name);
+    }
     if let Some(inner) = t.strip_prefix("map<").and_then(|rest| rest.strip_suffix('>')) {
         let parts = split_top_level(inner);
-        let key = parts.first().map(|p| parse_lir_type(p)).unwrap_or(CType::Str);
-        let value = parts.get(1).map(|p| parse_lir_type(p)).unwrap_or(CType::I64);
+        let key = parts.first().map(|p| parse_lir_type(ctx, p)).unwrap_or(CType::Str);
+        let value = parts.get(1).map(|p| parse_lir_type(ctx, p)).unwrap_or(CType::I64);
         return CType::Map(Box::new(key), Box::new(value));
     }
     if let Some(rest) = t.strip_prefix("fn(") {
@@ -2114,11 +2179,11 @@ fn parse_lir_type(raw: &str) -> CType {
         if let Some(close) = close {
             let params = split_top_level(&rest[..close])
                 .into_iter()
-                .map(parse_lir_type)
+                .map(|p| parse_lir_type(ctx, p))
                 .collect();
             let after = rest[close + 1..].trim();
             let ret = match after.strip_prefix("->") {
-                Some(ret) => parse_lir_type(ret),
+                Some(ret) => parse_lir_type(ctx, ret),
                 None => CType::Void,
             };
             return CType::Function(params, Box::new(ret));
@@ -2127,17 +2192,17 @@ fn parse_lir_type(raw: &str) -> CType {
     if t.starts_with('[') && t.ends_with(']') {
         let inner = &t[1..t.len() - 1];
         if let Some(semi) = inner.rfind(';') {
-            let elem = parse_lir_type(&inner[..semi]);
+            let elem = parse_lir_type(ctx, &inner[..semi]);
             let len = inner[semi + 1..].trim().parse::<usize>().unwrap_or(1);
             return CType::Array(Box::new(elem), len.max(1));
         }
-        return CType::Ptr(Box::new(parse_lir_type(inner)));
+        return CType::Ptr(Box::new(parse_lir_type(ctx, inner)));
     }
     if let Some(rest) = t.strip_prefix("&mut ") {
-        return CType::Ptr(Box::new(parse_lir_type(rest)));
+        return CType::Ptr(Box::new(parse_lir_type(ctx, rest)));
     }
     if let Some(rest) = t.strip_prefix('&') {
-        return CType::Ptr(Box::new(parse_lir_type(rest)));
+        return CType::Ptr(Box::new(parse_lir_type(ctx, rest)));
     }
     match t {
         "i8" | "int8" => CType::I8,
@@ -2164,14 +2229,14 @@ fn parse_lir_type(raw: &str) -> CType {
         "v2i64" => CType::Simd("__m128i".into(), "i64".into()),
         t if t.starts_with("option<") => {
             let inner = t.trim_start_matches("option<").trim_end_matches('>');
-            CType::Option(Box::new(parse_lir_type(inner)))
+            CType::Option(Box::new(parse_lir_type(ctx, inner)))
         }
         t if t.starts_with("result<") => {
             let inner = t.trim_start_matches("result<").trim_end_matches('>');
             let (ok, err) = inner.split_once(',').unwrap_or((inner, "unit"));
             CType::Result(
-                Box::new(parse_lir_type(ok)),
-                Box::new(parse_lir_type(err)),
+                Box::new(parse_lir_type(ctx, ok)),
+                Box::new(parse_lir_type(ctx, err)),
             )
         }
         _ => CType::Struct(t.to_string()),
@@ -2453,7 +2518,7 @@ fn extract_string_literal(rhs: &str) -> String {
     "\"\"".to_string()
 }
 
-fn parse_fn_header(line: &str) -> Option<(String, FnSig)> {
+fn parse_fn_header(ctx: &mut GenCtx, line: &str) -> Option<(String, FnSig)> {
     let line = line.trim();
     if !line.starts_with("fn ") {
         return None;
@@ -2489,7 +2554,7 @@ fn parse_fn_header(line: &str) -> Option<(String, FnSig)> {
                 continue;
             }
             let (ty, pname) = split_type_and_name(p, i);
-            params.push((parse_lir_type(&ty), pname));
+            params.push((parse_lir_type(ctx, &ty), pname));
         }
     }
 
@@ -2500,7 +2565,7 @@ fn parse_fn_header(line: &str) -> Option<(String, FnSig)> {
         name,
         FnSig {
             params,
-            ret: parse_lir_type(ret),
+            ret: parse_lir_type(ctx, ret),
         },
     ))
 }
@@ -2820,9 +2885,12 @@ mod tests {
 
     #[test]
     fn test_parse_fn_header_with_function_param() {
-        let (name, sig) =
-            parse_fn_header("fn apply : (fn(i32, i32) -> i32 symbol_3, i32 symbol_1) -> i32")
-                .expect("header");
+        let mut ctx = GenCtx::default();
+        let (name, sig) = parse_fn_header(
+            &mut ctx,
+            "fn apply : (fn(i32, i32) -> i32 symbol_3, i32 symbol_1) -> i32",
+        )
+        .expect("header");
         assert_eq!(name, "apply");
         assert_eq!(sig.params.len(), 2);
         assert_eq!(sig.params[0].1, "symbol_3");

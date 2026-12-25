@@ -1048,13 +1048,38 @@ impl LirEmitter {
                     (Some(_), None) | (None, Some(_)) | (None, None) => None,
                 }
             }
-            Pattern::Tuple(_) => {
-                // Tuple patterns require tuple element extraction; not
-                // implemented. Emit a clearly-failed match rather than
-                // silently accepting.
-                let reg = self.new_reg();
-                self.output.push_str(&format!("    {} = const.bool 0\n", reg));
-                Some(reg)
+            Pattern::Tuple(items) => {
+                if let Type::Tuple(elem_types) = scrutinee_ty {
+                    let mut conds: Vec<String> = Vec::new();
+                    for (i, (pat, elem_ty)) in items.iter().zip(elem_types.iter()).enumerate() {
+                        let temp = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = gettupleelem {}, {}\n",
+                            temp, scrutinee, i
+                        ));
+                        match self.emit_pattern_cond(pat, &temp, elem_ty) {
+                            Some(c) => conds.push(c),
+                            None => {}
+                        }
+                    }
+                    if conds.is_empty() {
+                        // Only bindings / wildcards: always matches.
+                        None
+                    } else {
+                        let mut acc = conds.remove(0);
+                        for c in conds {
+                            let reg = self.new_reg();
+                            self.output.push_str(&format!("    {} = and {}, {}\n", reg, acc, c));
+                            acc = reg;
+                        }
+                        Some(acc)
+                    }
+                } else {
+                    // Scrutinee is not a tuple: match always fails.
+                    let reg = self.new_reg();
+                    self.output.push_str(&format!("    {} = const.bool 0\n", reg));
+                    Some(reg)
+                }
             }
             Pattern::Struct { name, fields } => {
                 // Lower each field: getfield the field value, then recurse.
@@ -1887,6 +1912,24 @@ impl LirEmitter {
                     self.output.push_str(&format!(
                         "    setfield {}, {}, {}\n",
                         slot, fsym, val
+                    ));
+                }
+                slot
+            }
+            Expr::TupleLit { elements, .. } => {
+                let elem_types: Vec<Type> = elements
+                    .iter()
+                    .map(|e| self.infer_expr_type(e))
+                    .collect();
+                let ty_name = Type::Tuple(elem_types).lir_name();
+                let slot = self.new_reg();
+                self.output
+                    .push_str(&format!("    {} = alloca {}\n", slot, ty_name));
+                for (i, elem) in elements.iter().enumerate() {
+                    let val = self.emit_expr(elem);
+                    self.output.push_str(&format!(
+                        "    setfield {}, f{}, {}\n",
+                        slot, i, val
                     ));
                 }
                 slot
