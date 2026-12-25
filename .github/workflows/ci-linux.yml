@@ -1,0 +1,67 @@
+name: CI Linux
+
+# Cross-platform validation on Linux (x86_64). Runs the native C/LLVM
+# backend equivalence and x86_64 execution natively — unlike Windows CI.
+# Complements ci-macos.yml, ci-arm64.yml, ci-wasm.yml (separate runners).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install LLVM/clang (C/LLVM backend + clang -c syntax checks)
+        run: sudo apt-get update && sudo apt-get install -y llvm clang
+
+      - name: Build all impl crates (loc, lotest, backends, wasm, qasm3, …)
+        run: cargo build --release
+        working-directory: impl
+
+      - name: Build lotest
+        run: cargo build --release --manifest-path lotest/Cargo.toml
+        working-directory: impl
+
+      - name: Run conformance + negative tests (lotest)
+        run: ./target/release/lotest
+        working-directory: impl
+
+      - name: Check all .lo files (examples, packages, langpacks)
+        run: |
+          set -e
+          LOC=./target/release/loc
+          for d in examples packages langpacks; do
+            while IFS= read -r -d '' f; do
+              "$LOC" check "$f"
+            done < <(find "$d" -type f -name '*.lo' -print0)
+          done
+          echo "All .lo files check on Linux"
+
+      - name: Validate UTF-8 encoding
+        run: python3 ci/verify-utf8.py
+
+      - name: Validate C↔LLVM backend equivalence (runs binaries natively)
+        run: python3 ci/verify-backend-equivalence.py
+
+      - name: Validate native x86_64 backend vs C backend (runs binaries natively)
+        run: python3 ci/verify-x86_64.py
+
+      - name: Validate WASM backend
+        run: python3 ci/verify-wasm.py
+
+      - name: Smoke-test QASM emitter
+        run: |
+          ./target/release/loc emit-lir examples/bell-circuit/bell-en.lo > /tmp/bell.lir
+          ./target/release/qasm3 /tmp/bell.lir > /tmp/bell.qasm
+          grep -q "OPENQASM 3.0" /tmp/bell.qasm
+          grep -q "cx q\[0\], q\[1\]" /tmp/bell.qasm
+          echo "QASM emitter OK on Linux"
