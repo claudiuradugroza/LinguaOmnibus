@@ -1,0 +1,37 @@
+name: CI ARM64
+
+# ARM64 backend emission on real ARM64 hardware (ubuntu-24.04-arm).
+# Emission-level only; no runnable ARM64 sysroot/QEMU in spec-0.1.
+# Separate runner from the Windows CI.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  arm64-emission:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install clang/lld (AArch64 assembler & linker)
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+
+      - name: Build loc and backends
+        run: |
+          cargo build --release --manifest-path loc/Cargo.toml
+          cargo build --release --manifest-path backends/Cargo.toml
+        working-directory: impl
+
+      - name: Run ARM64 unit tests
+        run: cargo test --release arm64
+        working-directory: impl
+
+      - name: Verify ARM64 + RISC-V emission
+        run: python3 ci/verify-arm64-riscv.py
