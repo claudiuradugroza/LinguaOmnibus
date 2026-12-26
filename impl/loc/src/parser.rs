@@ -1397,7 +1397,7 @@ impl Parser {
             Token::Ident(_) | Token::Int(_,_) | Token::Float(_,_) | Token::Str(_) |
             Token::Char(_) | Token::Byte(_) | Token::Keyword(_) | Token::LParen |
             Token::LBracket | Token::LBrace | Token::Not | Token::Minus | Token::Tilde |
-            Token::BitAnd
+            Token::BitAnd | Token::BitOr
         )
     }
 

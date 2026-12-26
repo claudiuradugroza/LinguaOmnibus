@@ -1,0 +1,10 @@
+# negative: escaping closure captures a local by shared reference - M0206
+#lingua: EN
+
+function make() returns function<(int32)> returns int32:
+    var x = 42
+    return |y: int32| x + y
+
+function main() returns int32:
+    var f = make()
+    return f(10)
