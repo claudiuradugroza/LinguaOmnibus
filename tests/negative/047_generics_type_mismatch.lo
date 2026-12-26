@@ -1,0 +1,9 @@
+# negative: explicit type argument mismatch with variable type
+#lingua: EN
+
+function identity<T>(x: T) returns T:
+    return x
+
+function main() returns int32:
+    var a: string = identity::<int32>(42)
+    return 0

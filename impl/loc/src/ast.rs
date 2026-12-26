@@ -256,7 +256,7 @@ pub enum Expr {
     /// Borrow: &expr (shared) or &mut expr (mutable) — SPEC-04 MEM-010/011
     Borrow { mutable: bool, operand: Box<Expr>, span: Span },
     Assign { target: Box<Expr>, value: Box<Expr>, span: Span },
-    Call { callee: Box<Expr>, args: Vec<Expr>, span: Span },
+    Call { callee: Box<Expr>, args: Vec<Expr>, type_args: Vec<Type>, span: Span },
     MethodCall { object: Box<Expr>, method: String, args: Vec<Expr>, span: Span },
     FieldAccess { object: Box<Expr>, field: String, span: Span },
     Index { object: Box<Expr>, index: Box<Expr>, span: Span },

@@ -574,17 +574,29 @@ impl LirEmitter {
         self.type_subst = saved_subst;
     }
 
-    /// Specialize a call to a generic function for its argument types and
+    /// Specialize a call to a generic function for its type arguments and
     /// return the mangled callee name (queueing the instantiation if new).
-    fn specialize_call(&mut self, name: &str, args: &[Expr]) -> String {
+    /// When `type_args` is non-empty, they take precedence over inference.
+    fn specialize_call(
+        &mut self,
+        name: &str,
+        args: &[Expr],
+        type_args: &[Type],
+    ) -> String {
         let Some(decl) = self.generic_fns.get(name).cloned() else {
             return name.to_string();
         };
         let mut subst: std::collections::HashMap<String, Type> = std::collections::HashMap::new();
-        for (i, arg) in args.iter().enumerate() {
-            if let Some(p) = decl.params.get(i) {
-                let arg_ty = self.infer_expr_type(arg);
-                unify_type(&p.ty, &arg_ty, &mut subst);
+        if !type_args.is_empty() {
+            for (tp, concrete) in decl.type_params.iter().zip(type_args.iter()) {
+                subst.insert(tp.name.clone(), concrete.clone());
+            }
+        } else {
+            for (i, arg) in args.iter().enumerate() {
+                if let Some(p) = decl.params.get(i) {
+                    let arg_ty = self.infer_expr_type(arg);
+                    unify_type(&p.ty, &arg_ty, &mut subst);
+                }
             }
         }
         let mut type_names: Vec<String> = Vec::new();
@@ -1414,7 +1426,26 @@ impl LirEmitter {
                     _ => Type::VecF32x4,
                 }
             }
-            Expr::Call { callee, args, .. } => {
+            Expr::Call { callee, args, type_args, .. } => {
+                // Generic type argument substitution (TYPE-021): when explicit
+                // type arguments are provided, substitute them into the return
+                // type before any other lookup.
+                if !type_args.is_empty() {
+                    if let Expr::Ident(name, _) = callee.as_ref() {
+                        if let Some(decl) = self.generic_fns.get(name) {
+                            if let Some(ret_ty) = &decl.return_type {
+                                let mut subst: std::collections::HashMap<String, Type> =
+                                    std::collections::HashMap::new();
+                                for (tp, concrete) in
+                                    decl.type_params.iter().zip(type_args.iter())
+                                {
+                                    subst.insert(tp.name.clone(), concrete.clone());
+                                }
+                                return subst_type(ret_ty, &subst);
+                            }
+                        }
+                    }
+                }
                 // A dotted call on a module marker has the merged function's
                 // return type.
                 let module_fn = match callee.as_ref() {
@@ -1779,7 +1810,7 @@ impl LirEmitter {
                 self.output.push_str(&format!("    {} = call %{}({})\n", reg, method, arg_strs.join(", ")));
                 reg
             }
-            Expr::Call { callee, args, .. } => {
+            Expr::Call { callee, args, type_args, .. } => {
                 // JoinHandle.join(): wait for the spawned thread and return its result.
                 if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
                     if field == "join" && args.is_empty() {
@@ -1951,9 +1982,9 @@ impl LirEmitter {
                     _ => String::new(),
                 };
                 let arg_strs: Vec<String> = args.iter().map(|a| self.emit_expr(a)).collect();
-                // TYPE-021: generic callees are monomorphised per argument types.
+                // TYPE-021: generic callees are monomorphised per type arguments.
                 let callee_name = if self.generic_fns.contains_key(&callee_name) {
-                    self.specialize_call(&callee_name, args)
+                    self.specialize_call(&callee_name, args, &type_args)
                 } else {
                     callee_name
                 };
@@ -2949,6 +2980,7 @@ function main() returns Unit:
         let call = |name: &str, arg: Expr| Expr::Call {
             callee: Box::new(Expr::Ident(name.into(), span.clone())),
             args: vec![arg],
+            type_args: vec![],
             span: span.clone(),
         };
         assert_eq!(

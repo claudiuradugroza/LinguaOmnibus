@@ -1610,7 +1610,7 @@ impl TypeChecker {
                 }
                 val_ty
             }
-            Expr::Call { callee, args, .. } => {
+            Expr::Call { callee, args, type_args, .. } => {
                 // JoinHandle.join(): return the spawned result.
                 if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
                     if field == "join" && args.is_empty() {
@@ -1698,48 +1698,69 @@ impl TypeChecker {
                             self.require_capability(cap);
                         }
                     }
-                    // TYPE-019: infer generic arguments from argument types.
                     let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr(a)).collect();
                     if args.len() != params.len() {
                         self.errors.push(LocError::ReturnTypeMismatch);
                     }
                     let mut subst: HashMap<String, Type> = HashMap::new();
-                    for (i, arg_ty) in arg_types.iter().enumerate() {
-                        if let Some(param) = params.get(i) {
-                            unify_type(param, arg_ty, &mut subst);
-                        }
-                    }
-                    // TYPE-019/020: every declared generic must be inferred
-                    // and satisfy its bounds.
-                    if let Some(tps) = self.generic_params.get(&name).cloned() {
-                        for tp in &tps {
-                            match subst.get(&tp.name) {
-                                Some(concrete) => {
-                                    for bound in &tp.bounds {
-                                        if !self.satisfies_bound(concrete, bound) {
-                                            self.errors.push(LocError::BoundNotSatisfied);
-                                        }
+                    // Explicit type arguments take precedence over inference.
+                    if !type_args.is_empty() {
+                        if let Some(tps) = self.generic_params.get(&name) {
+                            if type_args.len() != tps.len() {
+                                self.errors.push(LocError::ReturnTypeMismatch);
+                            }
+                            for (tp, concrete) in tps.iter().zip(type_args.iter()) {
+                                subst.insert(tp.name.clone(), concrete.clone());
+                                for bound in &tp.bounds {
+                                    if !self.satisfies_bound(concrete, bound) {
+                                        self.errors.push(LocError::BoundNotSatisfied);
                                     }
                                 }
-                                None => self.errors.push(LocError::CannotInferGeneric),
+                            }
+                        }
+                    } else {
+                        // TYPE-019: infer generic arguments from argument types.
+                        for (i, arg_ty) in arg_types.iter().enumerate() {
+                            if let Some(param) = params.get(i) {
+                                unify_type(param, arg_ty, &mut subst);
+                            }
+                        }
+                        // TYPE-019/020: every declared generic must be inferred
+                        // and satisfy its bounds.
+                        if let Some(tps) = self.generic_params.get(&name).cloned() {
+                            for tp in &tps {
+                                match subst.get(&tp.name) {
+                                    Some(concrete) => {
+                                        for bound in &tp.bounds {
+                                            if !self.satisfies_bound(concrete, bound) {
+                                                self.errors.push(LocError::BoundNotSatisfied);
+                                            }
+                                        }
+                                    }
+                                    None => self.errors.push(LocError::CannotInferGeneric),
+                                }
                             }
                         }
                     }
-                    // Check args and ownership
+                    // Check args and ownership using substituted param types.
+                    let substituted_params: Vec<Type> = params
+                        .iter()
+                        .map(|p| substitute_type(p, &subst))
+                        .collect();
                     for (i, arg) in args.iter().enumerate() {
-                        if i < params.len() {
+                        if i < substituted_params.len() {
                             // Scalar argument types are checked exactly;
                             // Unknown and richer types are skipped.
-                            if is_scalar_type(&params[i])
+                            if is_scalar_type(&substituted_params[i])
                                 && is_scalar_type(&arg_types[i])
-                                && !scalar_compatible(&params[i], &arg_types[i])
+                                && !scalar_compatible(&substituted_params[i], &arg_types[i])
                             {
                                 self.errors.push(LocError::ReturnTypeMismatch);
                             }
                             // A borrowing closure may only be passed where the
                             // callee uses the parameter as a call and never
                             // stores or returns it.
-                            if matches!(params[i], Type::Function(_, _, _))
+                            if matches!(substituted_params[i], Type::Function(_, _, _))
                                 && matches!(&arg_types[i], Type::Path(p) if p == "closure")
                                 && !self.param_is_call_only(&name, i)
                             {
@@ -1748,7 +1769,7 @@ impl TypeChecker {
                             }
                             // Ownership: if arg is a variable passed by value to a non-Copy type, mark as moved
                             if let Expr::Ident(var_name, _) = arg {
-                                if !is_copy_type(&params[i]) {
+                                if !is_copy_type(&substituted_params[i]) {
                                     // Can't move a borrowed value
                                     for borrow_scope in self.borrow_stack.iter() {
                                         for entry in borrow_scope.values() {

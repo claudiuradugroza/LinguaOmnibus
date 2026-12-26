@@ -1,0 +1,16 @@
+# conformance/gram/031/generics.lo
+# covers: TYPE-018/019 (generic functions with explicit type arguments)
+#lingua: EN
+
+function identity<T>(x: T) returns T:
+    return x
+
+function add<T>(a: T, b: T) returns T:
+    return a + b
+
+function main() returns int32:
+    var a: int32 = identity::<int32>(42)
+    var b: int32 = add::<int32>(10, 20)
+    print(a)
+    print(b)
+    return a + b

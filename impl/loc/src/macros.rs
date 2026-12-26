@@ -195,7 +195,7 @@ fn expand_expr(expr: &Expr, macros: &HashMap<String, Macro>, depth: usize) -> Lo
             value: Box::new(expand_expr(value, macros, depth)?),
             span: span.clone(),
         }),
-        Expr::Call { callee, args, span } => {
+        Expr::Call { callee, args, type_args, span } => {
             let callee2 = expand_expr(callee, macros, depth)?;
             let mut args2 = Vec::new();
             for arg in args {
@@ -237,6 +237,7 @@ fn expand_expr(expr: &Expr, macros: &HashMap<String, Macro>, depth: usize) -> Lo
             Ok(Expr::Call {
                 callee: Box::new(callee2),
                 args: args2,
+                type_args: vec![],
                 span: span.clone(),
             })
         }
@@ -442,9 +443,10 @@ fn subst_expr(expr: &Expr, env: &HashMap<String, Expr>) -> Expr {
             value: Box::new(subst_expr(value, env)),
             span: span.clone(),
         },
-        Expr::Call { callee, args, span } => Expr::Call {
+        Expr::Call { callee, args, type_args, span } => Expr::Call {
             callee: Box::new(subst_expr(callee, env)),
             args: args.iter().map(|a| subst_expr(a, env)).collect(),
+            type_args: type_args.clone(),
             span: span.clone(),
         },
         Expr::MethodCall { object, method, args, span } => Expr::MethodCall {

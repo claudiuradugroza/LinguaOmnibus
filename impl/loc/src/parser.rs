@@ -1743,6 +1743,7 @@ impl Parser {
 
     fn parse_postfix(&mut self) -> LocResult<Expr> {
         let mut expr = self.parse_primary()?;
+        let mut pending_type_args: Vec<Type> = Vec::new();
         loop {
             match self.peek() {
                 Token::Dot => {
@@ -1756,7 +1757,21 @@ impl Parser {
                     expr = Expr::FieldAccess { object: Box::new(expr), field, span: Span::default() };
                 }
                 Token::ColonColon => {
-                    self.advance();
+                    self.advance(); // consume ::
+                    // Type arguments: foo::<T, U>(args)
+                    if matches!(self.peek(), Token::Lt) {
+                        self.advance(); // consume <
+                        while !matches!(self.peek(), Token::Gt) {
+                            pending_type_args.push(self.parse_type()?);
+                            if matches!(self.peek(), Token::Comma) {
+                                self.advance();
+                            } else {
+                                break;
+                            }
+                        }
+                        self.expect(&Token::Gt)?; // consume >
+                        continue; // continue loop to handle (args)
+                    }
                     let part = match self.advance() {
                         Token::Ident(s) => s,
                         Token::Keyword(s) => s,
@@ -1832,7 +1847,8 @@ impl Parser {
                         }
                     }
                     self.expect(&Token::RParen)?;
-                    expr = Expr::Call { callee: Box::new(expr), args, span: Span::default() };
+                    let call_type_args = std::mem::take(&mut pending_type_args);
+                    expr = Expr::Call { callee: Box::new(expr), args, type_args: call_type_args, span: Span::default() };
                 }
                 // Macro invocation suffix: `name!(args)`
                 Token::Not => {
@@ -1858,6 +1874,7 @@ impl Parser {
                         expr = Expr::Call {
                             callee: Box::new(Expr::Ident(format!("{}!", name), Span::default())),
                             args,
+                            type_args: vec![],
                             span: Span::default(),
                         };
                     } else {
