@@ -1429,8 +1429,9 @@ impl LirEmitter {
             Expr::Call { callee, args, type_args, .. } => {
                 // Generic type argument substitution (TYPE-021): when explicit
                 // type arguments are provided, substitute them into the return
-                // type before any other lookup.
-                if !type_args.is_empty() {
+                // type before any other lookup. When absent, infer from
+                // argument types like the type checker does.
+                let ret_ty = if !type_args.is_empty() {
                     if let Expr::Ident(name, _) = callee.as_ref() {
                         if let Some(decl) = self.generic_fns.get(name) {
                             if let Some(ret_ty) = &decl.return_type {
@@ -1441,10 +1442,46 @@ impl LirEmitter {
                                 {
                                     subst.insert(tp.name.clone(), concrete.clone());
                                 }
-                                return subst_type(ret_ty, &subst);
+                                Some(subst_type(ret_ty, &subst))
+                            } else {
+                                None
                             }
+                        } else {
+                            None
                         }
+                    } else {
+                        None
                     }
+                } else {
+                    // Infer type arguments from argument types (TYPE-019).
+                    if let Expr::Ident(name, _) = callee.as_ref() {
+                        if let Some(decl) = self.generic_fns.get(name) {
+                            if !decl.type_params.is_empty() {
+                                if let Some(ret_ty) = &decl.return_type {
+                                    let mut subst: std::collections::HashMap<String, Type> =
+                                        std::collections::HashMap::new();
+                                    for (i, arg) in args.iter().enumerate() {
+                                        if let Some(p) = decl.params.get(i) {
+                                            let arg_ty = self.infer_expr_type(arg);
+                                            unify_type(&p.ty, &arg_ty, &mut subst);
+                                        }
+                                    }
+                                    Some(subst_type(ret_ty, &subst))
+                                } else {
+                                    None
+                                }
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                };
+                if let Some(ty) = ret_ty {
+                    return ty;
                 }
                 // A dotted call on a module marker has the merged function's
                 // return type.
