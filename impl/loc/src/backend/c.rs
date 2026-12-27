@@ -353,10 +353,46 @@ impl CBackend {
     /// Sanitize an identifier for C (ASCII alphanumeric + underscore only).
     /// C identifiers are ASCII; non-ASCII letters (e.g. Romanian ă/ț or
     /// Japanese) are replaced with `_`.
+    /// C99/C11 reserved keywords that must not be used as identifiers.
+    const C_RESERVED: &[&str] = &[
+        "auto", "break", "case", "char", "const", "continue", "default", "do",
+        "double", "else", "enum", "extern", "float", "for", "goto", "if",
+        "inline", "int", "long", "register", "restrict", "return", "short",
+        "signed", "sizeof", "static", "struct", "switch", "typedef", "union",
+        "unsigned", "void", "volatile", "while", "_Bool", "_Complex",
+        "_Imaginary", "_Alignas", "_Alignof", "_Atomic", "_Generic",
+        "_Noreturn", "_Static_assert", "_Thread_local",
+        // Common C library entry points that would shadow generated code.
+        "main", "printf", "scanf", "malloc", "free", "calloc", "realloc",
+        "exit", "abort", "assert", "strlen", "strcmp", "strcpy",
+    ];
+
+    /// Sanitize an identifier for emission as a C identifier.
+    ///
+    /// ASCII alphanumerics and underscore pass through unchanged. Every other
+    /// character (including non-ASCII letters such as Romanian ă/ț or CJK
+    /// Han) is replaced with `_uXXXX_` where XXXX is the lowercase hex code
+    /// point, so distinct source identifiers can never collide. If the result
+    /// starts with a digit or matches a C reserved word, a leading `_` is
+    /// prepended.
     fn sanitize_ident(&self, name: &str) -> String {
-        name.chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
-            .collect()
+        let mut out = String::with_capacity(name.len());
+        for ch in name.chars() {
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                out.push(ch);
+            } else {
+                out.push_str(&format!("_u{:x}_", ch as u32));
+            }
+        }
+        // A leading digit is not a valid C identifier start.
+        if out.starts_with(|c: char| c.is_ascii_digit()) {
+            out.insert(0, '_');
+        }
+        // Avoid colliding with C reserved words / library entry points.
+        if Self::C_RESERVED.contains(&out.as_str()) {
+            out.insert(0, '_');
+        }
+        out
     }
 
     /// Emit C header.

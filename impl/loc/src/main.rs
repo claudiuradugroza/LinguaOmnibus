@@ -1,6 +1,7 @@
 //! CLI-ul principal pentru Lingua Omnibus (loc).
 
 use clap::Parser;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use loc::ast::File;
@@ -117,7 +118,8 @@ fn parse_and_resolve(file: &Path, repo_root: &Path) -> LocResult<File> {
     let lexer = lexer::Lexer::new(&source, Some(pack));
     let parser = parser::Parser::new(lexer);
     let file_ast = macros::expand_macros(&parser.parse()?)?;
-    modules::resolve_imports(file_ast, repo_root, file.parent().unwrap_or(Path::new(".")))
+    let mut loaded: HashSet<PathBuf> = HashSet::new();
+    modules::resolve_imports(file_ast, repo_root, file.parent().unwrap_or(Path::new(".")), &mut loaded)
 }
 
 fn write_text_artifact(file: &Path, extension: &str, text: String) -> LocResult<()> {

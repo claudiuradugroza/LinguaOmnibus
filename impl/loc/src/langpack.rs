@@ -133,10 +133,19 @@ impl LanguagePack {
     }
 
     /// Reverse lookup: given a natural-language keyword string, return the KW slot.
+    ///
+    /// Slots are checked in alphabetical order so the result is deterministic
+    /// regardless of HashMap iteration order. If two slots share a word, the
+    /// lexicographically smaller slot wins (e.g. "return" matches KW_RETURN,
+    /// not KW_RETURNS).
     pub fn keyword_slot(&self, word: &str) -> Option<String> {
-        for (slot, words) in &self.keywords {
-            if words.iter().any(|w| w == word) {
-                return Some(slot.clone());
+        let mut slots: Vec<&String> = self.keywords.keys().collect();
+        slots.sort();
+        for slot in slots {
+            if let Some(words) = self.keywords.get(slot) {
+                if words.iter().any(|w| w == word) {
+                    return Some(slot.clone());
+                }
             }
         }
         None

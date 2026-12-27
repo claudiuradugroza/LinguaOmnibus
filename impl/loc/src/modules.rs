@@ -19,18 +19,25 @@ use crate::macros;
 use crate::parser::Parser;
 
 /// Resolve every import of `file`, recursively, and return one merged file.
-pub fn resolve_imports(file: File, repo_root: &Path, entry_dir: &Path) -> LocResult<File> {
+/// `loaded` tracks which module files have already been fully processed so
+/// that circular imports (A → B → A) are detected and broken instead of
+/// causing infinite recursion / stack overflow.
+pub fn resolve_imports(
+    file: File,
+    repo_root: &Path,
+    entry_dir: &Path,
+    loaded: &mut HashSet<PathBuf>,
+) -> LocResult<File> {
     let mut merged = File {
         lingua: file.lingua.clone(),
         items: Vec::new(),
     };
     let mut seen: HashMap<String, String> = HashMap::new();
-    let mut loaded: HashSet<PathBuf> = HashSet::new();
     for item in file.items {
         match item {
             Item::Import(import) => {
                 for path in resolve_module(&import.path, repo_root, entry_dir) {
-                    merge_module(&path, repo_root, &mut merged, &mut seen, &mut loaded)?;
+                    merge_module(&path, repo_root, &mut merged, &mut seen, loaded)?;
                 }
             }
             other => merge_item(other, &mut merged, &mut seen)?,
@@ -52,7 +59,7 @@ fn merge_module(
     }
     let module = parse_file(path, repo_root)?;
     let entry_dir = path.parent().unwrap_or(Path::new("."));
-    let module = resolve_imports(module, repo_root, entry_dir)?;
+    let module = resolve_imports(module, repo_root, entry_dir, loaded)?;
     for item in module.items {
         merge_item(item, merged, seen)?;
     }

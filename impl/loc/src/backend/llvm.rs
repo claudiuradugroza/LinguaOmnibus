@@ -2713,6 +2713,39 @@ fn sanitize_ident(name: &str) -> String {
         .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })        .collect()
 }
 
+/// Deterministic UTF-8 hex mangling for non-ASCII identifiers (SPEC-08).
+/// Replaces every non-ASCII alphanumeric char with `_uXXXX_` so distinct
+/// source identifiers can never collide. Prepends `_` for digit-leading
+/// names or C reserved words.
+fn sanitize_ident_strict(name: &str) -> String {
+    let c_reserved: &[&str] = &[
+        "auto", "break", "case", "char", "const", "continue", "default", "do",
+        "double", "else", "enum", "extern", "float", "for", "goto", "if",
+        "inline", "int", "long", "register", "restrict", "return", "short",
+        "signed", "sizeof", "static", "struct", "switch", "typedef", "union",
+        "unsigned", "void", "volatile", "while", "_Bool", "_Complex",
+        "_Imaginary", "_Alignas", "_Alignof", "_Atomic", "_Generic",
+        "_Noreturn", "_Static_assert", "_Thread_local",
+        "main", "printf", "scanf", "malloc", "free", "calloc", "realloc",
+        "exit", "abort", "assert", "strlen", "strcmp", "strcpy",
+    ];
+    let mut out = String::with_capacity(name.len());
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            out.push(ch);
+        } else {
+            out.push_str(&format!("_u{:x}_", ch as u32));
+        }
+    }
+    if out.starts_with(|c: char| c.is_ascii_digit()) {
+        out.insert(0, '_');
+    }
+    if c_reserved.contains(&out.as_str()) {
+        out.insert(0, '_');
+    }
+    out
+}
+
 fn sanitize_reg(r: &str) -> String {
     sanitize_ident(r.trim().trim_start_matches('%'))
 }
