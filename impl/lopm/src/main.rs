@@ -230,6 +230,7 @@ fn cmd_install_remote(
 
 fn cmd_publish(args: &[String]) -> Result<(), String> {
     let mut registry: Option<String> = None;
+    let mut token: Option<String> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -239,6 +240,11 @@ fn cmd_publish(args: &[String]) -> Result<(), String> {
         } else if a == "--registry" && i + 1 < args.len() {
             i += 1;
             registry = Some(args[i].clone());
+        } else if a.starts_with("--token=") {
+            token = Some(a.splitn(2, '=').nth(1).unwrap().to_string());
+        } else if a == "--token" && i + 1 < args.len() {
+            i += 1;
+            token = Some(args[i].clone());
         }
         i += 1;
     }
@@ -258,7 +264,7 @@ fn cmd_publish(args: &[String]) -> Result<(), String> {
     let pkg_name = format!("{}-{}", name, version);
 
     if let Some(reg_url) = &registry {
-        return cmd_publish_remote(reg_url, &name, &version);
+        return cmd_publish_remote(reg_url, &name, &version, token.as_deref());
     }
 
     // Local stage: .lopm-packages/name-version/
@@ -305,7 +311,12 @@ fn cmd_publish(args: &[String]) -> Result<(), String> {
 
 /// Publish a package to a remote HTTP registry.
 /// Protocol: PUT {registry}/packages/{name}/{version} with tar.gz body
-fn cmd_publish_remote(registry: &str, name: &str, version: &str) -> Result<(), String> {
+fn cmd_publish_remote(
+    registry: &str,
+    name: &str,
+    version: &str,
+    token: Option<&str>,
+) -> Result<(), String> {
     let manifest_path = PathBuf::from("loc.toml");
     let manifest = read_clean_utf8(&manifest_path)?;
 
@@ -322,6 +333,9 @@ fn cmd_publish_remote(registry: &str, name: &str, version: &str) -> Result<(), S
     println!("Publishing {}@{} to {}", name, version, registry);
 
     let mut req = ureq::put(&url).set("Content-Type", "application/tar+gzip");
+    if let Some(token) = token {
+        req = req.set("Authorization", &format!("Bearer {token}"));
+    }
     // Sign the exact bytes that are uploaded; the registry echoes the header
     // and installers verify it against the publisher's public key.
     let key_path = PathBuf::from(PRIV_KEY_FILE);
