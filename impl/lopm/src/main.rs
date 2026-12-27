@@ -2,6 +2,7 @@ use std::env;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use std::io::Cursor;
@@ -27,6 +28,7 @@ fn main() {
         "list" => cmd_list(&args[2..]),
         "init" => cmd_init(&args[2..]),
         "check" => cmd_check(&args[2..]),
+        "test" => cmd_test(&args[2..]),
         _ => {
             eprintln!("Unknown command: {}", args[1]);
             std::process::exit(1);
@@ -491,6 +493,134 @@ function main() returns Unit:
 
 fn cmd_check(_args: &[String]) -> Result<(), String> {
     run_checks()
+}
+
+/// Run a package's test suite: `loc check` + `loc run` on every .lo file in
+/// the `tests/` directory (relative to the package root, i.e. where loc.toml
+/// lives). Returns an error if any test fails.
+fn cmd_test(args: &[String]) -> Result<(), String> {
+    let manifest_path = PathBuf::from("loc.toml");
+    if !manifest_path.exists() {
+        return Err("loc.toml not found. Run 'lopm init' first.".to_string());
+    }
+    let tests_dir = PathBuf::from("tests");
+    if !tests_dir.is_dir() {
+        return Err("tests/ directory not found".to_string());
+    }
+
+    // Locate the loc binary: first try the same directory as this lopm
+    // binary (they are built together), then workspace build output when
+    // run from inside the repo, then per-crate target, then unix name,
+    // then `loc.exe`/`loc` on PATH.
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("loc.exe"));
+            candidates.push(dir.join("loc"));
+        }
+    }
+    let repo_root = find_repo_root();
+    if repo_root.join("langpacks").exists() && repo_root.join("spec").exists() {
+        candidates.extend([
+            repo_root.join("impl/target/release/loc.exe"),
+            repo_root.join("impl/loc/target/release/loc.exe"),
+            repo_root.join("impl/target/release/loc"),
+            repo_root.join("impl/loc/target/release/loc"),
+        ]);
+    }
+    candidates.push(PathBuf::from("loc.exe"));
+    candidates.push(PathBuf::from("loc"));
+    let loc_bin = candidates.iter().find(|p| p.exists()).cloned().ok_or_else(|| {
+        "loc binary not found; build with `cargo build --release -p loc` or ensure `loc` is on PATH".to_string()
+    })?;
+
+    // Collect all .lo test files recursively under tests/.
+    let mut test_files: Vec<PathBuf> = Vec::new();
+    collect_lo_files(&tests_dir, &mut test_files);
+    test_files.sort();
+
+    if test_files.is_empty() {
+        println!("No .lo test files found in tests/");
+        return Ok(());
+    }
+
+    let mut total = 0u64;
+    let mut passed = 0u64;
+    let mut failed = 0u64;
+
+    for test_file in &test_files {
+        total += 1;
+        let relative = test_file
+            .strip_prefix(&repo_root)
+            .unwrap_or(test_file)
+            .to_string_lossy()
+            .to_string();
+
+        // 1) `loc check` — the file must type-check.
+        let check = std::process::Command::new(&loc_bin)
+            .arg("check")
+            .arg(test_file)
+            .output()
+            .map_err(|e| format!("failed to run loc check: {}", e))?;
+        if !check.status.success() {
+            failed += 1;
+            let stderr = String::from_utf8_lossy(&check.stderr);
+            println!("FAIL (check): {relative}\n{stderr}");
+            continue;
+        }
+
+        // 2) `loc run` — the file must execute and exit 0.
+        let run = std::process::Command::new(&loc_bin)
+            .arg("run")
+            .arg(test_file)
+            .output()
+            .map_err(|e| format!("failed to run loc run: {}", e))?;
+        if !run.status.success() {
+            failed += 1;
+            let stderr = String::from_utf8_lossy(&run.stderr);
+            println!("FAIL (run): {relative}\n{stderr}");
+            continue;
+        }
+
+        passed += 1;
+        println!("PASS: {relative}");
+    }
+
+    println!("\n==============================");
+    println!("Total: {total}, Passed: {passed}, Failed: {failed}");
+    if failed > 0 {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+/// Recursively collect all .lo files under `dir`.
+fn collect_lo_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                collect_lo_files(&path, out);
+            } else if path.extension().map_or(false, |e| e == "lo") {
+                out.push(path);
+            }
+        }
+    }
+}
+
+/// Find the repository root by walking up from CWD until we find both
+/// `langpacks/` and `spec/` directories.
+fn find_repo_root() -> PathBuf {
+    let mut dir = std::env::current_dir().unwrap_or_default();
+    loop {
+        if dir.join("langpacks").exists() && dir.join("spec").exists() {
+            return dir;
+        }
+        if !dir.pop() {
+            break;
+        }
+    }
+    std::env::current_dir().unwrap_or_default()
 }
 
 fn run_checks() -> Result<(), String> {
