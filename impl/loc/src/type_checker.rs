@@ -807,6 +807,57 @@ impl TypeChecker {
         }
     }
 
+    /// Check all statements in a block for type errors without returning a
+    /// value. Used for blocks where intermediate statements may contain type
+    /// errors that would otherwise be silently ignored (only the last
+    /// statement's type was previously checked).
+    fn check_stmt_for_errors(&mut self, stmt: &Statement) {
+        match stmt {
+            Statement::VarDecl(v) => {
+                if let Some(val) = &v.value {
+                    let _ = self.infer_expr(val);
+                }
+            }
+            Statement::ConstDecl(c) => {
+                let _ = self.infer_expr(&c.value);
+            }
+            Statement::IfStmt(i) => {
+                let _ = self.infer_expr(&i.cond);
+                let _ = self.check_block(&i.then_block);
+                if let Some(eb) = &i.else_block {
+                    let _ = self.check_block(eb);
+                }
+            }
+            Statement::WhileStmt(w) => {
+                let _ = self.infer_expr(&w.cond);
+                let _ = self.check_block(&w.body);
+            }
+            Statement::ForStmt(f) => {
+                let _ = self.infer_expr(&f.iterable);
+                let _ = self.check_block(&f.body);
+            }
+            Statement::MatchStmt(m) => {
+                let _ = self.infer_expr(&m.expr);
+                for arm in &m.arms {
+                    let _ = self.check_block(&arm.body);
+                }
+            }
+            Statement::ReturnStmt(r) => {
+                if let Some(v) = &r.value {
+                    let _ = self.infer_expr(v);
+                }
+            }
+            Statement::BreakStmt(_) | Statement::ContinueStmt(_) => {}
+            Statement::AsmStmt(_, _) => {}
+            Statement::QuantumBlock(b) => {
+                let _ = self.check_block(b);
+            }
+            Statement::ExprStmt(e, _) => {
+                let _ = self.infer_expr(e);
+            }
+        }
+    }
+
     /// Free variables of a closure body: names used in the body that are
     /// not parameters or locally bound and that resolve to a binding in an
     /// enclosing scope. These are the values the closure captures implicitly.
@@ -1722,8 +1773,10 @@ impl TypeChecker {
                         // TYPE-019: infer generic arguments from argument types.
                         for (i, arg_ty) in arg_types.iter().enumerate() {
                             if let Some(param) = params.get(i) {
-                                unify_type(param, arg_ty, &mut subst);
-                            }
+                                    if !unify_type(param, arg_ty, &mut subst) {
+                                        self.errors.push(LocError::ReturnTypeMismatch);
+                                    }
+                                }
                         }
                         // TYPE-019/020: every declared generic must be inferred
                         // and satisfy its bounds.
@@ -1997,13 +2050,8 @@ impl TypeChecker {
                     if let Some(field_list) = self.structs.get(path) {
                         if let Some((_, field_ty)) = field_list.iter().find(|(name, _)| name == fname) {
                             let field_ty = field_ty.clone();
-                            let ok = val_ty == field_ty
-                                || (matches!(field_ty, Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64 | Type::Int128 | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128) && matches!(val_ty, Type::Int32))
-                                || (matches!(field_ty, Type::Int32) && matches!(val_ty, Type::Int8 | Type::Int16 | Type::Int64 | Type::Int128 | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128))
-                                || (matches!(field_ty, Type::F32 | Type::F64) && matches!(val_ty, Type::F32 | Type::F64))
-                                || matches!((&field_ty, &val_ty), (Type::Result(d_ok, _), Type::Result(v_ok, _)) if d_ok == v_ok)
-                                || matches!((&field_ty, &val_ty), (Type::Map(_, _), Type::Map(_, _)))
-                                || matches!(val_ty, Type::Unknown);
+                            let ok = scalar_compatible(&field_ty, &val_ty)
+                                || matches!((&field_ty, &val_ty), (Type::Unknown, _) | (_, Type::Unknown));
                             if !ok {
                                 self.errors.push(LocError::ReturnTypeMismatch);
                             }
@@ -2037,11 +2085,23 @@ impl TypeChecker {
                 }
                 Type::Path(path.clone())
             }
-            Expr::IfExpr { then, else_, .. } => {
-                let _ = self.infer_expr(then);
-                self.infer_expr(else_)
+            Expr::IfExpr { cond, then, else_, .. } => {
+                let cond_ty = self.infer_expr(cond);
+                if cond_ty != Type::Bool && cond_ty != Type::Unknown {
+                    self.errors.push(LocError::ReturnTypeMismatch);
+                }
+                let then_ty = self.infer_expr(then);
+                let else_ty = self.infer_expr(else_);
+                if then_ty != else_ty && then_ty != Type::Unknown && else_ty != Type::Unknown {
+                    self.errors.push(LocError::ReturnTypeMismatch);
+                }
+                then_ty
             }
             Expr::Block(b) => {
+                // Check every statement in the block, not just the last one.
+                for stmt in &b.statements {
+                    self.check_stmt_for_errors(stmt);
+                }
                 if let Some(Statement::ExprStmt(e, _)) = b.statements.last() {
                     self.infer_expr(e)
                 } else {
@@ -2070,6 +2130,7 @@ impl TypeChecker {
                 if let Type::JoinHandle(h) = inner {
                     *h
                 } else {
+                    self.errors.push(LocError::ReturnTypeMismatch);
                     inner
                 }
             }
@@ -2412,28 +2473,40 @@ fn is_scalar_type(ty: &Type) -> bool {
     )
 }
 
-fn is_integer_type(ty: &Type) -> bool {
-    matches!(
-        ty,
-        Type::Int8
-            | Type::Int16
-            | Type::Int32
-            | Type::Int64
-            | Type::Int128
-            | Type::Uint8
-            | Type::Uint16
-            | Type::Uint32
-            | Type::Uint64
-            | Type::Uint128
-    )
+/// Scalar compatibility: identical types, or widening (same sign, declared
+/// wider than actual). Narrowing (Int32 → Int8) and sign changes (Int32 →
+/// Uint32) are errors.
+fn int_category(ty: &Type) -> Option<(bool, u32)> { // (is_signed, width)
+    match ty {
+        Type::Int8 => Some((true, 8)),
+        Type::Int16 => Some((true, 16)),
+        Type::Int32 => Some((true, 32)),
+        Type::Int64 => Some((true, 64)),
+        Type::Int128 => Some((true, 128)),
+        Type::Uint8 => Some((false, 8)),
+        Type::Uint16 => Some((false, 16)),
+        Type::Uint32 => Some((false, 32)),
+        Type::Uint64 => Some((false, 64)),
+        Type::Uint128 => Some((false, 128)),
+        _ => None,
+    }
 }
 
-/// Scalar compatibility: identical, any two integer widths, or f32/f64.
 fn scalar_compatible(declared: &Type, actual: &Type) -> bool {
-    declared == actual
-        || (is_integer_type(declared) && is_integer_type(actual))
-        || (matches!(declared, Type::F32 | Type::F64)
-            && matches!(actual, Type::F32 | Type::F64))
+    if declared == actual {
+        return true;
+    }
+    // F32 → F64 is widening (F32 fits in F64).
+    if matches!(declared, Type::F64) && matches!(actual, Type::F32) {
+        return true;
+    }
+    // Widening only: same sign category, declared wider than actual.
+    match (int_category(declared), int_category(actual)) {
+        (Some((d_signed, d_width)), Some((a_signed, a_width))) => {
+            d_signed == a_signed && d_width > a_width
+        }
+        _ => false,
+    }
 }
 
 fn is_copy_type(ty: &Type) -> bool {
@@ -2443,13 +2516,41 @@ fn is_copy_type(ty: &Type) -> bool {
         | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128
         | Type::F32 | Type::F64
         | Type::Bool | Type::Char | Type::Byte | Type::Unit => true,
-        Type::Unknown => true,
-        // String is non-Copy (move-only) per spec.
-        Type::String => false,
+        // References are Copy (copying a reference copies the pointer, not the referent).
+        Type::Ref(_) | Type::MutRef(_) => true,
         // Fixed-size vector types are Copy.
         Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2 | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2 => true,
-        // Path, Ref, MutRef, Array, Option, Result, Map, etc. are not Copy.
+        // String is non-Copy (move-only) per spec.
+        Type::String => false,
+        // Unknown is not Copy: we don't know what it is, so conservatively
+        // treat it as non-Copy to avoid missing move errors.
+        Type::Unknown => false,
+        // Path, Array, Option, Result, Map, etc. are not Copy.
         _ => false,
+    }
+}
+
+/// Is `src as dst` a valid explicit cast?
+///
+/// Scalar-to-scalar casts must be widening (`scalar_compatible`).
+/// T → Option<T> requires src compatible with T.
+/// T → Result<T, E> requires src compatible with T.
+/// Is `src as dst` a valid explicit cast?
+///
+/// Any scalar-to-scalar cast is allowed (explicit narrowing/widening).
+/// T → Option<T> requires src scalar. T → Result<T, E> requires src scalar.
+fn is_valid_cast(src: &Type, dst: &Type) -> bool {
+    if is_scalar_cast(src) && is_scalar_cast(dst) {
+        return true;
+    }
+    if is_scalar_cast(src) {
+        match dst {
+            Type::Option(inner) => is_scalar_cast(inner),
+            Type::Result(ok, _) => is_scalar_cast(ok),
+            _ => false,
+        }
+    } else {
+        false
     }
 }
 
@@ -2458,60 +2559,71 @@ fn is_scalar_cast(ty: &Type) -> bool {
     matches!(
         ty,
         Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64 | Type::Int128
-        | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128
-        | Type::F32 | Type::F64
-        | Type::Bool | Type::Char | Type::Byte
+            | Type::Uint8 | Type::Uint16 | Type::Uint32 | Type::Uint64 | Type::Uint128
+            | Type::F32 | Type::F64
+            | Type::Bool | Type::Char | Type::Byte
     )
 }
 
-/// Is `src as dst` a valid explicit cast? Scalar-to-scalar conversions are
-/// allowed, as are the TYPE-041 coercions written explicitly:
-/// T -> Option<T> and T -> Result<T, E>.
-fn is_valid_cast(src: &Type, dst: &Type) -> bool {
-    if is_scalar_cast(src) && is_scalar_cast(dst) {
-        return true;
-    }
-    if is_scalar_cast(src) {
-        match dst {
-            Type::Option(inner) => return is_scalar_cast(inner),
-            Type::Result(ok, err) => return is_scalar_cast(ok) && is_scalar_cast(err),
-            _ => {}
-        }
-    }
-    false
-}
-
 /// Unify a declared parameter type with an argument type to infer generic
-/// arguments (TYPE-019). The first binding wins for each type parameter.
-fn unify_type(param: &Type, arg: &Type, subst: &mut HashMap<String, Type>) {
+/// arguments (TYPE-019). Returns `false` if the same type parameter is bound
+/// to two incompatible types (e.g. `foo<T>(1, "abc")` where T would be both
+/// Int32 and String). First binding wins; subsequent bindings must match.
+fn unify_type(param: &Type, arg: &Type, subst: &mut HashMap<String, Type>) -> bool {
     match param {
         Type::Generic(n) => {
-            subst.entry(n.clone()).or_insert_with(|| arg.clone());
+            match subst.get(n) {
+                Some(existing) => {
+                    // Already bound: argument must match existing binding.
+                    types_equal(existing, arg)
+                }
+                None => {
+                    subst.insert(n.clone(), arg.clone());
+                    true
+                }
+            }
         }
         Type::Option(inner) => {
             if let Type::Option(arg_inner) = arg {
-                unify_type(inner, arg_inner, subst);
+                unify_type(inner, arg_inner, subst)
+            } else {
+                false
             }
         }
         Type::Result(ok, err) => {
             if let Type::Result(arg_ok, arg_err) = arg {
-                unify_type(ok, arg_ok, subst);
-                unify_type(err, arg_err, subst);
+                unify_type(ok, arg_ok, subst) && unify_type(err, arg_err, subst)
+            } else {
+                false
             }
         }
         Type::Array(inner) => {
             if let Type::Array(arg_inner) = arg {
-                unify_type(inner, arg_inner, subst);
+                unify_type(inner, arg_inner, subst)
+            } else {
+                false
             }
         }
         Type::Map(k, v) => {
             if let Type::Map(arg_k, arg_v) = arg {
-                unify_type(k, arg_k, subst);
-                unify_type(v, arg_v, subst);
+                unify_type(k, arg_k, subst) && unify_type(v, arg_v, subst)
+            } else {
+                false
             }
         }
-        _ => {}
+        _ => param == arg,
     }
+}
+
+/// Check type equality (structural, ignoring Unknown which matches anything).
+fn types_equal(a: &Type, b: &Type) -> bool {
+    if a == b {
+        return true;
+    }
+    if matches!(a, Type::Unknown) || matches!(b, Type::Unknown) {
+        return true;
+    }
+    false
 }
 
 /// Substitute inferred generic arguments in a type (TYPE-019).
