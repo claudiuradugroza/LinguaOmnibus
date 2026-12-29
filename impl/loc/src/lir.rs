@@ -3,6 +3,41 @@ use crate::ast::*;
 /// Convert an LIR type name back to an AST type for local inference.
 fn type_from_lir_name(name: &str) -> Type {
     let name = name.trim();
+    if let Some(inner) = name.strip_prefix("map<").and_then(|rest| rest.strip_suffix('>')) {
+        let parts = split_type_list(inner);
+        let key = parts.first().map(|p| type_from_lir_name(p)).unwrap_or(Type::String);
+        let value = parts.get(1).map(|p| type_from_lir_name(p)).unwrap_or(Type::Int32);
+        return Type::Map(Box::new(key), Box::new(value));
+    }
+    if let Some(rest) = name.strip_prefix("fn(") {
+        let mut depth = 1i32;
+        let mut close = None;
+        for (index, ch) in rest.char_indices() {
+            match ch {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(index);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(close) = close {
+            let params = split_type_list(&rest[..close])
+                .into_iter()
+                .map(type_from_lir_name)
+                .collect();
+            let after = rest[close + 1..].trim();
+            let ret = match after.strip_prefix("->") {
+                Some(ret) => type_from_lir_name(ret),
+                None => Type::Unit,
+            };
+            return Type::Function(params, Box::new(ret), Vec::new());
+        }
+    }
     if name.starts_with('[') && name.ends_with(']') {
         let inner = &name[1..name.len() - 1];
         let elem = inner.split(';').next().unwrap_or(inner).trim();
@@ -42,6 +77,81 @@ fn type_from_lir_name(name: &str) -> Type {
     }
 }
 
+/// Split a type list on top-level commas, respecting nested brackets.
+fn split_type_list(s: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0;
+    for (index, ch) in s.char_indices() {
+        match ch {
+            '<' | '(' | '[' => depth += 1,
+            '>' => {
+                // `->` is an arrow, not a closing angle bracket.
+                if !(index > 0 && s.as_bytes()[index - 1] == b'-') {
+                    depth -= 1;
+                }
+            }
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(s[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    let last = s[start..].trim();
+    if !last.is_empty() {
+        parts.push(last);
+    }
+    parts
+}
+
+/// Could a value of this type carry a GC pointer? Conservative for
+/// aggregates and unknown user types.
+fn may_hold_pointer_type(ty: &Type) -> bool {
+    !matches!(
+        ty,
+        Type::Int8
+            | Type::Int16
+            | Type::Int32
+            | Type::Int64
+            | Type::Int128
+            | Type::Uint8
+            | Type::Uint16
+            | Type::Uint32
+            | Type::Uint64
+            | Type::Uint128
+            | Type::F32
+            | Type::F64
+            | Type::Bool
+            | Type::Char
+            | Type::Byte
+            | Type::Unit
+            | Type::Qubit
+            | Type::QReg
+            | Type::QCircuit
+            | Type::QState
+            | Type::VecF32x4
+            | Type::VecF32x8
+            | Type::VecF64x2
+            | Type::VecI32x4
+            | Type::VecI32x8
+            | Type::VecI64x2
+    )
+}
+
+/// Environment descriptor mask: bit 0 is the code pointer (never a GC
+/// pointer); bit 1+i is set when capture i may hold a pointer.
+fn env_mask(cap_types: &[Type]) -> u64 {
+    let mut mask = 0u64;
+    for (index, ty) in cap_types.iter().enumerate() {
+        if index + 1 < 64 && may_hold_pointer_type(ty) {
+            mask |= 1 << (index + 1);
+        }
+    }
+    mask
+}
+
 fn is_vec_type(ty: &Type) -> bool {
     matches!(
         ty,
@@ -63,6 +173,17 @@ struct ClosureInfo {
     captures: Vec<String>,
     ret: Type,
     is_void: bool,
+    /// The value is a tagged environment pointer (not a raw code pointer).
+    env: bool,
+}
+
+/// How a lowered closure receives its captures.
+#[derive(Clone, Copy, PartialEq)]
+enum CaptureStyle {
+    /// Captures are extra leading parameters (direct calls only).
+    Params,
+    /// One `i64` environment pointer; captures are read from it.
+    Env,
 }
 
 /// Emit LIR text from an AST (SPEC-15).
@@ -79,15 +200,25 @@ pub struct LirEmitter {
     /// Map from source variable name to canonical register name.
     var_map: std::collections::HashMap<String, String>,
     var_types: std::collections::HashMap<String, Type>,
+    /// Struct name -> declared fields, for field type inference.
+    struct_fields: std::collections::HashMap<String, Vec<(String, Type)>>,
+    /// Enum name -> variant (name, arg types) list, for enum variant index lookup.
+    enum_fields: std::collections::HashMap<String, Vec<(String, Vec<Type>)>>,
     /// Map from source identifier name to canonical symbol (symbol_1, ...).
     symbol_map: std::collections::HashMap<String, String>,
     symbol_counter: usize,
     /// Set of builtin function names that must keep their original names.
     builtin_names: std::collections::HashSet<String>,
     fn_returns: std::collections::HashMap<String, String>,
+    /// Function name -> (parameter types, return type), for first-class values.
+    fn_sigs: std::collections::HashMap<String, (Vec<Type>, Type)>,
     closure_fns: Vec<String>,
     closure_vars: std::collections::HashMap<String, ClosureInfo>,
     closure_counter: usize,
+    /// (continue label, break label) of the enclosing loops.
+    loop_stack: Vec<(String, String)>,
+    /// Type of the most recent `return` while lowering a closure body.
+    last_return_type: Option<Type>,
     /// Generic function declarations (TYPE-018), by source name.
     generic_fns: std::collections::HashMap<String, FunctionDecl>,
     /// Instantiations to emit: (mangled name, declaration, substitution).
@@ -121,6 +252,8 @@ impl LirEmitter {
             "dot", "dot4", "scale4", "make_f32x4",
             // std.thread
             "new_mutex", "create_mutex", "cpu_count",
+            // std.profile
+            "now_ms",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -132,13 +265,18 @@ impl LirEmitter {
             label_counter: 0,
             var_map: std::collections::HashMap::new(),
             var_types: std::collections::HashMap::new(),
+            struct_fields: std::collections::HashMap::new(),
+            enum_fields: std::collections::HashMap::new(),
             symbol_map: std::collections::HashMap::new(),
             symbol_counter: 0,
             builtin_names,
             fn_returns: std::collections::HashMap::new(),
+            fn_sigs: std::collections::HashMap::new(),
             closure_fns: Vec::new(),
             closure_vars: std::collections::HashMap::new(),
             closure_counter: 0,
+            loop_stack: Vec::new(),
+            last_return_type: None,
             generic_fns: std::collections::HashMap::new(),
             pending_instantiations: Vec::new(),
             queued_instantiations: std::collections::HashSet::new(),
@@ -173,14 +311,30 @@ impl LirEmitter {
         for item in &file.items {
             match item {
                 Item::FunctionDecl(f) => {
-                    let ret = f.return_type.as_ref().map(|t| t.lir_name()).unwrap_or_else(|| "unit".into());
-                    self.fn_returns.insert(f.name.clone(), ret);
+                    let ret_ty = f.return_type.clone().unwrap_or(Type::Unit);
+                    let params: Vec<Type> = f.params.iter().map(|p| p.ty.clone()).collect();
+                    self.fn_sigs.insert(f.name.clone(), (params, ret_ty.clone()));
+                    self.fn_returns.insert(f.name.clone(), ret_ty.lir_name());
                 }
                 Item::ImplDecl(im) => {
                     for m in &im.methods {
-                        let ret = m.return_type.as_ref().map(|t| t.lir_name()).unwrap_or_else(|| "unit".into());
-                        self.fn_returns.insert(format!("{}_{}", im.target, m.name), ret);
+                        let ret_ty = m.return_type.clone().unwrap_or(Type::Unit);
+                        let params: Vec<Type> = m.params.iter().map(|p| p.ty.clone()).collect();
+                        let name = format!("{}_{}", im.target, m.name);
+                        self.fn_sigs.insert(name.clone(), (params, ret_ty.clone()));
+                        self.fn_returns.insert(name, ret_ty.lir_name());
                     }
+                }
+                Item::StructDecl(s) => {
+                    // Field types are needed while lowering functions, which may
+                    // appear before the struct declaration in the file.
+                    self.struct_fields.insert(
+                        s.name.clone(),
+                        s.fields
+                            .iter()
+                            .map(|field| (field.name.clone(), field.ty.clone()))
+                            .collect(),
+                    );
                 }
                 _ => {}
             }
@@ -259,6 +413,16 @@ impl LirEmitter {
                     .join(", ");
                 self.output.push_str(&format!("  struct {} : {{ {} }}\n", s.name, fields_str));
             }
+            Item::EnumDecl(e) => {
+                // Top-level enum type declaration: a struct with a `tag` field
+                // (variant index) and a `payload` field (variant argument, or 0
+                // for unit variants).
+                self.output.push_str(&format!("  struct {} : {{ i32 tag, i64 payload }}\n", e.name));
+                self.enum_fields.insert(
+                    e.name.clone(),
+                    e.variants.iter().map(|v| (v.name.clone(), v.args.clone())).collect(),
+                );
+            }
             Item::MacroDecl(_) => {}
             _ => {}
         }
@@ -288,9 +452,19 @@ impl LirEmitter {
         self.output.push_str("  entry:\n");
         // Reset register counter for each function to ensure canonical LIR
         self.reg_counter = 0;
+        // Function-local scopes: parameters and locals from another function
+        // must not leak into this one.
+        let saved_vars = std::mem::take(&mut self.var_map);
+        let saved_types = std::mem::take(&mut self.var_types);
         // Parameters must be in scope for closure capture analysis.
         for p in &f.params {
             self.var_types.insert(p.name.clone(), p.ty.clone());
+            // Parameters live in slots so assignments and closures work.
+            let slot = self.new_reg();
+            self.output.push_str(&format!("    {} = alloca {}\n", slot, p.ty.lir_name()));
+            let symbol = self.canonical(&p.name);
+            self.output.push_str(&format!("    store {}, %{}\n", slot, symbol));
+            self.var_map.insert(p.name.clone(), slot);
         }
         let has_return = self.block_has_return(&f.body);
         self.emit_block(&f.body);
@@ -298,6 +472,8 @@ impl LirEmitter {
             self.output.push_str("    ret unit\n");
         }
         self.output.push_str("  }\n");
+        self.var_map = saved_vars;
+        self.var_types = saved_types;
     }
 
     fn emit_function_prefixed(&mut self, f: &FunctionDecl, prefix: &str) {
@@ -323,9 +499,19 @@ impl LirEmitter {
 
         self.output.push_str(&format!("  fn {} : ({}) -> {}\n", f.name, params_str, ret_str));
         self.output.push_str("  entry:\n");
+        // Function-local scopes: parameters and locals from another function
+        // must not leak into this one.
+        let saved_vars = std::mem::take(&mut self.var_map);
+        let saved_types = std::mem::take(&mut self.var_types);
         // Parameters must be in scope for closure capture analysis.
         for p in &f.params {
             self.var_types.insert(p.name.clone(), p.ty.clone());
+            // Parameters live in slots so assignments and closures work.
+            let slot = self.new_reg();
+            self.output.push_str(&format!("    {} = alloca {}\n", slot, p.ty.lir_name()));
+            let symbol = self.canonical(&p.name);
+            self.output.push_str(&format!("    store {}, %{}\n", slot, symbol));
+            self.var_map.insert(p.name.clone(), slot);
         }
         let has_return = self.block_has_return(&f.body);
         self.emit_block(&f.body);
@@ -333,6 +519,8 @@ impl LirEmitter {
             self.output.push_str("    ret unit\n");
         }
         self.output.push_str("  }\n");
+        self.var_map = saved_vars;
+        self.var_types = saved_types;
     }
 
     /// Emit one monomorphised instantiation (TYPE-021): the generic body with
@@ -386,17 +574,29 @@ impl LirEmitter {
         self.type_subst = saved_subst;
     }
 
-    /// Specialize a call to a generic function for its argument types and
+    /// Specialize a call to a generic function for its type arguments and
     /// return the mangled callee name (queueing the instantiation if new).
-    fn specialize_call(&mut self, name: &str, args: &[Expr]) -> String {
+    /// When `type_args` is non-empty, they take precedence over inference.
+    fn specialize_call(
+        &mut self,
+        name: &str,
+        args: &[Expr],
+        type_args: &[Type],
+    ) -> String {
         let Some(decl) = self.generic_fns.get(name).cloned() else {
             return name.to_string();
         };
         let mut subst: std::collections::HashMap<String, Type> = std::collections::HashMap::new();
-        for (i, arg) in args.iter().enumerate() {
-            if let Some(p) = decl.params.get(i) {
-                let arg_ty = self.infer_expr_type(arg);
-                unify_type(&p.ty, &arg_ty, &mut subst);
+        if !type_args.is_empty() {
+            for (tp, concrete) in decl.type_params.iter().zip(type_args.iter()) {
+                subst.insert(tp.name.clone(), concrete.clone());
+            }
+        } else {
+            for (i, arg) in args.iter().enumerate() {
+                if let Some(p) = decl.params.get(i) {
+                    let arg_ty = self.infer_expr_type(arg);
+                    unify_type(&p.ty, &arg_ty, &mut subst);
+                }
             }
         }
         let mut type_names: Vec<String> = Vec::new();
@@ -414,6 +614,12 @@ impl LirEmitter {
                 .as_ref()
                 .map(|r| subst_type(r, &subst))
                 .unwrap_or(Type::Unit);
+            let params: Vec<Type> = decl
+                .params
+                .iter()
+                .map(|p| subst_type(&p.ty, &subst))
+                .collect();
+            self.fn_sigs.insert(mangled.clone(), (params, ret.clone()));
             self.fn_returns.insert(mangled.clone(), ret.lir_name());
             self.pending_instantiations
                 .push((mangled.clone(), decl, subst));
@@ -459,9 +665,6 @@ impl LirEmitter {
     fn emit_statement(&mut self, stmt: &Statement) {
         match stmt {
             Statement::VarDecl(v) => {
-                // Closures are lowered to ordinary functions. The closure
-                // variable itself has no runtime representation in this
-                // non-escaping subset; calls through it become direct calls.
                 if let Some(Expr::Closure { params, captured_vars, body, .. }) = &v.value {
                     let captured = self.closure_captures(params, captured_vars, body);
                     let mut cap_regs = Vec::new();
@@ -478,7 +681,80 @@ impl LirEmitter {
                         cap_regs.push(reg);
                         cap_types.push(ty);
                     }
-                    let info = self.lower_closure(params, &captured, body, &cap_types, cap_regs);
+                    let use_env = !captured.is_empty();
+                    let info = self.lower_closure(
+                        params,
+                        &captured,
+                        body,
+                        &cap_types,
+                        cap_regs,
+                        if use_env { CaptureStyle::Env } else { CaptureStyle::Params },
+                    );
+                    if use_env {
+                        // Owned captures live in a heap environment; the value
+                        // is a tagged pointer to it (low bit set).
+                        let fn_ty = Type::Function(
+                            params.iter().map(|p| p.ty.clone()).collect(),
+                            Box::new(info.ret.clone()),
+                            Vec::new(),
+                        );
+                        let slot = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = alloca {}\n",
+                            slot,
+                            fn_ty.lir_name()
+                        ));
+                        let env = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = alloc.env {} {}\n",
+                            env,
+                            info.captures.len() + 1,
+                            env_mask(&cap_types)
+                        ));
+                        let code = self.new_reg();
+                        self.output
+                            .push_str(&format!("    {} = const.fn {}\n", code, info.fn_name));
+                        self.output
+                            .push_str(&format!("    store.env {}, 0, {}\n", env, code));
+                        for (index, capture) in info.captures.iter().enumerate() {
+                            self.output.push_str(&format!(
+                                "    store.env {}, {}, {}\n",
+                                env,
+                                index + 1,
+                                capture
+                            ));
+                        }
+                        let one = self.new_reg();
+                        self.output.push_str(&format!("    {} = const.int 1\n", one));
+                        let tagged = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = bitor {}, {}\n",
+                            tagged, env, one
+                        ));
+                        self.output.push_str(&format!("    store {}, {}\n", slot, tagged));
+                        self.var_map.insert(v.name.clone(), slot);
+                        self.var_types.insert(v.name.clone(), fn_ty);
+                    } else if captured.is_empty() {
+                        // No environment: the closure is an ordinary function
+                        // pointer and can be used as a first-class value.
+                        let fn_ty = Type::Function(
+                            params.iter().map(|p| p.ty.clone()).collect(),
+                            Box::new(info.ret.clone()),
+                            Vec::new(),
+                        );
+                        let slot = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = alloca {}\n",
+                            slot,
+                            fn_ty.lir_name()
+                        ));
+                        let reg = self.new_reg();
+                        self.output
+                            .push_str(&format!("    {} = const.fn {}\n", reg, info.fn_name));
+                        self.output.push_str(&format!("    store {}, {}\n", slot, reg));
+                        self.var_map.insert(v.name.clone(), slot);
+                        self.var_types.insert(v.name.clone(), fn_ty);
+                    }
                     self.closure_vars.insert(v.name.clone(), info);
                     return;
                 }
@@ -563,14 +839,23 @@ impl LirEmitter {
                 if let Some(v) = &r.value {
                     match v {
                         Expr::Literal(Literal::Unit, _) => {
+                            self.last_return_type = Some(Type::Unit);
                             self.output.push_str("    ret unit\n");
                         }
                         _ => {
+                            let ty = self.infer_expr_type(v);
                             let reg = self.emit_expr(v);
-                            self.output.push_str(&format!("    ret {}\n", reg));
+                            if ty == Type::Unit {
+                                self.last_return_type = Some(Type::Unit);
+                                self.output.push_str("    ret unit\n");
+                            } else {
+                                self.last_return_type = Some(ty);
+                                self.output.push_str(&format!("    ret {}\n", reg));
+                            }
                         }
                     }
                 } else {
+                    self.last_return_type = Some(Type::Unit);
                     self.output.push_str("    ret unit\n");
                 }
             }
@@ -599,12 +884,24 @@ impl LirEmitter {
                 let cond_reg = self.emit_expr(&w.cond);
                 self.output.push_str(&format!("    br.cond {} {}, {}\n", cond_reg, body_label, end_label));
                 self.output.push_str(&format!("  {}:\n", body_label));
+                self.loop_stack.push((start_label.clone(), end_label.clone()));
                 self.emit_block(&w.body);
+                self.loop_stack.pop();
                 self.output.push_str(&format!("    br {}\n", start_label));
                 self.output.push_str(&format!("  {}:\n", end_label));
             }
             Statement::MatchStmt(m) => {
                 self.emit_match(m);
+            }
+            Statement::BreakStmt(_) => {
+                if let Some((_, end)) = self.loop_stack.last() {
+                    self.output.push_str(&format!("    br {}\n", end));
+                }
+            }
+            Statement::ContinueStmt(_) => {
+                if let Some((start, _)) = self.loop_stack.last() {
+                    self.output.push_str(&format!("    br {}\n", start));
+                }
             }
             Statement::QuantumBlock(b) => {
                 self.output.push_str("    effect.enter quantum\n");
@@ -776,13 +1073,137 @@ impl LirEmitter {
                     (Some(_), None) | (None, Some(_)) | (None, None) => None,
                 }
             }
-            Pattern::Tuple(_) | Pattern::Struct { .. } => {
-                // Tuple/enum/struct patterns require aggregate pattern matching;
-                // not implemented. Emit a clearly-failed match rather than
-                // silently accepting.
-                let reg = self.new_reg();
-                self.output.push_str(&format!("    {} = const.bool 0\n", reg));
-                Some(reg)
+            Pattern::Tuple(items) => {
+                if let Type::Tuple(elem_types) = scrutinee_ty {
+                    let mut conds: Vec<String> = Vec::new();
+                    for (i, (pat, elem_ty)) in items.iter().zip(elem_types.iter()).enumerate() {
+                        let temp = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = gettupleelem {}, {}\n",
+                            temp, scrutinee, i
+                        ));
+                        match self.emit_pattern_cond(pat, &temp, elem_ty) {
+                            Some(c) => conds.push(c),
+                            None => {}
+                        }
+                    }
+                    if conds.is_empty() {
+                        // Only bindings / wildcards: always matches.
+                        None
+                    } else {
+                        let mut acc = conds.remove(0);
+                        for c in conds {
+                            let reg = self.new_reg();
+                            self.output.push_str(&format!("    {} = and {}, {}\n", reg, acc, c));
+                            acc = reg;
+                        }
+                        Some(acc)
+                    }
+                } else {
+                    // Scrutinee is not a tuple: match always fails.
+                    let reg = self.new_reg();
+                    self.output.push_str(&format!("    {} = const.bool 0\n", reg));
+                    Some(reg)
+                }
+            }
+            Pattern::Struct { name, fields } => {
+                // Lower each field: getfield the field value, then recurse.
+                // Literal fields produce `eq` conditions; ident fields bind a
+                // slot to the getfield result. Conditions are AND-ed.
+                let mut conds: Vec<String> = Vec::new();
+                for (fname, pat) in fields {
+                    let field_ty = self
+                        .struct_fields
+                        .get(name)
+                        .and_then(|fs| fs.iter().find(|(fn_, _)| fn_ == fname))
+                        .map(|(_, ty)| ty.clone())
+                        .unwrap_or(Type::Unknown);
+                    let fsym = self.canonical(fname);
+                    let temp = self.new_reg();
+                    self.output.push_str(&format!(
+                        "    {} = getfield {}, {}\n",
+                        temp, scrutinee, fsym
+                    ));
+                    match self.emit_pattern_cond(pat, &temp, &field_ty) {
+                        Some(c) => conds.push(c),
+                        None => {}
+                    }
+                }
+                if conds.is_empty() {
+                    // Only bindings / wildcards: always matches.
+                    None
+                } else {
+                    let mut acc = conds.remove(0);
+                    for c in conds {
+                        let reg = self.new_reg();
+                        self.output.push_str(&format!("    {} = and {}, {}\n", reg, acc, c));
+                        acc = reg;
+                    }
+                    Some(acc)
+                }
+            }
+            Pattern::Enum { name, variant, fields } => {
+                // Check the tag matches the variant index, then check each
+                // payload field condition. Conditions are AND-ed.
+                let variant_index = self
+                    .enum_fields
+                    .get(name)
+                    .and_then(|fs| fs.iter().position(|(vname, _)| vname == variant))
+                    .unwrap_or(0);
+                let mut conds: Vec<String> = Vec::new();
+
+                // Tag check: getfield scrutinee tag == variant_index
+                let tag_reg = self.new_reg();
+                self.output.push_str(&format!(
+                    "    {} = getfield {}, tag\n",
+                    tag_reg, scrutinee
+                ));
+                let idx_reg = self.new_reg();
+                self.output.push_str(&format!(
+                    "    {} = const.int {}\n",
+                    idx_reg, variant_index
+                ));
+                let tag_eq = self.new_reg();
+                self.output.push_str(&format!(
+                    "    {} = eq {}, {}\n",
+                    tag_eq, tag_reg, idx_reg
+                ));
+                conds.push(tag_eq);
+
+                // Payload field checks
+                let variant_args_clone: Vec<(String, Vec<Type>)> = self
+                    .enum_fields
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_default();
+                if let Some((_, variant_args)) = variant_args_clone
+                    .iter()
+                    .find(|(vname, _)| vname == variant)
+                {
+                    for ((fname, pat), arg_ty) in fields.iter().zip(variant_args.iter()) {
+                        let payload_reg = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = getfield {}, {}\n",
+                            payload_reg, scrutinee, fname
+                        ));
+                        match self.emit_pattern_cond(pat, &payload_reg, arg_ty) {
+                            Some(c) => conds.push(c),
+                            None => {}
+                        }
+                    }
+                }
+
+                if conds.is_empty() {
+                    None
+                } else {
+                    let mut acc = conds.remove(0);
+                    for c in conds {
+                        let reg = self.new_reg();
+                        self.output.push_str(&format!("    {} = and {}, {}\n", reg, acc, c));
+                        acc = reg;
+                    }
+                    Some(acc)
+                }
             }
         }
     }
@@ -794,6 +1215,7 @@ impl LirEmitter {
         body: &Block,
         cap_types: &[Type],
         cap_regs: Vec<String>,
+        style: CaptureStyle,
     ) -> ClosureInfo {
         self.closure_counter += 1;
         let fn_name = format!("__closure_{}", self.closure_counter);
@@ -803,12 +1225,17 @@ impl LirEmitter {
         let saved_label = self.label_counter;
         let saved_vars = std::mem::take(&mut self.var_map);
         let saved_types = std::mem::take(&mut self.var_types);
+        let saved_return_type = self.last_return_type.take();
 
         self.reg_counter = 0;
 
         let mut sig_params = Vec::new();
-        for (i, ty) in cap_types.iter().enumerate() {
-            sig_params.push(format!("{} cap{}", ty.lir_name(), i));
+        if style == CaptureStyle::Env {
+            sig_params.push("i64 __closure_env".to_string());
+        } else {
+            for (i, ty) in cap_types.iter().enumerate() {
+                sig_params.push(format!("{} cap{}", ty.lir_name(), i));
+            }
         }
         for p in params {
             sig_params.push(format!("{} {}", p.ty.lir_name(), self.canonical(&p.name)));
@@ -818,12 +1245,24 @@ impl LirEmitter {
         for (i, (name, ty)) in captured_vars.iter().zip(cap_types.iter()).enumerate() {
             let slot = self.new_reg();
             prelude.push_str(&format!("    {} = alloca {}\n", slot, ty.lir_name()));
-            prelude.push_str(&format!("    store {}, %cap{}\n", slot, i));
+            if style == CaptureStyle::Env {
+                prelude.push_str(&format!(
+                    "    load.env %__closure_env, {}, {}\n",
+                    1 + i,
+                    slot
+                ));
+            } else {
+                prelude.push_str(&format!("    store {}, %cap{}\n", slot, i));
+            }
             self.var_map.insert(name.clone(), slot);
             self.var_types.insert(name.clone(), ty.clone());
         }
         for p in params {
             self.var_types.insert(p.name.clone(), p.ty.clone());
+            let slot = self.new_reg();
+            prelude.push_str(&format!("    {} = alloca {}\n", slot, p.ty.lir_name()));
+            prelude.push_str(&format!("    store {}, %{}\n", slot, self.canonical(&p.name)));
+            self.var_map.insert(p.name.clone(), slot);
         }
 
         self.output = prelude;
@@ -844,12 +1283,14 @@ impl LirEmitter {
         self.label_counter = saved_label;
         self.var_map = saved_vars;
         self.var_types = saved_types;
+        self.last_return_type = saved_return_type;
 
         ClosureInfo {
             fn_name,
             captures: cap_regs,
             ret,
             is_void,
+            env: style == CaptureStyle::Env,
         }
     }
 
@@ -875,18 +1316,16 @@ impl LirEmitter {
             }
         } else {
             let has_return = self.block_has_return(body);
+            let saved_return_type = self.last_return_type.take();
             self.emit_block(body);
             if !has_return {
                 self.output.push_str("    ret unit\n");
             }
-            let ret = match body.statements.last() {
-                Some(Statement::ReturnStmt(r)) => r
-                    .value
-                    .as_ref()
-                    .map(|v| self.infer_expr_type(v))
-                    .unwrap_or(Type::Unit),
-                _ => Type::Unit,
-            };
+            let ret = self
+                .last_return_type
+                .take()
+                .or(saved_return_type)
+                .unwrap_or(Type::Unit);
             let is_void = ret == Type::Unit;
             (ret, is_void)
         }
@@ -902,7 +1341,16 @@ impl LirEmitter {
             Expr::Literal(Literal::Byte(_), _) => Type::Byte,
             Expr::Literal(Literal::Null, _) => Type::Path("null".into()),
             Expr::Literal(Literal::Unit, _) => Type::Unit,
-            Expr::Ident(name, _) => self.var_types.get(name).cloned().unwrap_or(Type::Int32),
+            Expr::Ident(name, _) => self
+                .var_types
+                .get(name)
+                .cloned()
+                .or_else(|| {
+                    self.fn_sigs.get(name).map(|(params, ret)| {
+                        Type::Function(params.clone(), Box::new(ret.clone()), Vec::new())
+                    })
+                })
+                .unwrap_or(Type::Int32),
             Expr::BinaryOp { op, left, right, .. } => {
                 let lt = self.infer_expr_type(left);
                 let rt = self.infer_expr_type(right);
@@ -944,7 +1392,16 @@ impl LirEmitter {
                 Type::String => Type::Char,
                 other => other,
             },
-            Expr::FieldAccess { .. } => Type::Int32,
+            Expr::FieldAccess { object, field, .. } => {
+                if let Type::Path(name) = self.infer_expr_type(object) {
+                    if let Some(fields) = self.struct_fields.get(&name) {
+                        if let Some((_, ty)) = fields.iter().find(|(field_name, _)| field_name == field) {
+                            return ty.clone();
+                        }
+                    }
+                }
+                Type::Int32
+            }
             Expr::ArrayLit { elements, .. } => {
                 let elem = elements
                     .first()
@@ -969,8 +1426,109 @@ impl LirEmitter {
                     _ => Type::VecF32x4,
                 }
             }
-            Expr::Call { callee, .. } => {
+            Expr::Call { callee, args, type_args, .. } => {
+                // Generic type argument substitution (TYPE-021): when explicit
+                // type arguments are provided, substitute them into the return
+                // type before any other lookup. When absent, infer from
+                // argument types like the type checker does.
+                let ret_ty = if !type_args.is_empty() {
+                    if let Expr::Ident(name, _) = callee.as_ref() {
+                        if let Some(decl) = self.generic_fns.get(name) {
+                            if let Some(ret_ty) = &decl.return_type {
+                                let mut subst: std::collections::HashMap<String, Type> =
+                                    std::collections::HashMap::new();
+                                for (tp, concrete) in
+                                    decl.type_params.iter().zip(type_args.iter())
+                                {
+                                    subst.insert(tp.name.clone(), concrete.clone());
+                                }
+                                Some(subst_type(ret_ty, &subst))
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                } else {
+                    // Infer type arguments from argument types (TYPE-019).
+                    if let Expr::Ident(name, _) = callee.as_ref() {
+                        if let Some(decl) = self.generic_fns.get(name) {
+                            if !decl.type_params.is_empty() {
+                                if let Some(ret_ty) = &decl.return_type {
+                                    let mut subst: std::collections::HashMap<String, Type> =
+                                        std::collections::HashMap::new();
+                                    for (i, arg) in args.iter().enumerate() {
+                                        if let Some(p) = decl.params.get(i) {
+                                            let arg_ty = self.infer_expr_type(arg);
+                                            unify_type(&p.ty, &arg_ty, &mut subst);
+                                        }
+                                    }
+                                    Some(subst_type(ret_ty, &subst))
+                                } else {
+                                    None
+                                }
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                };
+                if let Some(ty) = ret_ty {
+                    return ty;
+                }
+                // A dotted call on a module marker has the merged function's
+                // return type.
+                let module_fn = match callee.as_ref() {
+                    Expr::Ident(n, _) => Some(n.clone()),
+                    Expr::FieldAccess { object, field, .. } => match object.as_ref() {
+                        Expr::Ident(obj, _)
+                            if obj.starts_with("KW_")
+                                || !self.var_map.contains_key(obj) =>
+                        {
+                            Some(field.clone())
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(fname) = module_fn {
+                    if let Some(ret) = self.fn_returns.get(&fname) {
+                        return type_from_lir_name(ret);
+                    }
+                    if let Some((_, ret)) = self.fn_sigs.get(&fname) {
+                        return ret.clone();
+                    }
+                }
+                if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
+                    if field == "new"
+                        && matches!(object.as_ref(), Expr::Ident(n, _) if n == "Map")
+                    {
+                        return Type::Map(Box::new(Type::String), Box::new(Type::String));
+                    }
+                    if let Expr::Ident(obj, _) = object.as_ref() {
+                        if let Some(Type::Map(_, value)) = self.var_types.get(obj) {
+                            return match field.as_str() {
+                                "insert" => Type::Unit,
+                                "get" => (**value).clone(),
+                                "contains" | "has" | "remove" => Type::Bool,
+                                "len" => Type::Int32,
+                                "key_at" => Type::String,
+                                _ => Type::Int32,
+                            };
+                        }
+                    }
+                }
                 if let Expr::Ident(name, _) = callee.as_ref() {
+                    if let Some(Type::Function(_, ret, _)) = self.var_types.get(name) {
+                        return (**ret).clone();
+                    }
                     if let Some(info) = self.closure_vars.get(name) {
                         return info.ret.clone();
                     }
@@ -981,8 +1539,34 @@ impl LirEmitter {
                         "read_file" | "c_read_file" | "generate" | "generate_text" => Type::String,
                         "create_mutex" | "new_mutex" => Type::Int64,
                         "cpu_count" => Type::Int32,
+                        "now_ms" => Type::Int64,
+                        // Option/Result constructors: the payload type is the
+                        // first argument's type, not a default int.
+                        "Some" => Type::Option(Box::new(
+                            args.first()
+                                .map(|arg| self.infer_expr_type(arg))
+                                .unwrap_or(Type::Int32),
+                        )),
+                        "Ok" => Type::Result(
+                            Box::new(
+                                args.first()
+                                    .map(|arg| self.infer_expr_type(arg))
+                                    .unwrap_or(Type::Int32),
+                            ),
+                            Box::new(Type::Int32),
+                        ),
+                        "Err" => Type::Result(
+                            Box::new(Type::Int32),
+                            Box::new(
+                                args.first()
+                                    .map(|arg| self.infer_expr_type(arg))
+                                    .unwrap_or(Type::Int32),
+                            ),
+                        ),
                         // std.string
-                        "concat" | "to_upper" | "to_lower" => Type::String,
+                        "concat" | "to_upper" | "to_lower" | "trim" | "substring" | "repeat"
+                        | "to_string" => Type::String,
+                        "len" | "index_of" | "parse_int" | "char_at" => Type::Int32,
                         "contains" => Type::Bool,
                         // std.db
                         "db_select" => Type::String,
@@ -1122,6 +1706,13 @@ impl LirEmitter {
             }
             Expr::Ident(name, _) => {
                 if self.closure_vars.contains_key(name) {
+                    // A closure with a real function-pointer slot (no
+                    // environment) loads it; capturing closures have none.
+                    if let Some(slot) = self.var_map.get(name).cloned() {
+                        let reg = self.new_reg();
+                        self.output.push_str(&format!("    {} = load {}\n", reg, slot));
+                        return reg;
+                    }
                     let reg = self.new_reg();
                     self.output.push_str(&format!("    {} = const.int 0\n", reg));
                     return reg;
@@ -1131,6 +1722,11 @@ impl LirEmitter {
                     // Slot-based variable: load from slot
                     let reg = self.new_reg();
                     self.output.push_str(&format!("    {} = load {}\n", reg, slot));
+                    reg
+                } else if self.fn_sigs.contains_key(name) {
+                    // A named function used as a value (TYPE-017).
+                    let reg = self.new_reg();
+                    self.output.push_str(&format!("    {} = const.fn {}\n", reg, name));
                     reg
                 } else {
                     // Unknown identifier — create a new register reference.
@@ -1251,7 +1847,7 @@ impl LirEmitter {
                 self.output.push_str(&format!("    {} = call %{}({})\n", reg, method, arg_strs.join(", ")));
                 reg
             }
-            Expr::Call { callee, args, .. } => {
+            Expr::Call { callee, args, type_args, .. } => {
                 // JoinHandle.join(): wait for the spawned thread and return its result.
                 if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
                     if field == "join" && args.is_empty() {
@@ -1261,8 +1857,109 @@ impl LirEmitter {
                         return reg;
                     }
                 }
+                // Map::new() and Map methods on variables.
+                if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
+                    if field == "new"
+                        && matches!(object.as_ref(), Expr::Ident(n, _) if n == "Map")
+                    {
+                        let reg = self.new_reg();
+                        self.output.push_str(&format!("    {} = map.new\n", reg));
+                        return reg;
+                    }
+                    if let Expr::Ident(obj_name, _) = object.as_ref() {
+                        if matches!(self.var_types.get(obj_name), Some(Type::Map(_, _))) {
+                            let map_reg = self.emit_expr(object);
+                            let arg_regs: Vec<String> =
+                                args.iter().map(|a| self.emit_expr(a)).collect();
+                            let reg = self.new_reg();
+                            match field.as_str() {
+                                "insert" => {
+                                    self.output.push_str(&format!(
+                                        "    map.set {}, {}\n",
+                                        map_reg,
+                                        arg_regs.join(", ")
+                                    ));
+                                    self.output.push_str(&format!("    {} = const.int 0\n", reg));
+                                }
+                                "get" => self.output.push_str(&format!(
+                                    "    {} = map.get {}, {}\n",
+                                    reg,
+                                    map_reg,
+                                    arg_regs.join(", ")
+                                )),
+                                "contains" | "has" => self.output.push_str(&format!(
+                                    "    {} = map.has {}, {}\n",
+                                    reg,
+                                    map_reg,
+                                    arg_regs.join(", ")
+                                )),
+                                "len" => self.output.push_str(&format!(
+                                    "    {} = map.len {}\n",
+                                    reg, map_reg
+                                )),
+                                "key_at" => self.output.push_str(&format!(
+                                    "    {} = map.key_at {}, {}\n",
+                                    reg,
+                                    map_reg,
+                                    arg_regs.join(", ")
+                                )),
+                                "remove" => self.output.push_str(&format!(
+                                    "    {} = map.remove {}, {}\n",
+                                    reg,
+                                    map_reg,
+                                    arg_regs.join(", ")
+                                )),
+                                _ => self
+                                    .output
+                                    .push_str(&format!("    {} = const.int 0\n", reg)),
+                            }
+                            return reg;
+                        }
+                    }
+                }
+                // String methods (`s.contains(x)`, `s.len()`, ...) map to the
+                // std.string builtins.
+                if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
+                    if let Expr::Ident(obj_name, _) = object.as_ref() {
+                        if matches!(self.var_types.get(obj_name), Some(Type::String)) {
+                            let obj_reg = self.emit_expr(object);
+                            let mut call_args = vec![obj_reg];
+                            call_args.extend(args.iter().map(|a| self.emit_expr(a)));
+                            let reg = self.new_reg();
+                            self.output.push_str(&format!(
+                                "    {} = call {}({})\n",
+                                reg,
+                                field,
+                                call_args.join(", ")
+                            ));
+                            return reg;
+                        }
+                    }
+                }
                 if let Expr::Ident(name, _) = callee.as_ref() {
                     if let Some(info) = self.closure_vars.get(name).cloned() {
+                        if info.env {
+                            // Capturing closure: clear the tag and call the
+                            // body directly (env is the hidden first arg).
+                            let value = self.emit_expr(callee);
+                            let env = self.new_reg();
+                            self.output.push_str(&format!(
+                                "    {} = untag.env {}\n",
+                                env, value
+                            ));
+                            let arg_strs: Vec<String> =
+                                args.iter().map(|a| self.emit_expr(a)).collect();
+                            let mut all_args = vec![env];
+                            all_args.extend(arg_strs);
+                            let reg = self.new_reg();
+                            self.output.push_str(&format!(
+                                "    {} = call {}({})\n",
+                                reg,
+                                info.fn_name,
+                                all_args.join(", ")
+                            ));
+                            return reg;
+                        }
                         let arg_strs: Vec<String> =
                             args.iter().map(|a| self.emit_expr(a)).collect();
                         let mut all_args = info.captures.clone();
@@ -1286,11 +1983,45 @@ impl LirEmitter {
                         return reg;
                     }
                 }
-                let callee_name = if let Expr::Ident(n, _) = callee.as_ref() { n.clone() } else { String::new() };
+                // Higher-order call: the callee is a variable of function type.
+                if let Expr::Ident(name, _) = callee.as_ref() {
+                    if let Some(Type::Function(_, ret, _)) = self.var_types.get(name).cloned() {
+                        let fn_reg = self.emit_expr(callee);
+                        let arg_strs: Vec<String> =
+                            args.iter().map(|a| self.emit_expr(a)).collect();
+                        let reg = self.new_reg();
+                        if *ret == Type::Unit {
+                            self.output.push_str(&format!(
+                                "    call.indirect {}({})\n",
+                                fn_reg,
+                                arg_strs.join(", ")
+                            ));
+                            self.output.push_str(&format!("    {} = const.int 0\n", reg));
+                        } else {
+                            self.output.push_str(&format!(
+                                "    {} = call.indirect {}({})\n",
+                                reg,
+                                fn_reg,
+                                arg_strs.join(", ")
+                            ));
+                        }
+                        return reg;
+                    }
+                }
+                let callee_name = match callee.as_ref() {
+                    Expr::Ident(n, _) => n.clone(),
+                    // A dotted call on a module marker (`json.parse_flat`)
+                    // resolves to the merged top-level function.
+                    Expr::FieldAccess { object, field, .. } => match object.as_ref() {
+                        Expr::Ident(obj, _) if !self.var_map.contains_key(obj) => field.clone(),
+                        _ => String::new(),
+                    },
+                    _ => String::new(),
+                };
                 let arg_strs: Vec<String> = args.iter().map(|a| self.emit_expr(a)).collect();
-                // TYPE-021: generic callees are monomorphised per argument types.
+                // TYPE-021: generic callees are monomorphised per type arguments.
                 let callee_name = if self.generic_fns.contains_key(&callee_name) {
-                    self.specialize_call(&callee_name, args)
+                    self.specialize_call(&callee_name, args, &type_args)
                 } else {
                     callee_name
                 };
@@ -1315,7 +2046,90 @@ impl LirEmitter {
                     reg
                 }
             }
+            Expr::StructLit { path, fields, .. } => {
+                let slot = self.new_reg();
+                self.output
+                    .push_str(&format!("    {} = alloca {}\n", slot, path));
+                for (fname, fexpr) in fields {
+                    let val = self.emit_expr(fexpr);
+                    let fsym = self.canonical(fname);
+                    self.output.push_str(&format!(
+                        "    setfield {}, {}, {}\n",
+                        slot, fsym, val
+                    ));
+                }
+                slot
+            }
+            Expr::EnumLit { path, variant, args, .. } => {
+                // Find the variant index to use as the tag.
+                let variant_index = self
+                    .enum_fields
+                    .get(path)
+                    .and_then(|fs| fs.iter().position(|(vname, _)| vname == variant))
+                    .unwrap_or(0);
+                let slot = self.new_reg();
+                self.output
+                    .push_str(&format!("    {} = alloca {}\n", slot, path));
+                // Set the tag field to the variant index.
+                let tag_reg = self.new_reg();
+                self.output.push_str(&format!(
+                    "    {} = const.int {}\n",
+                    tag_reg, variant_index
+                ));
+                self.output.push_str(&format!(
+                    "    setfield {}, tag, {}\n",
+                    slot, tag_reg
+                ));
+                // Set the payload field to the argument value (or 0 for unit variants).
+                if let Some(arg) = args.first() {
+                    let val = self.emit_expr(arg);
+                    self.output.push_str(&format!(
+                        "    setfield {}, payload, {}\n",
+                        slot, val
+                    ));
+                } else {
+                    let zero_reg = self.new_reg();
+                    self.output.push_str(&format!(
+                        "    {} = const.int 0\n",
+                        zero_reg
+                    ));
+                    self.output.push_str(&format!(
+                        "    setfield {}, payload, {}\n",
+                        slot, zero_reg
+                    ));
+                }
+                slot
+            }
+            Expr::TupleLit { elements, .. } => {
+                let elem_types: Vec<Type> = elements
+                    .iter()
+                    .map(|e| self.infer_expr_type(e))
+                    .collect();
+                let ty_name = Type::Tuple(elem_types).lir_name();
+                let slot = self.new_reg();
+                self.output
+                    .push_str(&format!("    {} = alloca {}\n", slot, ty_name));
+                for (i, elem) in elements.iter().enumerate() {
+                    let val = self.emit_expr(elem);
+                    self.output.push_str(&format!(
+                        "    setfield {}, f{}, {}\n",
+                        slot, i, val
+                    ));
+                }
+                slot
+            }
             Expr::FieldAccess { object, field, .. } => {
+                // A dotted reference to a module function used as a value.
+                if let Expr::Ident(obj_name, _) = object.as_ref() {
+                    if obj_name.starts_with("KW_") || !self.var_map.contains_key(obj_name) {
+                        if self.fn_sigs.contains_key(field) {
+                            let reg = self.new_reg();
+                            self.output
+                                .push_str(&format!("    {} = const.fn {}\n", reg, field));
+                            return reg;
+                        }
+                    }
+                }
                 let obj = self.emit_expr(object);
                 let reg = self.new_reg();
                 let field_sym = self.canonical(&field);
@@ -1336,6 +2150,67 @@ impl LirEmitter {
                 reg
             }
             Expr::Closure { capture_mode, params, captured_vars, body, .. } => {
+                // A closure with no captures is just a function pointer.
+                if self.closure_captures(params, captured_vars, body).is_empty() {
+                    let info = self.lower_closure(params, &[], body, &[], Vec::new(), CaptureStyle::Params);
+                    let reg = self.new_reg();
+                    self.output
+                        .push_str(&format!("    {} = const.fn {}\n", reg, info.fn_name));
+                    return reg;
+                }
+                // Owned captures: build a tagged heap environment, the same
+                // representation as a closure variable.
+                let captured = self.closure_captures(params, captured_vars, body);
+                if !captured.is_empty() {
+                    let mut cap_regs = Vec::new();
+                    let mut cap_types = Vec::new();
+                    for var in &captured {
+                        let ty = self.var_types.get(var).cloned().unwrap_or(Type::Int32);
+                        let reg = if let Some(slot) = self.var_map.get(var).cloned() {
+                            let r = self.new_reg();
+                            self.output.push_str(&format!("    {} = load {}\n", r, slot));
+                            r
+                        } else {
+                            format!("%{}", self.canonical(var))
+                        };
+                        cap_regs.push(reg);
+                        cap_types.push(ty);
+                    }
+                    let info = self.lower_closure(
+                        params,
+                        &captured,
+                        body,
+                        &cap_types,
+                        cap_regs,
+                        CaptureStyle::Env,
+                    );
+                    let env = self.new_reg();
+                    self.output.push_str(&format!(
+                        "    {} = alloc.env {} {}\n",
+                        env,
+                        info.captures.len() + 1,
+                        env_mask(&cap_types)
+                    ));
+                    let code = self.new_reg();
+                    self.output
+                        .push_str(&format!("    {} = const.fn {}\n", code, info.fn_name));
+                    self.output
+                        .push_str(&format!("    store.env {}, 0, {}\n", env, code));
+                    for (index, capture) in info.captures.iter().enumerate() {
+                        self.output.push_str(&format!(
+                            "    store.env {}, {}, {}\n",
+                            env,
+                            index + 1,
+                            capture
+                        ));
+                    }
+                    let one = self.new_reg();
+                    self.output.push_str(&format!("    {} = const.int 1\n", one));
+                    let tagged = self.new_reg();
+                    self.output
+                        .push_str(&format!("    {} = bitor {}, {}\n", tagged, env, one));
+                    return tagged;
+                }
                 // Emit closure as an anonymous function with captured environment
                 let closure_reg = self.new_reg();
                 let cap_str = match capture_mode {
@@ -1428,33 +2303,36 @@ impl LirEmitter {
                             cap_regs.push(reg);
                             cap_types.push(ty);
                         }
-                        let info = self.lower_closure(params, &captured, body, &cap_types, cap_regs);
-                        // Emit spawn_thread(closure_fn, arg) -> thread handle.
-                        // If no captures, emit const.int 0 first, then use it as arg.
-                        let all_args = info.captures.clone();
-                        let (call_args, dummy_const) = if all_args.is_empty() {
-                            let dummy = self.new_reg();
-                            self.output.push_str(&format!("    {} = const.int 0\n", dummy));
-                            (vec![dummy.clone()], true)
-                        } else {
-                            (all_args, false)
-                        };
-                        let reg = self.new_reg();
-                        if info.is_void {
+                        let info = self.lower_closure(params, &captured, body, &cap_types, cap_regs, CaptureStyle::Env);
+                        // Pack the captures into one environment object and
+                        // pass its pointer as the single thread argument.
+                        let env = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = alloc.env {} {}\n",
+                            env,
+                            info.captures.len() + 1,
+                            env_mask(&cap_types)
+                        ));
+                        let code = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = const.fn {}\n",
+                            code, info.fn_name
+                        ));
+                        self.output
+                            .push_str(&format!("    store.env {}, 0, {}\n", env, code));
+                        for (index, capture) in info.captures.iter().enumerate() {
                             self.output.push_str(&format!(
-                                "    {} = spawn_thread {}, {}\n",
-                                reg,
-                                info.fn_name,
-                                call_args.join(", ")
-                            ));
-                        } else {
-                            self.output.push_str(&format!(
-                                "    {} = spawn_thread {}, {}\n",
-                                reg,
-                                info.fn_name,
-                                call_args.join(", ")
+                                "    store.env {}, {}, {}\n",
+                                env,
+                                index + 1,
+                                capture
                             ));
                         }
+                        let reg = self.new_reg();
+                        self.output.push_str(&format!(
+                            "    {} = spawn_thread {}, {}\n",
+                            reg, info.fn_name, env
+                        ));
                         reg
                     }
                     other => self.emit_expr(other),
@@ -1487,6 +2365,7 @@ fn pattern_has_bindings(pattern: &Pattern) -> bool {
         Pattern::Wildcard | Pattern::Literal(_) => false,
         Pattern::Tuple(items) => items.iter().any(pattern_has_bindings),
         Pattern::Struct { fields, .. } => fields.iter().any(|(_, p)| pattern_has_bindings(p)),
+        Pattern::Enum { fields, .. } => fields.iter().any(|(_, p)| pattern_has_bindings(p)),
         Pattern::Or(left, right) => pattern_has_bindings(left) || pattern_has_bindings(right),
     }
 }
@@ -1507,6 +2386,11 @@ fn collect_pattern_binding_names(pattern: &Pattern, out: &mut Vec<String>) {
             }
         }
         Pattern::Struct { fields, .. } => {
+            for (_, item) in fields {
+                collect_pattern_binding_names(item, out);
+            }
+        }
+        Pattern::Enum { fields, .. } => {
             for (_, item) in fields {
                 collect_pattern_binding_names(item, out);
             }
@@ -1561,6 +2445,11 @@ fn collect_pattern_bindings(pattern: &Pattern, out: &mut std::collections::HashS
             }
         }
         Pattern::Struct { fields, .. } => {
+            for (_, item) in fields {
+                collect_pattern_bindings(item, out);
+            }
+        }
+        Pattern::Enum { fields, .. } => {
             for (_, item) in fields {
                 collect_pattern_bindings(item, out);
             }
@@ -1654,6 +2543,11 @@ fn collect_expr_idents(expr: &Expr, out: &mut Vec<String>) {
         Expr::StructLit { fields, .. } => {
             for (_, value) in fields {
                 collect_expr_idents(value, out);
+            }
+        }
+        Expr::EnumLit { args, .. } => {
+            for arg in args {
+                collect_expr_idents(arg, out);
             }
         }
         Expr::ArrayLit { elements, .. }
@@ -1828,6 +2722,11 @@ fn collect_free_vars_expr(
                 collect_free_vars_expr(value, scopes, out);
             }
         }
+        Expr::EnumLit { args, .. } => {
+            for arg in args {
+                collect_free_vars_expr(arg, scopes, out);
+            }
+        }
         Expr::ArrayLit { elements, .. }
         | Expr::VecLit { elements, .. }
         | Expr::TupleLit { elements, .. } => {
@@ -1879,6 +2778,9 @@ fn subst_type(ty: &Type, subst: &std::collections::HashMap<String, Type>) -> Typ
 /// Unify a declared parameter type with an argument type to infer generic
 /// arguments (TYPE-019). First binding wins.
 fn unify_type(param: &Type, arg: &Type, subst: &mut std::collections::HashMap<String, Type>) {
+    if matches!(arg, Type::Unknown) {
+        return;
+    }
     match param {
         Type::Generic(n) => {
             subst.entry(n.clone()).or_insert_with(|| arg.clone());
@@ -1954,7 +2856,7 @@ mod tests {
     }
 
     /// Regression: a closure capturing a host-function parameter must capture
-    /// it as a leading argument, and statements after the closure declaration
+    /// it through its environment, and statements after the closure declaration
     /// must stay in the host function instead of being swallowed by it.
     #[test]
     fn closure_capturing_parameter_keeps_host_body() {
@@ -1971,7 +2873,7 @@ function main() returns Unit:
 
         // The host function keeps its own body and return value.
         let foo_section = lir.split("fn foo").nth(1).expect("foo emitted");
-        let foo_section = foo_section.split("fn ").next().unwrap();
+        let foo_section = foo_section.split("fn main").next().unwrap();
         assert!(
             foo_section.contains("call"),
             "foo body was swallowed by the closure:\n{}",
@@ -1983,12 +2885,12 @@ function main() returns Unit:
             lir
         );
 
-        // The closure takes the captured parameter as cap0 and references
-        // its own parameter through the canonical symbol.
-        let closure = lir.split("fn __closure_1").nth(1).expect("closure emitted");
-        assert!(closure.contains("cap0"), "captured parameter missing:\n{}", lir);
-        assert!(closure.contains("symbol_2"), "parameter symbol missing:\n{}", lir);
-        assert!(!closure.contains("%n"), "raw uncanonical name leaked:\n{}", lir);
+        // The closure receives its captured parameter through the environment
+        // and references its own parameter through the canonical symbol.
+        assert!(lir.contains("__closure_env"), "environment parameter missing:\n{}", lir);
+        assert!(lir.contains("load.env"), "capture load missing:\n{}", lir);
+        assert!(lir.contains("symbol_2"), "parameter symbol missing:\n{}", lir);
+        assert!(!lir.contains("%n"), "raw uncanonical name leaked:\n{}", lir);
     }
 
     fn main_body(src: &str) -> Block {
@@ -2105,5 +3007,30 @@ function main() returns Unit:
             "outer y must be free exactly once despite shadowing: {free:?}"
         );
         assert!(!free.contains(&"x".to_string()), "x is a parameter: {free:?}");
+    }
+
+    #[test]
+    fn infers_option_and_result_constructor_payloads() {
+        let emitter = LirEmitter::new();
+        let span = Span::default();
+        let string = || Expr::Literal(Literal::String("x".into()), span.clone());
+        let call = |name: &str, arg: Expr| Expr::Call {
+            callee: Box::new(Expr::Ident(name.into(), span.clone())),
+            args: vec![arg],
+            type_args: vec![],
+            span: span.clone(),
+        };
+        assert_eq!(
+            emitter.infer_expr_type(&call("Some", string())),
+            Type::Option(Box::new(Type::String))
+        );
+        assert_eq!(
+            emitter.infer_expr_type(&call("Ok", string())),
+            Type::Result(Box::new(Type::String), Box::new(Type::Int32))
+        );
+        assert_eq!(
+            emitter.infer_expr_type(&call("Err", string())),
+            Type::Result(Box::new(Type::Int32), Box::new(Type::String))
+        );
     }
 }

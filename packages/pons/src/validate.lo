@@ -22,10 +22,24 @@ pub struct ValidationError:
 
 /// Validate an email address.
 pub function is_valid_email(email: String) returns bool:
-    if email.contains("@") then:
-        return true
-    else:
+    if len(email) == 0 then:
         return false
+    if contains(email, " ") then:
+        return false
+    var at = index_of(email, "@")
+    if at <= 0 then:
+        return false
+    var domain = substring(email, at + 1, len(email) - at - 1)
+    if contains(domain, "@") then:
+        return false
+    if len(domain) == 0 then:
+        return false
+    var dot = index_of(domain, ".")
+    if dot <= 0 then:
+        return false
+    if dot == len(domain) - 1 then:
+        return false
+    return true
 
 /// Validate an age range.
 pub function is_valid_age(age: int32) returns bool:

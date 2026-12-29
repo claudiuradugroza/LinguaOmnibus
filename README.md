@@ -4,7 +4,7 @@
 
 **Program in any human language. Compile to the same program.**
 
-**153/153 tests · 189 AST-parity variants in 7 languages · 9 packs end-to-end · 115 C↔LLVM equivalent examples**
+**163/163 tests · 189 AST-parity variants in 7 languages · 9 packs end-to-end · 115 C↔LLVM equivalent examples**
 
 ## Paradigm
 
@@ -14,7 +14,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 
 [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-2c5282?style=flat-square)](LICENSE)
 [![spec-0.1](https://img.shields.io/badge/spec-0.1-2c5282?style=flat-square)](spec/00-conventions.md)
-[![tests](https://img.shields.io/badge/tests-153%20passing-2d6a4f?style=flat-square)](tests/)
+[![tests](https://img.shields.io/badge/tests-163%20passing-2d6a4f?style=flat-square)](tests/)
 [![backends](https://img.shields.io/badge/backends-7-2d6a4f?style=flat-square)](#backends)
 [![langpacks](https://img.shields.io/badge/langpacks-30-c9a961?style=flat-square)](langpacks/)
 [![Rust](https://img.shields.io/badge/Rust-1.75%2B-a8482a?style=flat-square)](impl/loc/)
@@ -29,7 +29,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 
 | Evidence | Result |
 |---|---|
-| Conformance + negative tests (`lotest`) | **153 / 153** (117 conformance + 36 negative) |
+| Conformance + negative tests (`lotest`) | **163 / 163** (122 conformance + 41 negative) |
 | Examples passing `loc check` | **127 / 127** |
 | Cross-language AST parity (27 programs × 7 languages) | **189 variants, 27/27 groups identical** |
 | Cross-language AST/LIR parity over examples | **22 / 22 groups** (hello-world: 9 languages) |
@@ -37,9 +37,9 @@ A working multilingual programming language — compiler, backends, and toolchai
 | Backend equivalence C ↔ LLVM | **115 examples agree**, 11 outside the subset, 0 disagreements |
 | Backend equivalence C ↔ native x86_64 | **99 examples agree**, 27 outside the subset, 0 disagreements |
 | WASM backend (`WebAssembly.validate` + WASI run) | **16 / 16 checks** |
-| UTF-8 validity | **741 files**, no BOM/mojibake |
+| UTF-8 validity | **782 files**, no BOM/mojibake |
 
-Every number is reproducible from the commands in [docs/proof.md](docs/proof.md); limitations are listed there and in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). Release notes: [docs/RELEASE_NOTES_RC1.md](docs/RELEASE_NOTES_RC1.md).
+Every number is reproducible from the commands in [docs/proof.md](docs/proof.md); limitations are listed there and in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). Release notes: [docs/RELEASE_NOTES_RC2.md](docs/RELEASE_NOTES_RC2.md) (v0.1.0-rc2); RC1 archived in [docs/RELEASE_NOTES_RC1.md](docs/RELEASE_NOTES_RC1.md).
 
 ---
 
@@ -77,7 +77,7 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 
 ### Verified capabilities
 
-- **153 tests** — 117 conformance + 36 negative, all passing (`lotest`)
+- **163 tests** - 122 conformance + 41 negative, all passing (`lotest`)
 - **Cross-language parity** — 22 multi-language example groups produce identical ASTs (string data and identifier spelling normalized) and identical LIR (string data normalized)
 - **Backend equivalence** — C and LLVM agree on stdout and exit code for 115 supported-core examples; C and native x86_64 agree on 99 scalar-core examples
 - **30 language packs** — English, Romanian, French, Arabic, Chinese, Russian, German, Japanese, and Spanish are exercised by examples; 21 packs have translated keywords only
@@ -89,7 +89,7 @@ Lingua Omnibus (LO) is a multilingual programming language. You write code in yo
 - **Interfaces/traits** — basic parse/type-check/codegen support
 - **Generics** — basic type params on functions and structs
 - **Assignment & loops** — memory slots (`alloca`/`load`/`store`) work in the C and LLVM backends for the supported core
-- **LLM demo** — char-level bigram model: train on file, generate text. **Not** a real transformer LLM.
+- **LLM engine** - a real, trainable decoder-only transformer (multi-head attention, LayerNorm, GELU, AdamW): trains on a text file and generates text (`packages/llm`)
 - **Web framework** — pons (RFC-0002) package with 12 modules, 4 tests, 6 locales
 
 The exact scope, commands, and known gaps are in [`docs/proof.md`](docs/proof.md).
@@ -224,7 +224,7 @@ Three layers. Natural language stops at layer 1. Everything below sees only the 
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-A language pack is pure data — a `keywords.json` file plus tests. No compiler changes needed. Per CONV-061, if adding a language requires touching the compiler, that's a spec bug.
+A language pack is pure data — a `keywords.json` file plus tests. No compiler changes needed. Per CONV-061, if adding a language requires touching the compiler, that's a spec bug. Packs may also ship `errors.json` to localize compiler diagnostics (Romanian does); missing catalogs fall back to English.
 
 ---
 
@@ -239,11 +239,13 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | C → x86_64 | ✅ Functional | Reference backend; 115-example C/LLVM equivalence subset |
 | LLVM | ✅ Functional (core) | Same 115-example C/LLVM equivalence subset as C |
 | x86_64 native | ✅ Functional (scalar core) | 99-example equivalence; scalars, strings, option/result with `?`, functions (≤4 params), recursion, loops, branches |
-| OpenQASM 3.0 | ✅ Emitter (separate tool) | Bell circuit emits `h` + `cx`; not wired into `loc build` |
-| WASM | ✅ Functional (core, wasm32-wasi) | Direct wasm32 binary encoding (no external assembler); validated with `WebAssembly.validate` and run under WASI for scalars, arrays, `len`, loops, branches, calls, print, option/result with `?`; closures/quantum rejected explicitly |
-| ARM64 | ✅ Scalar emission (not runnable) | AArch64 AAPCS64; `clang -c` where target available; no QEMU/cross-linker |
-| RISC-V | ✅ Scalar emission (not runnable) | RV64 LP64; `clang -c` where target available; no QEMU/cross-linker |
-| PowerPC | ✅ Scalar emission (not runnable) | PowerPC64 ELFv2; instruction patterns verified; no toolchain/QEMU |
+| OpenQASM 3.0 | ✅ Emitter (`loc build --target qasm3`) | Bell circuit emits `h` + `cx` |
+| WASM | ✅ Functional (core, wasm32-wasi) | `loc build --target wasm32`: direct wasm32 binary encoding (no external assembler); validated with `WebAssembly.validate` and run under WASI for scalars, arrays, `len`, loops, branches, calls, print, option/result with `?`; closures/quantum rejected explicitly |
+| ARM64 | ✅ Scalar emission (not runnable) | `loc build --target arm64`: AArch64 AAPCS64; `clang -c` where target available; no QEMU/cross-linker |
+| RISC-V | ✅ Scalar emission (not runnable) | `loc build --target riscv64`: RV64 LP64; `clang -c` where target available; no QEMU/cross-linker |
+| PowerPC | ✅ Scalar emission (not runnable) | `loc build --target powerpc64`: PowerPC64 ELFv2; instruction patterns verified; no toolchain/QEMU |
+
+`loc targets` prints this matrix, including research targets (photonic, neuromorphic, chiplet) that have no backend.
 
 ---
 
@@ -286,6 +288,8 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | std.math | ✅ Functional | sqrt, exp, log, sin, cos, pow, abs, floor, ceil, min, max, clamp (via FFI to libm) |
 | std.simd | ✅ Functional | f32x4 operations, real SSE/AVX kernels |
 | std.thread | ✅ Functional | mutexes, sleep, cpu_count (via FFI to pthreads/Windows) |
+| std.profile | ✅ Functional | monotonic clock (`now_ms`), `start`/`elapsed`/`report` (C, LLVM, x86_64; rejected on WASM) |
+| std.net | ✅ Functional (C backend) | TCP sockets: `listen`, `accept`, `recv`, `send`, `close` (Winsock/BSD kernels) |
 | std.db | ✅ Implemented (in-memory subset) | `db_create_table`, `db_insert`, `db_select`, `db_update`, `db_delete`. In-memory keyed-table; string values; `[DATABASE]`. No schema, `WHERE`, transactions (ACID), persistence, or concurrent access; separate `linguadb` embedded DB is implemented but `std.db` LO builtins are not wired to it. |
 | std.quantum | ✅ Deterministic state-vector simulator in C/LLVM backends (alloc_qubit, H, CNOT, measure; reproducible most-probable measurement) |
 
@@ -296,14 +300,16 @@ summarizes; `docs/STATUS.md` is the source of truth.
 | Tool | Status | Notes |
 |---|---|---|
 | loc (compiler) | ✅ Functional | build, run, check, dump-ast, emit-lir |
-| lotest (test runner) | ✅ Functional | 153 tests (117 conformance + 36 negative), all passing |
+| lotest (test runner) | ✅ Functional | 163 tests (122 conformance + 41 negative), all passing |
 | lopm (package manager) | ✅ Implemented subset | `init`, `check`, `list`, `version`, `publish`, `install`, `keygen`, `verify`. `check`: loc.toml `[package]`, name, semver, BOM-free UTF-8, `.lo` `#lingua`. `publish`: verified local package staging `.lopm-packages/name-version/` with `CHECKSUMS.sha256` + Ed25519 signature; HTTP registry upload (tar.gz + `X-LOPM-Signature`). `install`: local directory → `vendor/`, verifying checksums and signatures (fail closed), `--vendor`/`--offline`, `--pubkey`, `list`. `lopm test` not implemented. End-to-end tested. |
+| loregistry (reference registry) | ✅ Implemented | HTTP registry for lopm: `GET`/`PUT /packages/{name}/{version}`, `X-LOPM-Signature` propagation, `/index.json`, `latest` resolution, optional bearer token for publishes. End-to-end tested with `lopm publish` → `lopm install` (signature verified). |
 | lolsp (language server) | ✅ Implemented subset | JSON-RPC (Content-Length); diagnostics; completion (keywords + builtins + std.string/std.db + async/match/spawn); hover (builtins + local fn/var + keyword); definition (fn/var/struct/enum); full-document formatting; rename + prepareRename (whole-document, word-boundary, Unicode-aware); shutdown. Real-time incremental sync is full-document sync; no code-action refactors; end-to-end tested. |
 | lofmt (formatter) | ✅ Safe formatting + `--check` + `--ast` | Trailing whitespace, leading/trailing blank lines, final newline, CRLF→LF. Leading indentation untouched. `--ast` verifies source + output re-parse. |
 | lodoc (doc generator) | ✅ Implemented | `///` + `/** */` doc-comments (LEX-084) attached to fn/struct/enum/interface/impl/const/var (multi-language keywords best-effort); Markdown rendering; `--output`; `--preserve-bidi` (LEX-085 Bidi strip by default); BOM-free UTF-8; `pub`, `async`, `extern`. Required public `///` per STD-008 can now be rendered. |
 | linguadb | ✅ Implemented subset | Embedded persistent relational tables; `create_table`, `insert`, `select`, `update`, `delete`. `WHERE` (`=`,`!=`,`<`,`<=`,`>`,`>=`,`AND`,`OR`, parens); declared columns + type checks (Integer/Float/Boolean/String); per-process ACID `transaction` (atomicity/consistency/isolation/durability); atomic file replacement; process mutex. Simple documented `LINGUADB-TABLE v1` percent-escaped TSV. No client-server, cross-process locking, full SQL/JOIN/ORDER BY/GROUP BY, indexes, recovery journal, distributed. `std.db` LO builtins are separate in-memory. |
 | security | ✅ Capability checking + standalone checker | SPEC-11 default-deny sandbox for `loc check/build/run --sandbox`, grants `io,database,network,filesystem,quantum`, `lopm.toml [capabilities]`, CLI `--capabilities`, effect↔capability mapping; `CapabilityChecker` in impl/security. No OS-level syscall sandbox; package signing is an opt-in lopm extension (Ed25519). |
 | studio (desktop UI) | ✅ Core implemented | Tauri 2 + React + Zustand + Zod. Playground (check, run, AST, LIR, deterministic explanation) and Verify (LIR + semantic parity, test suite, backend equivalence, packs, keyword collisions). Typed Rust commands invoke `loc`, `lotest`, and the `ci/` scripts; browser preview runs without the shell. SQLite persistence (preferences, cached results, history) and en/ro UI strings included. |
+| playground (WASM) | ✅ Implemented | `loc` lexer/parser/type checker/LIR/wasm backend compiled to `wasm32-unknown-unknown` (no WASI, no wasm-bindgen), with the 30 language packs passed from the page. Parity-tested against native `loc` on all examples and negative tests; compiled programs run in a Web Worker with a minimal WASI shim (15 execution cases, including 6 language variants). |
 
 ---
 
@@ -361,21 +367,33 @@ and script.
 
 `packages/pons/` — multilingual-first web framework (RFC-0002). 12 modules, 4 tests, 6 locales (en, ro, fr, de, es, ja). All `.lo` files pass `loc check`.
 
-### llm (LLM demo)
+### llm (language model package)
 
-`packages/llm/` - char-level language model package. **Not a real transformer LLM.**
+`packages/llm/` - a small, real transformer language model package.
 
 Includes:
+- **Trainable decoder-only transformer** (`transformer.c`): byte-level
+  tokenizer, token + positional embeddings, causal multi-head attention,
+  LayerNorm, GELU FFN, cross-entropy loss, manual backpropagation, AdamW
+  with warmup + cosine decay, temperature/top-k sampling, binary weight
+  save/load, gradient-check self-test
 - Tensor helpers with native SIMD vector types
 - Model config and param counting
-- Character-level tokenizer + argmax
-- Greedy decoding loop
-- FFI declarations for SIMD kernels (SSE/AVX)
-- Real SIMD kernels in C (simd_kernels.c)
-- LLM engine (engine.c): char-level bigram model, train on file, generate text
-- End-to-end demo: `generate_text.lo` trains on Shakespeare and generates text
+- Character-level tokenizer + argmax, greedy decoding loop
+- FFI declarations for SIMD kernels (SSE/AVX) and real SIMD kernels in C
+- BPE tokenizer prototype (`tokenizer.c`)
+- Legacy char-level bigram engine (`engine.c`), kept for the original
+  end-to-end FFI example
+- End-to-end example: `generate_text.lo` trains on *Alice in Wonderland*
+  (`data/corpus.txt`) and generates text
 
-Honest assessment: this is an educational prototype. It demonstrates FFI, file I/O, and text generation, but cannot run modern models (Qwen, Llama, etc.). A real LLM runtime requires: BPE tokenizer, transformer architecture, weight loading, and threading.
+Model card, configuration, C source and trained weights are published at
+[vemeth/LinguaOmnibus](https://huggingface.co/vemeth/LinguaOmnibus) on Hugging Face.
+
+Honest assessment: this is an educational transformer, not a production LLM
+runtime. It trains from scratch on small text files; it cannot load modern
+pretrained models (Qwen, Llama, etc.) - that needs GGUF/safetensors weight
+loading, a production BPE tokenizer, and larger-scale compute.
 
 ---
 
@@ -439,6 +457,7 @@ LinguaOmnibus/
 │   ├── lofmt/               Formatter
 │   ├── lodoc/               Doc generator
 │   ├── lopm/                Package manager
+│   ├── loregistry/          Reference package registry
 │   ├── lolsp/               Language server
 │   ├── runtime/             Minimal runtime
 │   ├── backends/            C, x86_64, WASM, OpenQASM
@@ -446,14 +465,15 @@ LinguaOmnibus/
 │   ├── stdlib/              Standard library
 │   └── security/            Sandbox
 ├── studio/                  Desktop UI (Tauri 2 + React)
+├── playground/              WASM playground (loc front-end in the browser)
 ├── langpacks/               30 language packs
 ├── stdlib/                  Standard library (.lo files)
 ├── packages/
 │   ├── pons/                Web framework (RFC-0002)
-│   └── llm/                 LLM demo package
+│   └── llm/                 Language model package
 ├── tests/
-│   ├── conformance/         117 conformance tests
-│   └── negative/            36 negative tests
+│   ├── conformance/         122 conformance tests
+│   └── negative/            41 negative tests
 ├── examples/                24 programs, 127 .lo files (EN/RO/FR/AR/ZH/DE/JA/ES/RU)
 ├── docs/                    Quick start, proof, book, tutorials
 ├── governance/              CHARTER, CONTRIBUTING, MAINTAINERS

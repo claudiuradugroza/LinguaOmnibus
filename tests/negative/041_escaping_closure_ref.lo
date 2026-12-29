@@ -1,0 +1,15 @@
+# negative: escaping closure moves a reference to a local - M0206_escaping_closure
+#lingua: EN
+
+function make() returns function<()> returns int32:
+    var x = 42
+    var r = &x
+    return move || {
+        var y = r
+        return 1
+    }
+
+function main() returns Unit:
+    var f = make()
+    print(f())
+    return ()

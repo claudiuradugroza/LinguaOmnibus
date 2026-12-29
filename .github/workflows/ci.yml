@@ -53,6 +53,18 @@ jobs:
             impl/target/release/loc.exe check $_.FullName
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
+      - name: Validate LLM transformer (gradient check + overfit)
+        run: |
+          clang -O2 -D_CRT_SECURE_NO_WARNINGS packages/llm/src/transformer.c packages/llm/tests/transformer_test.c -o transformer_test.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          ./transformer_test.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Validate GC root registration
+        run: python ci/verify-gc.py
+      - name: Validate spawn capture environments
+        run: python ci/verify-spawn.py
+      - name: Validate escaping closures
+        run: python ci/verify-closures.py
       - name: Check language pack tests
         run: |
           Get-ChildItem langpacks -Recurse -Filter *.lo | ForEach-Object {
@@ -67,10 +79,18 @@ jobs:
           }
       - name: Validate keyword collisions
         run: python ci/keyword_collision_check.py
+      - name: Validate localized error catalogs
+        run: python ci/verify-errors.py
       - name: Validate capability checking (SPEC-11)
         run: python ci/verify-capabilities.py
       - name: Validate lofmt / lopm / lolsp
         run: python ci/verify-tools.py
+      - name: Build loregistry
+        run: cargo build --release --manifest-path impl/loregistry/Cargo.toml
+      - name: Run loregistry unit tests
+        run: cargo test --release --manifest-path impl/loregistry/Cargo.toml
+      - name: Validate registry publish/install
+        run: python ci/verify-registry.py
       - name: Build lodoc
         run: cargo build --release --manifest-path impl/lodoc/Cargo.toml
       - name: Validate lodoc
@@ -101,5 +121,79 @@ jobs:
           $qasm = (impl/target/release/qasm3.exe bell.lir) -join "`n"
           if ($qasm -notmatch "OPENQASM 3.0") { exit 1 }
           if ($qasm -notmatch "cx q\[0\], q\[1\]") { exit 1 }
+      - name: Validate pons HTTP server
+        run: python ci/verify-pons-server.py
+      - name: Validate pons request/response
+        run: python ci/verify-pons-http.py
+      - name: Validate pons sessions
+        run: python ci/verify-pons-session.py
+      - name: Validate pons ORM
+        run: python ci/verify-pons-orm.py
+      - name: Validate pons middleware
+        run: python ci/verify-pons-middleware.py
+      - name: Validate pons application server
+        run: python ci/verify-pons-app.py
+      - name: Validate pons locales
+        run: python ci/verify-pons-locales.py
+      - name: Validate pons core helpers
+        run: python ci/verify-pons-core.py
+      - name: Validate module linking
+        run: python ci/verify-modules.py
+      - name: Validate Map runtime
+        run: python ci/verify-map.py
+      - name: Validate build targets
+        run: python ci/verify-targets.py
+      - name: Run photonic netlist tests
+        run: cargo test --release --manifest-path impl/photonic/Cargo.toml
       - name: Validate UTF-8 encoding
         run: python ci/verify-utf8.py
+      - name: Run Studio Rust command tests
+        run: cargo test --manifest-path studio/src-tauri/Cargo.toml
+      - name: Validate Studio frontend
+        working-directory: studio
+        run: |
+          npm ci
+          npm test
+          npm run typecheck
+          npm run build
+      - name: Build WASM playground module
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --release --manifest-path impl/Cargo.toml -p loc-wasm --target wasm32-unknown-unknown
+          node playground/build-packs.mjs
+          Copy-Item impl/target/wasm32-unknown-unknown/release/loc_wasm.wasm playground/
+      - name: Validate WASM playground parity
+        run: node playground/test-parity.mjs
+      - name: Validate WASM playground execution
+        run: node playground/test-execution.mjs
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang and lld
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build loc and lotest
+        run: |
+          cargo build --release --manifest-path impl/loc/Cargo.toml
+          cargo build --release --manifest-path impl/lotest/Cargo.toml
+      - name: Run conformance tests
+        run: impl/target/release/lotest
+      - name: Run Rust unit tests
+        run: |
+          cargo test --release --manifest-path impl/Cargo.toml -p loc
+          cargo test --release --manifest-path impl/Cargo.toml -p runtime
+          cargo test --release --manifest-path impl/Cargo.toml -p photonic
+          cargo test --release --manifest-path impl/Cargo.toml -p loregistry
+      - name: Validate UTF-8
+        run: python3 ci/verify-utf8.py
+      - name: Validate localized errors
+        run: python3 ci/verify-errors.py
+      - name: Validate module linking
+        run: python3 ci/verify-modules.py
+      - name: Validate Map runtime
+        run: python3 ci/verify-map.py
+      - name: Validate LIR parity
+        run: python3 ci/verify-lir-parity.py

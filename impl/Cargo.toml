@@ -2,13 +2,16 @@
 resolver = "2"
 members = [
     "loc",
+    "loc-wasm",
     "lotest",
     "runtime",
     "lofmt",
     "lodoc",
     "lopm",
+    "loregistry",
     "lolsp",
     "backends",
+    "photonic",
     "qasm3",
     "wasm",
     "linguadb",
@@ -18,7 +21,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.0-rc2"
 edition = "2021"
 license = "Apache-2.0"
 

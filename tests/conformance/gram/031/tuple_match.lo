@@ -1,0 +1,29 @@
+# conformance/gram/031/tuple_match.lo
+# covers: GRAM-030 (match_stmt), tuple pattern matching
+#lingua: EN
+
+function make_pair(a: int32, b: int32) returns (int32, int32):
+    return (a, b)
+
+function first(p: (int32, int32)) returns int32:
+    match p:
+        (x, _) :
+            return x
+        _ :
+            return 0
+
+function second(p: (int32, int32)) returns int32:
+    match p:
+        (_, y) :
+            return y
+        _ :
+            return 0
+
+function main() returns int32:
+    var p = make_pair(10, 20)
+    var x = first(p)
+    var p2 = make_pair(10, 20)
+    var y = second(p2)
+    print(x)
+    print(y)
+    return x + y

@@ -1,0 +1,11 @@
+# negative: tuple pattern arity mismatch with scrutinee type
+#lingua: EN
+
+function main() returns int32:
+    var p = (1, 2)
+    match p:
+        (x, y, z) :
+            return x + y + z
+        _ :
+            return 0
+    return 0

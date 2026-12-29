@@ -20,6 +20,7 @@ export function sessionSnapshot(): SessionSnapshot {
     semanticCache: s.semanticCache,
     testCache: s.testCache,
     backendCache: s.backendCache,
+    explainCache: s.explainCache,
     history: s.history,
   };
 }

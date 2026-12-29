@@ -1,8 +1,6 @@
 use std::env;
 
-mod arm64;
-mod powerpc;
-mod riscv64;
+use backends::{arm64, powerpc, riscv64};
 
 fn main() {
     let args: Vec<String> = env::args().collect();

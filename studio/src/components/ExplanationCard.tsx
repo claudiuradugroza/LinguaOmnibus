@@ -13,6 +13,7 @@ export function ExplanationCard({
   body,
   level,
   citations,
+  provider,
 }: ComponentProps<"ExplanationCard">) {
   const t = useT();
   return (
@@ -22,9 +23,14 @@ export function ExplanationCard({
         <span className={`text-xs uppercase ${levelColor[level]}`}>{t(LEVEL_KEYS[level])}</span>
       </div>
       <p className="whitespace-pre-wrap text-sm text-slate-300">{body}</p>
-      {citations && citations.length > 0 ? (
+      {(citations && citations.length > 0) || provider ? (
         <div className="text-xs text-slate-500">
-          {t("common.sources")} {citations.join(", ")}
+          {citations && citations.length > 0 ? (
+            <>
+              {t("common.sources")} {citations.join(", ")}
+            </>
+          ) : null}
+          {provider ? <span className="ml-2 text-slate-600">{provider}</span> : null}
         </div>
       ) : null}
     </div>

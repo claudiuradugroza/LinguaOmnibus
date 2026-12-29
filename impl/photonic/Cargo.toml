@@ -1,0 +1,13 @@
+[package]
+name = "photonic"
+version = "0.1.0-rc2"
+edition = "2021"
+description = "Photonic linear-optical netlist format for Lingua Omnibus (RFC-0009)"
+
+[lib]
+name = "photonic"
+path = "src/lib.rs"
+
+[[bin]]
+name = "photonic"
+path = "src/main.rs"

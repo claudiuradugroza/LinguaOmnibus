@@ -1,11 +1,15 @@
 [package]
 name = "runtime"
-version = "0.1.0"
+version = "0.1.0-rc2"
 edition = "2021"
 description = "Lingua Omnibus minimal runtime"
 
 [lib]
 name = "runtime"
 path = "src/lib.rs"
+crate-type = ["staticlib", "rlib"]
+
+[build-dependencies]
+cc = "1"
 
 [dependencies]

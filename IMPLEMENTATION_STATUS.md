@@ -9,13 +9,13 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 
 | Check | Result (2026-12-18) |
 |---|---|
-| `lotest` | **153 / 153 pass** (117 conformance + 36 negative) |
+| `lotest` | **163 / 163 pass** (122 conformance + 41 negative) |
 | Cross-language LIR parity | **22 / 22** groups |
 | Cross-language AST/LIR parity | **22 / 22** groups |
 | C vs LLVM backend equivalence | **115 agree**, 11 skipped |
 | C vs native x86_64 equivalence | **99 agree**, 27 skipped |
 | `loc check` over examples | **127 / 127** files |
-| UTF-8 validity | **741 files valid, no BOM/mojibake** |
+| UTF-8 validity | **782 files valid, no BOM/mojibake** |
 | Keyword collisions | 30 packs, **1 warning** (Spanish `y`) |
 
 ## Core components
@@ -30,21 +30,22 @@ The exact verification commands and scope are in [`docs/proof.md`](docs/proof.md
 | C backend | Yes | Yes | Yes (supported core) |
 | LLVM backend | Yes | Partial | Partial (supported core) |
 | x86_64 native backend | Yes | Partial | Yes (99-example C equivalence subset; scalars, strings, option/result with `?`, functions ≤4 params, recursion, loops, branches) |
-| OpenQASM 3.0 emitter | Yes | Yes | Partial (Bell circuit) |
+| OpenQASM 3.0 emitter | Yes | Yes | Partial (Bell circuit; `loc build --target qasm3`) |
 | WASM backend | Yes | Yes (core) | Yes (direct wasm32 binary; validated + run under WASI; scalars, loops, branches, calls, print; arrays/closures/quantum rejected) |
 | ARM64 scalar emission | Partial | Scalar emission only | Yes (instruction patterns; clang `-c` where target available; no QEMU/cross-linker; rejects arrays/floats/quantum; not runnable) |
 | RISC-V scalar emission | Partial | Scalar emission only | Yes (instruction patterns; clang `-c` where target available; no QEMU/cross-linker; rejects arrays/floats/quantum; not runnable) |
 | PowerPC64 native emission | Partial | Scalar emission only | Yes (verify-powerpc.py; 38 checks; no PowerPC toolchain/QEMU; verified instruction patterns) |
-| Package manager (lopm) | Yes | Partial | Yes (local; remote registry no) |
+| Package manager (lopm) | Yes | Partial | Yes (local + HTTP registry; reference server in `impl/loregistry`) |
 | LSP (lolsp) | Yes | Partial | Yes (end-to-end tested) |
 | Runtime (GC, alloc) | Yes | Partial | No |
-| Pons framework | Yes (design) | Partial | No |
+| Pons framework | Yes (design) | Partial | Partial (modules type-check; request parsing and response serialization tested, plus a runnable single-file server over std.net sockets) |
 | Multi-word keywords | Yes | Yes | Yes |
 | INDENT/DEDENT tokens | Yes | Yes | Yes |
 | `#lingua:` case-insensitive | Yes | Yes | Yes |
-| Pattern matching (match) | Yes | Yes | Yes (literal patterns, `_`, or-patterns; tuple/struct/enum patterns not implemented) |
-| Closures / lambdas | Yes | Yes | Yes (non-escaping, lowered to `__closure_N` direct calls; no escaping/higher-order) |
-| Async / await / spawn | Yes | Yes | Yes (real OS threads; spawn creates OS thread via spawn_thread, await/join waits via join_thread; no scheduling or 'static/Send checks in spec-0.1) |
+| Pattern matching (match) | Yes | Yes | Yes (literal patterns, `_`, bindings, or-patterns, struct patterns, tuple patterns, and enum patterns) |
+| Generics (TYPE-018/019) | Partial | Partial | Generic functions with type parameters and bounds; explicit type arguments at call sites (`foo::<T>(args)`); generic inference from arguments; monomorphization in C backend. Explicit type argument substitution in LIR for direct calls; `var x = foo::<T>(args)` without annotation shows unresolved generic in LIR (minor edge case). |
+| Closures / lambdas | Yes | Partial | Non-capturing lambdas are first-class function values (TYPE-017); move-capturing closures are heap environments with tagged pointers and can escape (C and x86_64); borrowed-capture closures remain non-escaping with `__closure_N` direct calls |
+| Async / await / spawn | Yes | Yes | Yes (real OS threads; spawn creates OS thread via spawn_thread, await/join waits via join_thread; no scheduling; spawn closures are checked for 'static and Send captures, E0301/E0302) |
 | `#version` directive | Planned | No | No |
 
 ## Language packs
@@ -74,14 +75,15 @@ Notes:
 |---|---:|---|---:|
 | `conv` | 37 | `mem` | 8 |
 | `gram` | 22 | `lir` | 5 |
-| `lex` | 19 | `eff` | 5 |
+| `lex` | 19 | `eff` | 9 |
 | `type` | 9 | `tool` | 2 |
 | `back` | 1 | `comp` | 1 |
 | `gov` | 1 | `ldb` | 2 |
-| `sec` | 2 | `std` | 2 |
+| `sec` | 2 | `std` | 3 |
 
-- **116** conformance tests, all passing.
-- **30** negative tests, all correctly rejected:
+- **122** conformance tests, all passing (121 in the prefix directories above
+  plus `031_reborrow_after_block.lo` at the `conformance/` root).
+- **41** negative tests, all correctly rejected:
   `001_type_mismatch`, `002_undefined_var`, `003_missing_colon`,
   `004_bad_indent`, `005_type_mismatch`, `006_borrow_conflict`,
   `007_return_local_ref`, `008_return_mut_local_ref`,
@@ -98,32 +100,36 @@ Notes:
   `032_implicit_capture_conflict`, `033_implicit_capture_mut`,
   `034_move_is_global`, `035_two_shared_captures_assign`,
   `036_conservative_mutation_shadow`,
-  `038_field_assign_borrowed`.
-- **Total: 153 / 153.**
+  `038_field_assign_borrowed`, `039_spawn_non_static`, `040_spawn_non_send`,
+  `041_escaping_closure_ref`, `042_call_arity`, `043_call_arg_type`.
+- **Total: 163 / 163.**
 
 ## Toolchain
 
 | Component | Status |
 |---|---|
 | loc (compiler) | ✅ Functional (check, run, build, emit-lir, dump-ast) |
-| lotest (test runner) | ✅ Functional (153 tests) |
+| lotest (test runner) | ✅ Functional (163 tests) |
 | lofmt (formatter) | ⚠️ Safe formatting + `--check` + `--ast` (re-parse verify); leading indentation preserved |
 | lodoc (doc generator) | ✅ Implemented (LEX-084 + LEX-085; `///` + `/** */`; fn/struct/enum/interface/impl; Markdown; `--output`; `--preserve-bidi`; BOM-free UTF-8; e2e tested) |
 | lopm (package manager) | ⚠️ Implemented subset (init/check/list/version/publish/install/keygen/verify; local packaging + vendor + Ed25519 signing; HTTP registry client; end-to-end tested) |
+| loregistry (reference registry) | ✅ Implemented (HTTP `GET`/`PUT /packages/{name}/{version}`, `X-LOPM-Signature`, `/index.json`, `latest`, optional bearer token; unit tests + `lopm publish`→`install` e2e) |
+| loc-wasm / playground | ✅ Implemented (front-end in `wasm32-unknown-unknown`; parity-tested against native `loc` on all examples and negative tests; compiled programs run in a Web Worker with a minimal WASI shim) |
 | lolsp (language server) | ⚠️ Implemented subset (diagnostics; completion; hover; definition; formatting; rename + prepareRename; end-to-end tested) |
-| runtime | ⚠️ Partial (panic handler, alloc/dealloc tracked by a mark-and-sweep GC heap with exported `lo_gc_collect`/`lo_gc_mark`, threading via FFI; generated code does not yet emit root marking) |
+| runtime | ⚠️ Partial (panic handler, one mark-and-sweep GC shared by the Rust runtime and all code generators via `stdlib/core/gc_kernels.c`, with conservative root marking and precise pointer maps per RFC-0006; the C, LLVM and x86_64 backends register typed roots (arrays per element) and leaf string/I/O objects; closure environments use generated payload maps; global DB tables are roots while OS resources stay manually managed; collection is stop-the-world: the C backend parks spawned threads at safepoints with a bounded wait) |
 | C backend | ✅ Functional for supported core (x86_64 via clang) |
 | LLVM backend | ✅ Functional for supported core (via clang) |
 | x86_64 native backend | ✅ Functional for scalar subset (hello, fib, while, functions, variables, closure, borrow); rejects arrays/quantum with explicit error |
-| OpenQASM 3.0 emitter | ✅ Separate `qasm3` tool (Bell verified) |
-| WASM backend | ✅ Functional for the supported core (direct wasm32 binary; WASI-verified) |
-| ARM64 + RISC-V | ✅ Scalar emission (not runnable; no QEMU/cross-linker; verified instruction patterns + clang `-c`; `backend-arm64.yml` + `backend-riscv.yml`; `Validate ARM64 + RISC-V emission` in `ci.yml`) |
-| PowerPC64 native emission | ✅ Scalar emission (not runnable; no PowerPC toolchain; verified instruction patterns; `backend-powerpc.yml` manual) |
+| OpenQASM 3.0 emitter | ✅ `loc build --target qasm3` (Bell verified) |
+| WASM backend | ✅ Functional for the supported core (`loc build --target wasm32`; WASI-verified) |
+| ARM64 + RISC-V | ✅ Scalar emission through `loc build --target arm64/riscv64` (not runnable; no QEMU/cross-linker; verified instruction patterns + clang `-c`; `backend-arm64.yml` + `backend-riscv.yml`) |
+| PowerPC64 native emission | ✅ Scalar emission through `loc build --target powerpc64` (not runnable; no PowerPC toolchain; verified instruction patterns; `backend-powerpc.yml` manual) |
+| photonic netlist | ✅ Format + parser/validator + dual-rail mapping/unitary check (RFC-0009 milestones 1-2; no hardware execution) |
 | FFI (extern function) | ⚠️ Partial (declarations parsed/emitted; linking depends on symbols) |
 | linguadb | ⚠️ Implemented subset (embedded persistent tables; WHERE; per-process ACID tx; atomic rename; no client-server / full SQL) |
-| stdlib | ⚠️ Partial (core, io, string as compiler builtins, db, quantum) |
+| stdlib | ⚠️ Partial (core, io, string as compiler builtins, db, quantum, profile, net; string-keyed Map runtime in the C backend) |
 | security | ✅ Capability checking + standalone checker (SPEC-11; opt-in `--sandbox`; `lopm.toml` + CLI grants); no OS-level syscall sandbox; package signing is an opt-in lopm extension (Ed25519) |
-| LLM engine | Prototype (char-level bigram, file I/O, generation) — **not** a real transformer LLM |
+| LLM engine | ✅ Real trainable decoder-only transformer in `packages/llm` (`transformer.c`: attention, LayerNorm, GELU, backprop, AdamW, sampling, weight save/load, gradient-check self-test); legacy bigram model kept |
 | Hybrid quantum runtime | ✅ Functional (deterministic state-vector simulator in C/LLVM backends: alloc_qubit, H, CNOT, measure; measurement = most probable outcome, reproducible) |
 
 ## Known issues
@@ -148,12 +154,14 @@ Notes:
    and rejects common mojibake signatures in sources, language packs, and
    public Markdown/HTML documents.
 5. **Effects enforced** at type-check time: undeclared effects rejected (E0501), effect mismatch on assignment rejected (E0101). Quantum blocks require [QUANTUM]; `read_file`/`write_file` require [FILESYSTEM] (SPEC-05 EFF-007, SPEC-06 STD-003); `print` requires [IO] but is capability-gated only in `--sandbox` mode (E0401_missing_capability).
-6. **Async/await/spawn use real OS threads.** `spawn(closure)` creates an OS thread running the closure concurrently (via `spawn_thread`); `await`/`join()` waits via `join_thread` and returns its result. `async` auto-carries `[IO]`; `await` requires async (E0201). No scheduling, `'static`/Send checks, or async I/O suspension in spec-0.1.
-7. **21 language packs** have translated keywords only.
+6. **Async/await/spawn use real OS threads.** `spawn(closure)` creates an OS thread running the closure concurrently (via `spawn_thread`); `await`/`join()` waits via `join_thread` and returns its result. `async` auto-carries `[IO]`; `await` requires async (E0201). Spawn closures are checked for `'static` captures (E0301_non_static_spawn) and Send captures (E0302_non_send_spawn); there is no scheduler or async I/O suspension.
+7. **21 language packs** have translated keywords only. Romanian additionally ships an `errors.json` catalog that localizes compiler diagnostics; packs without one fall back to English messages.
 8. **Type checker, canonical AST, and LIR** remain partial.
-9. **`lopm test`, lolsp code-action refactors, and a hosted package registry** are not implemented (lopm has an HTTP registry client and opt-in Ed25519 package signing; there is no registry server).
-10. **QASM is not integrated into `loc build`.** `--backend qasm3` currently
-    selects the C backend; use the `qasm3` tool on `emit-lir` output.
+9. **`lopm test`, lolsp code-action refactors, and a hosted public registry**
+   are not implemented. `impl/loregistry` is a reference HTTP registry
+   (publish/install end-to-end tested), but it is not deployed publicly.
+10. **QASM integration — resolved.** `loc build --target qasm3` emits
+    OpenQASM 3.0 text. The `qasm3` tool remains available for LIR input.
 11. **No byte-identical machine-code guarantee.** Only normalized LIR structure
     and supported-core behavior are verified. Cross-language claims are
     structural AST/LIR parity, not byte-identical machine code.

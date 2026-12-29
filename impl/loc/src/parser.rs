@@ -397,7 +397,7 @@ impl Parser {
         loop {
             let part = match self.advance() {
                 Token::Ident(s) => s,
-                Token::Keyword(s) => s,
+                Token::Keyword(s) => keyword_ident(&s),
                 t => return Err(LocError::Internal(format!("expected import path part, got {:?}", t))),
             };
             path_parts.push(part);
@@ -814,6 +814,43 @@ impl Parser {
                     let v = self.parse_type()?;
                     self.expect(&Token::Gt)?;
                     Ok(Type::Map(Box::new(k), Box::new(v)))
+                }
+                // TYPE-017: function<(T1, ..., Tn)> returns U
+                "KW_FUNCTION" => {
+                    self.expect(&Token::Lt)?;
+                    let mut params = Vec::new();
+                    if matches!(self.peek(), Token::LParen) {
+                        self.advance();
+                        if !matches!(self.peek(), Token::RParen) {
+                            loop {
+                                params.push(self.parse_type()?);
+                                if matches!(self.peek(), Token::Comma) {
+                                    self.advance();
+                                } else {
+                                    break;
+                                }
+                            }
+                        }
+                        self.expect(&Token::RParen)?;
+                    } else if !matches!(self.peek(), Token::Gt) {
+                        // Tolerate the bare list form function<T1, T2>.
+                        loop {
+                            params.push(self.parse_type()?);
+                            if matches!(self.peek(), Token::Comma) {
+                                self.advance();
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                    self.expect(&Token::Gt)?;
+                    let ret = if matches!(self.peek(), Token::Keyword(k) if k == "KW_RETURNS") {
+                        self.advance();
+                        self.parse_type()?
+                    } else {
+                        Type::Unit
+                    };
+                    Ok(Type::Function(params, Box::new(ret), Vec::new()))
                 }
                 other => Ok(Type::Path(other.to_string())),
             },
@@ -1257,6 +1294,53 @@ impl Parser {
                 self.expect(&Token::RBrace)?;
                 Ok(Pattern::Struct { name: s, fields })
             }
+            // Enum variant pattern: EnumName::VariantName { field: p1, ... } or EnumName::VariantName(p1, p2)
+            Token::Ident(enum_name) if matches!(self.peek(), Token::ColonColon) => {
+                self.advance(); // consume ::
+                let variant = match self.advance() {
+                    Token::Ident(s) => s,
+                    Token::Keyword(s) => s,
+                    t => return Err(LocError::Internal(format!("expected variant name, got {:?}", t))),
+                };
+                if matches!(self.peek(), Token::LBrace) {
+                    self.advance(); // consume {
+                    let mut fields = Vec::new();
+                    while !matches!(self.peek(), Token::RBrace) {
+                        let field_name = match self.advance() {
+                            Token::Ident(n) => n,
+                            t => return Err(LocError::Internal(format!("expected field name, got {:?}", t))),
+                        };
+                        self.expect(&Token::Colon)?;
+                        let field_pattern = self.parse_pattern()?;
+                        fields.push((field_name, field_pattern));
+                        if matches!(self.peek(), Token::Comma) {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                    self.expect(&Token::RBrace)?;
+                    Ok(Pattern::Enum { name: enum_name, variant, fields })
+                } else if matches!(self.peek(), Token::LParen) {
+                    self.advance(); // consume (
+                    let mut fields = Vec::new();
+                    if !matches!(self.peek(), Token::RParen) {
+                        loop {
+                            fields.push(("".to_string(), self.parse_pattern()?));
+                            if matches!(self.peek(), Token::Comma) {
+                                self.advance();
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                    self.expect(&Token::RParen)?;
+                    Ok(Pattern::Enum { name: enum_name, variant, fields })
+                } else {
+                    // Unit variant: Enum::Variant with no arguments
+                    Ok(Pattern::Enum { name: enum_name, variant, fields: vec![] })
+                }
+            }
             Token::Ident(s) => Ok(Pattern::Ident(s)),
             // Tuple pattern: (p1, p2, ...)
             Token::LParen => {
@@ -1313,7 +1397,7 @@ impl Parser {
             Token::Ident(_) | Token::Int(_,_) | Token::Float(_,_) | Token::Str(_) |
             Token::Char(_) | Token::Byte(_) | Token::Keyword(_) | Token::LParen |
             Token::LBracket | Token::LBrace | Token::Not | Token::Minus | Token::Tilde |
-            Token::BitAnd
+            Token::BitAnd | Token::BitOr
         )
     }
 
@@ -1528,6 +1612,17 @@ impl Parser {
                     self.advance(); // consume '|'
                     return self.parse_closure(true);
                 }
+                if matches!(self.peek(), Token::OrOr) {
+                    self.advance(); // consume '||'
+                    let body = self.parse_block()?;
+                    return Ok(Expr::Closure {
+                        capture_mode: CaptureMode::Move,
+                        params: Vec::new(),
+                        captured_vars: Vec::new(),
+                        body,
+                        span: Span::default(),
+                    });
+                }
                 // Not a closure: restore and let 'move' be parsed as identifier
                 self.pos = saved;
                 self.parse_postfix()
@@ -1648,24 +1743,95 @@ impl Parser {
 
     fn parse_postfix(&mut self) -> LocResult<Expr> {
         let mut expr = self.parse_primary()?;
+        let mut pending_type_args: Vec<Type> = Vec::new();
         loop {
             match self.peek() {
                 Token::Dot => {
                     self.advance();
                     let field = match self.advance() {
                         Token::Ident(s) => s,
+                        // Method names may be keywords (e.g. m.insert).
+                        Token::Keyword(slot) => keyword_ident(&slot),
                         t => return Err(LocError::Internal(format!("expected field name, got {:?}", t))),
                     };
                     expr = Expr::FieldAccess { object: Box::new(expr), field, span: Span::default() };
                 }
                 Token::ColonColon => {
-                    self.advance();
+                    self.advance(); // consume ::
+                    // Type arguments: foo::<T, U>(args)
+                    if matches!(self.peek(), Token::Lt) {
+                        self.advance(); // consume <
+                        while !matches!(self.peek(), Token::Gt) {
+                            pending_type_args.push(self.parse_type()?);
+                            if matches!(self.peek(), Token::Comma) {
+                                self.advance();
+                            } else {
+                                break;
+                            }
+                        }
+                        self.expect(&Token::Gt)?; // consume >
+                        continue; // continue loop to handle (args)
+                    }
                     let part = match self.advance() {
                         Token::Ident(s) => s,
                         Token::Keyword(s) => s,
                         t => return Err(LocError::Internal(format!("expected path part, got {:?}", t))),
                     };
-                    expr = Expr::FieldAccess { object: Box::new(expr), field: part, span: Span::default() };
+                    // Enum literal: Enum::Variant { field: value } or Enum::Variant(arg1, arg2)
+                    if matches!(self.peek(), Token::LBrace | Token::LParen) {
+                        let path = if let Expr::Ident(name, _) = &expr {
+                            name.clone()
+                        } else {
+                            String::new()
+                        };
+                        if matches!(self.peek(), Token::LBrace) {
+                            // Enum variant with named fields: Enum::Variant { f1: e1, f2: e2 }
+                            self.advance(); // skip {
+                            let mut fields = Vec::new();
+                            if !matches!(self.peek(), Token::RBrace) {
+                                loop {
+                                    let field_name = match self.advance() {
+                                        Token::Ident(s) => s,
+                                        t => return Err(LocError::Internal(format!("expected field name, got {:?}", t))),
+                                    };
+                                    self.expect(&Token::Colon)?;
+                                    let value = self.parse_expr()?;
+                                    fields.push((field_name, value));
+                                    if matches!(self.peek(), Token::Comma) {
+                                        self.advance();
+                                    } else {
+                                        break;
+                                    }
+                                }
+                            }
+                            self.expect(&Token::RBrace)?;
+                            expr = Expr::EnumLit { path, variant: part, args: fields.into_iter().map(|(_, v)| v).collect(), span: Span::default() };
+                        } else {
+                            // Enum variant with positional args: Enum::Variant(e1, e2)
+                            self.advance(); // skip (
+                            let mut args = Vec::new();
+                            if !matches!(self.peek(), Token::RParen) {
+                                loop {
+                                    args.push(self.parse_expr()?);
+                                    if matches!(self.peek(), Token::Comma) {
+                                        self.advance();
+                                    } else {
+                                        break;
+                                    }
+                                }
+                            }
+                            self.expect(&Token::RParen)?;
+                            expr = Expr::EnumLit { path, variant: part, args, span: Span::default() };
+                        }
+                    } else {
+                        // Unit variant: Enum::Variant with no arguments
+                        let path = if let Expr::Ident(name, _) = &expr {
+                            name.clone()
+                        } else {
+                            String::new()
+                        };
+                        expr = Expr::EnumLit { path, variant: part, args: vec![], span: Span::default() };
+                    }
                 }
                 Token::LParen => {
                     self.advance();
@@ -1681,7 +1847,8 @@ impl Parser {
                         }
                     }
                     self.expect(&Token::RParen)?;
-                    expr = Expr::Call { callee: Box::new(expr), args, span: Span::default() };
+                    let call_type_args = std::mem::take(&mut pending_type_args);
+                    expr = Expr::Call { callee: Box::new(expr), args, type_args: call_type_args, span: Span::default() };
                 }
                 // Macro invocation suffix: `name!(args)`
                 Token::Not => {
@@ -1707,6 +1874,7 @@ impl Parser {
                         expr = Expr::Call {
                             callee: Box::new(Expr::Ident(format!("{}!", name), Span::default())),
                             args,
+                            type_args: vec![],
                             span: Span::default(),
                         };
                     } else {
@@ -1905,6 +2073,7 @@ fn contains_try(expr: &Expr) -> bool {
         Expr::FieldAccess { object, .. } => contains_try(object),
         Expr::Index { object, index, .. } => contains_try(object) || contains_try(index),
         Expr::StructLit { fields, .. } => fields.iter().any(|(_, e)| contains_try(e)),
+        Expr::EnumLit { args, .. } => args.iter().any(contains_try),
         Expr::ArrayLit { elements, .. }
         | Expr::VecLit { elements, .. }
         | Expr::TupleLit { elements, .. } => elements.iter().any(contains_try),

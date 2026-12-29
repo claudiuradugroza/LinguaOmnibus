@@ -1,11 +1,14 @@
 pub mod capabilities;
 pub mod ast;
 pub mod backend;
+pub mod canonical;
 pub mod error;
 pub mod langpack;
 pub mod macros;
+pub mod modules;
 pub mod lexer;
 pub mod lir;
+pub mod localize;
 pub mod parser;
 pub mod type_checker;
 pub mod modules;

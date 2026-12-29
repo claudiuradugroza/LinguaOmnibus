@@ -45,6 +45,7 @@ pub fn run() {
         .manage(AppState::discover())
         .invoke_handler(tauri::generate_handler![
             commands::toolchain_status,
+            commands::llm::explain,
             commands::loc::loc_check,
             commands::loc::loc_run,
             commands::loc::loc_dump_ast,

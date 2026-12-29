@@ -1,0 +1,39 @@
+#lingua: EN
+// A real pons application: routing with path parameters, middleware,
+// sessions and JSON, served by the package's own App/listen over TCP.
+//
+// Run: loc run packages/pons/examples/app/main.lo
+// Then: curl http://127.0.0.1:8098/  (Cookie: pons.lang=ro for Romanian)
+
+import pons
+
+function index(req: Request) returns Response:
+    var lang = pons.session_get(req, "lang")
+    var res = pons.html("<h1>Hello from pons</h1>")
+    if lang == "ro" then:
+        res = pons.html("<h1>Salut de la pons</h1>")
+    res = pons.session_set(res, "seen", "1")
+    return res
+
+function about(req: Request) returns Response:
+    return pons.html("<h1>About pons</h1>")
+
+function hello(req: Request) returns Response:
+    var params = req.params
+    var name = params.get("name")
+    return pons.html(concat("<h1>Hello ", concat(pons.escape(name), "</h1>")))
+
+function api(req: Request) returns Response:
+    return pons.json(200, "{\"ok\": true}")
+
+function main() returns Unit with [IO, Network]:
+    var app = pons.new_app()
+    app = pons.use_middleware(app, pons.with_logging)
+    var decorated = pons.with_header(index, "X-Pons", "app")
+    app = pons.get(app, "/", decorated)
+    app = pons.get(app, "/about", about)
+    app = pons.get(app, "/despre", about)
+    app = pons.get(app, "/hello/{name}", hello)
+    app = pons.get(app, "/api", api)
+    pons.listen_n(app, 8098, 5)
+    return ()

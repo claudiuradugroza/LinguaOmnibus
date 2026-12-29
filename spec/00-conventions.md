@@ -148,6 +148,8 @@ CONV-060. A language pack is the only mechanism by which a natural language beco
 
     version field inside keywords.json, matching CONV-032
 
+    errors.json (optional; localized human-facing messages, see CONV-065)
+
 CONV-061. Adding a new language pack MUST NOT require changes to loc or any other tool. If a language cannot be expressed by the current pack schema, the correct response is a new RFC proposing an extension to appendix/langpack-schema.json, not a compiler patch. This rule is the operational meaning of Principle 13.
 
 CONV-062. A language pack MUST NOT introduce a keyword that aliases a keyword from another pack in a way that makes auto-detection ambiguous, unless the pack explicitly declares "requires_explicit_lingua_directive": true in its keywords.json.
@@ -157,6 +159,8 @@ CONV-063. Every language pack MUST include at least the following 40 keyword slo
 KW_FUNCTION, KW_RETURN, KW_VAR, KW_CONST, KW_IF, KW_ELSE, KW_WHILE, KW_FOR, KW_IN, KW_BREAK, KW_CONTINUE, KW_MATCH, KW_STRUCT, KW_ENUM, KW_INTERFACE, KW_IMPL, KW_IMPORT, KW_EXPORT, KW_TRUE, KW_FALSE, KW_NULL, KW_AND, KW_OR, KW_NOT, KW_QUANTUM, KW_QUBIT, KW_MEASURE, KW_EFFECT, KW_WITH, KW_TRY, KW_CATCH, KW_RESULT, KW_OPTION, KW_ASYNC, KW_AWAIT, KW_SPAWN, KW_DB, KW_SELECT, KW_INSERT, KW_UPDATE.
 
 CONV-064. A language pack MAY add additional keyword slots, but their identifiers MUST match the pattern KW_X_{NAME} and MUST be declared in grammar-notes.md with a link to the RFC that introduced them.
+
+CONV-065. Human-facing error messages MAY be localized through `langpacks/{iso}/errors.json`: a JSON object with `iso` and `messages`, mapping a stable error code (SPEC-05) to a template. The error code and the normative English text MUST NOT change with the language; a missing template falls back to English. Templates MAY reference the parameters the error exposes (`{binding}`, `{offset}`, `{line}`, …).
 
 ### 2.8 Unicode baseline
 

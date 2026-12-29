@@ -1,28 +1,53 @@
 #lingua: EN
-// i18n.lo — translation catalog + t()
+// i18n.lo - translation catalog
 //
 // Part of pons (RFC-0002).
 // Spec target: spec-0.1
-// Dependencies: none
+// Dependencies: json.lo
 //
 // See: rfcs/0002-pons-web-framework.md §4.5
 
-// ─────────────────────────────────────────────────────────────
-// Public functions
-// ─────────────────────────────────────────────────────────────
+/// A translation catalog for one language.
+pub struct I18n:
+    lang: String
+    messages: Map<String, String>
 
-/// Translate a message key to the active locale.
-pub function t(key: String) returns String:
-    return key
+/// Create an empty catalog.
+pub function new_i18n(lang: String) returns I18n:
+    var messages = Map::new()
+    return I18n { lang: lang, messages: messages }
 
-/// Set the active language.
-pub function set_lang(code: String) returns Unit:
-    return ()
+/// Change the active language of a catalog.
+pub function set_lang(catalog: I18n, code: String) returns I18n:
+    catalog.lang = code
+    return catalog
 
 /// Get the active language.
-pub function get_lang() returns String:
-    return "en"
+pub function get_lang(catalog: I18n) returns String:
+    return catalog.lang
 
-/// Load a locale catalog.
-pub function load_locale(lang: String) returns String:
-    return lang
+/// Add one message. Returns the catalog (structs are passed by value).
+pub function add_message(catalog: I18n, key: String, value: String) returns I18n:
+    var messages = catalog.messages
+    messages.insert(key, value)
+    return catalog
+
+/// Load messages from a flat JSON object (`{"key": "value"}`).
+pub function load_messages(catalog: I18n, text: String) returns I18n:
+    var parsed = parse_flat(text)
+    var index = 0
+    while index < parsed.len():
+        var key = parsed.key_at(index)
+        var value = parsed.get(key)
+        var messages = catalog.messages
+        messages.insert(key, value)
+        index = index + 1
+    return catalog
+
+/// Translate a key, falling back to the key itself.
+pub function translate(catalog: I18n, key: String) returns String:
+    var messages = catalog.messages
+    var value = messages.get(key)
+    if len(value) == 0 then:
+        return key
+    return value

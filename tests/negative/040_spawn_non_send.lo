@@ -1,0 +1,12 @@
+# negative: spawn moves a qubit across threads - E0302_non_send_spawn
+#lingua: EN
+
+function main() returns Unit with [QUANTUM]:
+    quantum:
+        var q = alloc_qubit()
+        var handle = spawn(move || {
+            var r = measure(q)
+            return r
+        })
+        handle.join()
+    return ()

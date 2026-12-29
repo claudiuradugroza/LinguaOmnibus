@@ -88,3 +88,11 @@ export interface ToolchainStatus {
   lotestAvailable: boolean;
   pythonAvailable: boolean;
 }
+
+export interface ExplanationResult {
+  topic: string;
+  body: string;
+  level: "beginner" | "intermediate" | "advanced";
+  citations: string[];
+  provider: string;
+}

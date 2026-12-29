@@ -12,6 +12,7 @@ import type {
   ParityResult,
   TestStatusResult,
   ToolchainStatus,
+  ExplanationResult,
 } from "./types";
 
 export const isTauri = (): boolean =>
@@ -101,12 +102,12 @@ export function locEmitLir(source: string, language: string): Promise<string> {
 
 export function lotestRun(): Promise<TestStatusResult> {
   return call("lotest_run", {}, () => ({
-    total: 153,
-    passed: 153,
+    total: 163,
+    passed: 163,
     failed: 0,
     byCategory: {
-      conformance: { passed: 117, total: 117 },
-      negative: { passed: 36, total: 36 },
+      conformance: { passed: 122, total: 122 },
+      negative: { passed: 41, total: 41 },
     },
   }));
 }
@@ -152,4 +153,19 @@ export function keywordCollisions(): Promise<Collision[]> {
   return call("keyword_collisions", {}, () => [
     { pack: "es", keyword: "y", note: "KW_AND also appears in the common-identifier list" },
   ]);
+}
+
+export function explainTopic(
+  topic: string,
+  level: string,
+  source: string,
+  diagnostics: string[],
+): Promise<ExplanationResult> {
+  return call("explain", { topic, level, source, diagnostics }, () => ({
+    topic,
+    body: "LLM explanations are only available in the desktop shell.",
+    level: level as ExplanationResult["level"],
+    citations: ["docs/proof.md"],
+    provider: "unavailable",
+  }));
 }

@@ -77,6 +77,7 @@ export const componentSchemas = {
     body: z.string(), // may come from the LLM, but always validated
     level: z.enum(["beginner", "intermediate", "advanced"]),
     citations: z.array(z.string()).optional(), // references to docs/proof.md
+    provider: z.string().optional(), // e.g. ollama:qwen3.5:4b
   }),
 } as const;
 

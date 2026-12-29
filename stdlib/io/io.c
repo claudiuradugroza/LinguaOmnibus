@@ -301,6 +301,12 @@ int file_size(const char* path) {
 #include <stdio.h>
 #include <stdint.h>
 #ifndef _WIN32
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE
+#endif
 #include <unistd.h>
 #include <time.h>
 #endif

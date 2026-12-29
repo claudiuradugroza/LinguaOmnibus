@@ -7,6 +7,11 @@ pub struct Span {
     pub column: usize,
 }
 
+/// Canonical identifier for a keyword slot (`KW_DB` -> "db").
+pub fn keyword_ident(slot: &str) -> String {
+    slot.strip_prefix("KW_").unwrap_or(slot).to_lowercase()
+}
+
 /// A .lo source file.
 #[derive(Debug, Clone)]
 pub struct File {
@@ -237,6 +242,7 @@ pub enum Pattern {
     Literal(Literal),
     Tuple(Vec<Pattern>),
     Struct { name: String, fields: Vec<(String, Pattern)> },
+    Enum { name: String, variant: String, fields: Vec<(String, Pattern)> },
     Or(Box<Pattern>, Box<Pattern>),
 }
 
@@ -250,11 +256,15 @@ pub enum Expr {
     /// Borrow: &expr (shared) or &mut expr (mutable) — SPEC-04 MEM-010/011
     Borrow { mutable: bool, operand: Box<Expr>, span: Span },
     Assign { target: Box<Expr>, value: Box<Expr>, span: Span },
-    Call { callee: Box<Expr>, args: Vec<Expr>, span: Span },
+    Call { callee: Box<Expr>, args: Vec<Expr>, type_args: Vec<Type>, span: Span },
     MethodCall { object: Box<Expr>, method: String, args: Vec<Expr>, span: Span },
     FieldAccess { object: Box<Expr>, field: String, span: Span },
     Index { object: Box<Expr>, index: Box<Expr>, span: Span },
     StructLit { path: String, fields: Vec<(String, Expr)>, span: Span },
+    /// Enum variant literal: `VariantName { field: expr, ... }` or `VariantName(arg1, arg2)`.
+    /// The `path` is the enum type name; `variant` is the variant name; `args` are
+    /// the payload expressions (empty for unit variants).
+    EnumLit { path: String, variant: String, args: Vec<Expr>, span: Span },
     ArrayLit { elements: Vec<Expr>, span: Span },
     VecLit { elements: Vec<Expr>, span: Span },
     TupleLit { elements: Vec<Expr>, span: Span },
@@ -375,6 +385,9 @@ pub enum Type {
     // SIMD vector types
     VecF32x4, VecF32x8, VecF64x2, VecI32x4, VecI32x8, VecI64x2,
     Bool, Char, Byte, Unit,
+    /// No type information yet (unresolved call in a partial compilation).
+    /// Compatible with anything; never emitted to LIR.
+    Unknown,
     String,
     Qubit, QReg, QCircuit, QState,
     Option(Box<Type>),
@@ -382,7 +395,7 @@ pub enum Type {
     Map(Box<Type>, Box<Type>),
     Array(Box<Type>),
     Tuple(Vec<Type>),
-    Function(Vec<Type>, Box<Type>),
+    Function(Vec<Type>, Box<Type>, Vec<Effect>),
     Path(String),
     Generic(String),
     /// Shared reference &T (SPEC-04 MEM-010)
@@ -407,8 +420,9 @@ impl Type {
             Type::Option(_) | Type::Result(_, _) | Type::Map(_, _) | Type::Array(_) | Type::Generic(_) | Type::Path(_) => true,
             Type::Ref(_) | Type::MutRef(_) => true,
             Type::Tuple(ts) => ts.iter().all(|t| t.is_copy()),
-            Type::Function(_, _) => true,
+            Type::Function(_, _, _) => true,
             Type::Path(_) => true, // conservative: user types assumed Copy unless derived otherwise
+            Type::Unknown => true,
             Type::JoinHandle(_) => false, // JoinHandle is a unique thread handle — not Copy
         }
     }
@@ -436,12 +450,13 @@ impl Type {
             Type::Map(k, v) => format!("map<{}, {}>", k.lir_name(), v.lir_name()),
             Type::Array(t) => format!("[{}]", t.lir_name()),
             Type::Tuple(ts) => format!("({})", ts.iter().map(|t| t.lir_name()).collect::<Vec<_>>().join(", ")),
-            Type::Function(args, ret) => format!("fn({}) -> {}", args.iter().map(|a| a.lir_name()).collect::<Vec<_>>().join(", "), ret.lir_name()),
+            Type::Function(args, ret, _effects) => format!("fn({}) -> {}", args.iter().map(|a| a.lir_name()).collect::<Vec<_>>().join(", "), ret.lir_name()),
             Type::Path(p) => p.clone(),
             Type::Generic(g) => g.clone(),
             Type::Ref(t) => format!("&{}", t.lir_name()),
             Type::MutRef(t) => format!("&mut {}", t.lir_name()),
             Type::JoinHandle(t) => format!("joinhandle<{}>", t.lir_name()),
+            Type::Unknown => "unknown".into(),
         }
     }
 }

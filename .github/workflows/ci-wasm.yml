@@ -1,0 +1,34 @@
+name: CI WASM
+
+# WASM backend validation on a separate runner. Compiles wasm32 modules with
+# the experimental wasm emitter, validates them with WebAssembly.validate and
+# runs them under WASI via node. No architecture-specific runner required.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build loc and wasm emitter
+        run: |
+          cargo build --release --manifest-path impl/loc/Cargo.toml
+          cargo build --release --manifest-path impl/wasm/Cargo.toml
+
+      - name: Validate WASM backend
+        run: python3 ci/verify-wasm.py

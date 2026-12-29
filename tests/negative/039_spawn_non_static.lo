@@ -1,0 +1,11 @@
+# negative: spawn captures a stack local by reference - E0301_non_static_spawn
+#lingua: EN
+
+function main() returns Unit:
+    var x = 1
+    var handle = spawn(|| {
+        print(x)
+        return ()
+    })
+    handle.join()
+    return ()

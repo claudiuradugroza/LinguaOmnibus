@@ -1,0 +1,17 @@
+# conformance/eff/035/escaping_closure.lo
+# covers: TYPE-017, escaping closures that own their captures
+#lingua: EN
+
+function make(offset: int32) returns function<(int32)> returns int32:
+    return move |x: int32| x + offset
+
+function apply(f: function<(int32)> returns int32, x: int32) returns int32:
+    return f(x)
+
+function main() returns Unit:
+    var f = make(10)
+    print(f(5))
+    print(apply(f, 7))
+    var g = |x: int32| x * 2
+    print(g(4))
+    return ()

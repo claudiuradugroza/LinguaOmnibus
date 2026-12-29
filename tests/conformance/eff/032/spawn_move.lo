@@ -1,0 +1,12 @@
+# conformance/eff/032/spawn_move.lo
+# covers: EFF-031, EFF-032 - moving a Send value into spawn is accepted
+#lingua: EN
+
+function main() returns Unit:
+    var x = 7
+    var handle = spawn(move || {
+        print(x)
+        return ()
+    })
+    handle.join()
+    return ()

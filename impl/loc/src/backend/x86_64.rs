@@ -42,12 +42,19 @@ enum XTy {
     Byte,
     Unit,
     Ptr,
+    /// GC-managed pointer stored in an i64 slot (boxed option/result, env).
+    Box,
     Unknown,
 }
 
 impl XTy {
     fn from_lir(raw: &str) -> XTy {
         let t = raw.trim();
+        if t.starts_with("fn(") {
+            // Function values are one machine word; treat them as scalars so
+            // an alloca gives a normal slot instead of an aggregate.
+            return XTy::Int;
+        }
         if t.starts_with('[') {
             return XTy::Ptr;
         }
@@ -63,7 +70,7 @@ impl XTy {
             "char" => XTy::Char,
             "byte" => XTy::Byte,
             "unit" | "void" => XTy::Unit,
-            t if t.starts_with("option<") || t.starts_with("result<") => XTy::Int,
+            t if t.starts_with("option<") || t.starts_with("result<") => XTy::Box,
             _ => XTy::Unknown,
         }
     }
@@ -105,6 +112,10 @@ struct FnState {
     next_slot: i32,
     /// Counter for unique labels created by the `try` lowering.
     try_counter: i32,
+    /// Counter for unique labels created by indirect-call dispatch.
+    call_counter: i32,
+    /// Counter for environment descriptor labels.
+    env_counter: i32,
 }
 
 impl FnState {
@@ -118,6 +129,8 @@ impl FnState {
             array_info: HashMap::new(),
             next_slot: -8,
             try_counter: 0,
+            call_counter: 0,
+            env_counter: 0,
         }
     }
 
@@ -205,6 +218,7 @@ impl X86_64Backend {
 
         let lines: Vec<&str> = lir_source.lines().collect();
         let mut strings: Vec<Vec<u8>> = Vec::new();
+        let mut env_maps: Vec<String> = Vec::new();
         let mut i = 0;
 
         while i < lines.len() {
@@ -249,6 +263,11 @@ impl X86_64Backend {
                 st.reg_ty.insert(norm(pname), ty.clone());
             }
 
+            // Register roots per slot once the body has been lowered (see
+            // frame_root_registrations); the insertion point is right here.
+            asm.push_str("    call lo_gc_root_begin\n");
+            let root_insert_at = asm.len();
+
             while i < lines.len() {
                 let instr = lines[i].trim();
                 i += 1;
@@ -263,10 +282,16 @@ impl X86_64Backend {
                     asm.push_str(&format!("{}:\n", label));
                     continue;
                 }
-                self.emit_instr(&mut asm, &mut st, instr, &mut strings, &info)?;
+                self.emit_instr(&mut asm, &mut st, instr, &mut strings, &mut env_maps, &info)?;
             }
 
+            // Typed root registration for every pointer-bearing slot (the
+            // prologue was already emitted, so splice it in after the begin).
+            let roots = frame_root_registrations(&st);
+            asm.insert_str(root_insert_at, &roots);
+
             // Fallback terminator for blocks that fall through.
+            asm.push_str("    call lo_gc_root_end\n");
             asm.push_str("    xor eax, eax\n");
             asm.push_str("    mov rsp, rbp\n");
             asm.push_str("    pop rbp\n");
@@ -291,6 +316,9 @@ impl X86_64Backend {
                 asm.push_str(&format!("    .byte {}\n", values.join(", ")));
             }
         }
+        for map in &env_maps {
+            asm.push_str(map);
+        }
 
         Ok(asm)
     }
@@ -301,6 +329,7 @@ impl X86_64Backend {
         st: &mut FnState,
         instr: &str,
         strings: &mut Vec<Vec<u8>>,
+        env_maps: &mut Vec<String>,
         info: &GenInfo,
     ) -> Result<(), BackendError> {
         if let Some((lhs_raw, rhs)) = instr.split_once(" = ") {
@@ -372,6 +401,63 @@ impl X86_64Backend {
                         mem(slot),
                         value as i64
                     ));
+                    st.reg_ty.insert(lhs, XTy::Int);
+                }
+                "alloc.env" => {
+                    // Environment record: n words; word 0 is the code pointer
+                    // and the mask marks capture words that may hold pointers.
+                    let rest = rest.trim();
+                    let mut parts = rest.split_whitespace();
+                    let n: i32 = parts.next().unwrap_or("0").parse().unwrap_or(0);
+                    let mask: u64 = parts.next().unwrap_or("0").parse().unwrap_or(0);
+                    st.env_counter += 1;
+                    let label = format!(".Lenv_map_{}_{}", st.asm_name, st.env_counter);
+                    let bits_label = format!("{}_bits", label);
+                    let words = n.max(0) as usize;
+                    let mut bytes = vec![0u8; ((words + 7) / 8).max(1)];
+                    for word in 0..words.min(64) {
+                        if mask & (1u64 << word) != 0 {
+                            bytes[word / 8] |= 1 << (word % 8);
+                        }
+                    }
+                    let byte_list = bytes
+                        .iter()
+                        .map(|byte| byte.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    env_maps.push(format!(
+                        ".align 8\n{label}:\n    .quad {words}\n    .quad {bits_label}\n{bits_label}:\n    .byte {byte_list}\n"
+                    ));
+                    let dst = st.alloc_slot(&lhs)?;
+                    asm.push_str(&format!("    mov {}, {}\n", ARG_REGS[0], n as i64 * 8));
+                    asm.push_str(&format!("    mov {}, 8\n", ARG_REGS[1]));
+                    asm.push_str(&format!("    lea {}, [rip + {}]\n", ARG_REGS[2], label));
+                    asm.push_str("    call lo_alloc_map\n");
+                    asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
+                    st.reg_ty.insert(lhs, XTy::Box);
+                }
+                "untag.env" => {
+                    let src = norm(rest.trim());
+                    let src_slot = st.slot(&src)?;
+                    let dst = st.alloc_slot(&lhs)?;
+                    asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(src_slot)));
+                    asm.push_str("    and rax, -2\n");
+                    asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
+                    st.reg_ty.insert(lhs, XTy::Box);
+                }
+                "const.fn" => {
+                    // TYPE-017: address of a named function.
+                    let fname = rest.trim();
+                    let callee = if fname == "main" {
+                        "main".to_string()
+                    } else if info.defined.contains(fname) {
+                        format!("lo_{}", self.sanitize(fname))
+                    } else {
+                        self.sanitize(fname)
+                    };
+                    let slot = st.alloc_slot(&lhs)?;
+                    asm.push_str(&format!("    lea rax, [rip + {}]\n", callee));
+                    asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(slot)));
                     st.reg_ty.insert(lhs, XTy::Int);
                 }
                 "const.bool" => {
@@ -606,7 +692,7 @@ impl X86_64Backend {
                     asm.push_str(&format!("    mov {}, rax\n", ARG_REGS[0]));
                     asm.push_str("    call join_thread\n");
                     asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
-                    st.reg_ty.insert(lhs, XTy::Int);
+                    st.reg_ty.insert(lhs, XTy::Box);
                 }
                 "const.null" => {
                     // None: option/result representation is 0.
@@ -642,7 +728,7 @@ impl X86_64Backend {
                     ));
                     asm.push_str("    call lo_box\n");
                     asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
-                    st.reg_ty.insert(lhs, XTy::Int);
+                    st.reg_ty.insert(lhs, XTy::Box);
                 }
                 "try" => {
                     // TYPE-035 propagation: return the operand when it is
@@ -664,12 +750,16 @@ impl X86_64Backend {
                     asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
                     asm.push_str(&format!("    jmp {}\n", cont));
                     asm.push_str(&format!("{}:\n", prop));
+                    asm.push_str("    call lo_gc_root_end\n");
                     asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(src_slot)));
                     asm.push_str("    mov rsp, rbp\n    pop rbp\n    ret\n");
                     asm.push_str(&format!("{}:\n", cont));
-                    st.reg_ty.insert(lhs, XTy::Int);
+                    st.reg_ty.insert(lhs, XTy::Box);
                 }
                 "call" => {
+                    self.emit_call(asm, st, Some(&lhs), instr, info)?;
+                }
+                "call.indirect" => {
                     self.emit_call(asm, st, Some(&lhs), instr, info)?;
                 }
                 _ => {
@@ -684,6 +774,47 @@ impl X86_64Backend {
 
         let op = instr.split_whitespace().next().unwrap_or("");
         match op {
+            "call" | "call.indirect" => {
+                self.emit_call(asm, st, None, instr, info)?;
+            }
+            "load.env" => {
+                // load.env %env, <i>, %slot
+                let args = split_args(&instr["load.env".len()..]);
+                if args.len() != 3 {
+                    return Err(BackendError::ParseError(format!(
+                        "malformed load.env: {}",
+                        instr
+                    )));
+                }
+                let env_slot = st.slot(&norm(&args[0]))?;
+                let index: i32 = args[1].parse().unwrap_or(0);
+                let dst = st.slot(&norm(&args[2]))?;
+                asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(env_slot)));
+                asm.push_str(&format!(
+                    "    mov rcx, qword ptr [rax + {}]\n",
+                    index * 8
+                ));
+                asm.push_str(&format!("    mov qword ptr {}, rcx\n", mem(dst)));
+            }
+            "store.env" => {
+                // store.env %env, <i>, %value
+                let args = split_args(&instr["store.env".len()..]);
+                if args.len() != 3 {
+                    return Err(BackendError::ParseError(format!(
+                        "malformed store.env: {}",
+                        instr
+                    )));
+                }
+                let env_slot = st.slot(&norm(&args[0]))?;
+                let index: i32 = args[1].parse().unwrap_or(0);
+                let value_slot = st.slot(&norm(&args[2]))?;
+                asm.push_str(&format!("    mov rax, qword ptr {}\n", mem(env_slot)));
+                asm.push_str(&format!("    mov rcx, qword ptr {}\n", mem(value_slot)));
+                asm.push_str(&format!(
+                    "    mov qword ptr [rax + {}], rcx\n",
+                    index * 8
+                ));
+            }
             "store" => {
                 let args = split_args(&instr["store".len()..]);
                 if args.len() == 3 {
@@ -738,6 +869,9 @@ impl X86_64Backend {
                 }
             }
             "ret" => {
+                // Pop the root frame before clobbering rax/xmm0 with the
+                // return value (the call is not value-preserving).
+                asm.push_str("    call lo_gc_root_end\n");
                 let value = instr["ret".len()..].trim();
                 if value.is_empty() || value == "unit" {
                     asm.push_str("    xor eax, eax\n");
@@ -905,6 +1039,105 @@ impl X86_64Backend {
         Ok(())
     }
 
+    fn emit_indirect_call(
+        &self,
+        asm: &mut String,
+        st: &mut FnState,
+        lhs: Option<&str>,
+        rest: &str,
+        _info: &GenInfo,
+    ) -> Result<(), BackendError> {
+        let paren = rest.find('(').ok_or_else(|| {
+            BackendError::ParseError(format!("malformed indirect call: {}", rest))
+        })?;
+        let callee = norm(rest[..paren].trim());
+        let callee_slot = st.slot(&callee)?;
+        let args_inner = rest[paren + 1..]
+            .trim_end()
+            .trim_end_matches(')')
+            .trim();
+        let args = split_args(args_inner);
+        if args.len() > ARG_REGS.len() {
+            return Err(BackendError::UnsupportedInstruction(format!(
+                "x86_64 backend: indirect call has {} arguments (max {})",
+                args.len(),
+                ARG_REGS.len()
+            )));
+        }
+        if args.len() + 1 > ARG_REGS.len() {
+            return Err(BackendError::UnsupportedInstruction(format!(
+                "x86_64 backend: closure call with {} arguments needs an environment register (max {})",
+                args.len(),
+                ARG_REGS.len() - 1
+            )));
+        }
+        st.call_counter += 1;
+        let n = st.call_counter;
+        let plain = format!(".Lcall_plain_{}_{}", st.asm_name, n);
+        let done = format!(".Lcall_done_{}_{}", st.asm_name, n);
+
+        asm.push_str(&format!(
+            "    mov rax, qword ptr {}\n",
+            mem(callee_slot)
+        ));
+        asm.push_str("    test rax, 1\n");
+        asm.push_str(&format!("    jz {}\n", plain));
+        // Tagged: rax is an environment pointer; word 0 is the code pointer
+        // and the environment is the hidden first argument.
+        asm.push_str("    and rax, -2\n");
+        asm.push_str("    mov r11, rax\n");
+        asm.push_str("    mov r10, qword ptr [rax]\n");
+        asm.push_str(&format!("    mov {}, r11\n", ARG_REGS[0]));
+        for (idx, arg) in args.iter().enumerate() {
+            let reg = norm(arg);
+            let slot = st.slot(&reg)?;
+            let ty = st.value_ty(&reg);
+            if ty.is_float() {
+                asm.push_str(&format!(
+                    "    movsd xmm{}, qword ptr {}\n",
+                    idx + 1,
+                    mem(slot)
+                ));
+            } else {
+                asm.push_str(&format!(
+                    "    mov {}, qword ptr {}\n",
+                    ARG_REGS[idx + 1],
+                    mem(slot)
+                ));
+            }
+        }
+        asm.push_str("    call r10\n");
+        asm.push_str(&format!("    jmp {}\n", done));
+        asm.push_str(&format!("{}:\n", plain));
+        asm.push_str("    mov r10, rax\n");
+        for (idx, arg) in args.iter().enumerate() {
+            let reg = norm(arg);
+            let slot = st.slot(&reg)?;
+            let ty = st.value_ty(&reg);
+            if ty.is_float() {
+                asm.push_str(&format!(
+                    "    movsd xmm{}, qword ptr {}\n",
+                    idx,
+                    mem(slot)
+                ));
+            } else {
+                asm.push_str(&format!(
+                    "    mov {}, qword ptr {}\n",
+                    ARG_REGS[idx],
+                    mem(slot)
+                ));
+            }
+        }
+        asm.push_str("    call r10\n");
+        asm.push_str(&format!("{}:\n", done));
+        if let Some(lhs) = lhs {
+            let dst = st.alloc_slot(lhs)?;
+            asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
+            st.reg_ty.insert(lhs.to_string(), XTy::Int);
+        }
+        Ok(())
+    }
+
     fn emit_call(
         &self,
         asm: &mut String,
@@ -913,6 +1146,15 @@ impl X86_64Backend {
         instr: &str,
         info: &GenInfo,
     ) -> Result<(), BackendError> {
+        if let Some(pos) = instr.find("call.indirect") {
+            return self.emit_indirect_call(
+                asm,
+                st,
+                lhs,
+                instr[pos + "call.indirect".len()..].trim(),
+                info,
+            );
+        }
         let call_start = instr.find("call").ok_or_else(|| {
             BackendError::ParseError(format!("malformed call: {}", instr))
         })?;
@@ -984,7 +1226,7 @@ impl X86_64Backend {
             if let Some(lhs) = lhs {
                 let dst = st.alloc_slot(lhs)?;
                 asm.push_str(&format!("    mov qword ptr {}, rax\n", mem(dst)));
-                st.reg_ty.insert(lhs.to_string(), XTy::Int);
+                st.reg_ty.insert(lhs.to_string(), XTy::Box);
             }
             return Ok(());
         }
@@ -1082,6 +1324,35 @@ fn split_args(raw: &str) -> Vec<String> {
         .collect()
 }
 
+/// Split on top-level commas, respecting `<...>`, `(...)` and `[...]`.
+fn split_top_level(s: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0;
+    for (index, ch) in s.char_indices() {
+        match ch {
+            '<' | '(' | '[' => depth += 1,
+            '>' => {
+                // `->` is an arrow, not a closing angle bracket.
+                if !(index > 0 && s.as_bytes()[index - 1] == b'-') {
+                    depth -= 1;
+                }
+            }
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(s[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    let last = s[start..].trim();
+    if !last.is_empty() {
+        parts.push(last);
+    }
+    parts
+}
+
 fn two_args(rest: &str) -> (String, String) {
     let args = split_args(rest);
     (
@@ -1098,12 +1369,26 @@ fn parse_fn_header(line: &str, include_prefix: bool) -> Option<(String, FnSig)> 
     };
     let (name, after) = rest.split_once(" : ")?;
     let open = after.find('(')?;
-    let close = after.find(')')?;
+    let mut depth = 0i32;
+    let mut close = None;
+    for (offset, ch) in after[open..].char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(open + offset);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close?;
     let params_inner = after[open + 1..close].trim();
     let mut params = Vec::new();
     if !params_inner.is_empty() {
-        for (idx, p) in params_inner.split(',').enumerate() {
-            let p = p.trim();
+        for (idx, p) in split_top_level(params_inner).into_iter().enumerate() {
             if p.is_empty() {
                 continue;
             }
@@ -1114,7 +1399,7 @@ fn parse_fn_header(line: &str, include_prefix: bool) -> Option<(String, FnSig)> 
             params.push((ty, pname));
         }
     }
-    let arrow = after.find("->")?;
+    let arrow = after[close..].find("->")? + close;
     let ret_raw = after[arrow + 2..].trim().trim_end_matches('{').trim();
     Some((
         name.trim().to_string(),
@@ -1209,6 +1494,52 @@ fn decode_lir_escapes(raw: &str) -> Vec<u8> {
     out
 }
 
+/// Root registrations for one function frame. Pointer slots use the one-word
+/// pointer map; integer/unknown slots stay conservative; scalar slots are not
+/// registered. Array regions are registered conservatively when their element
+/// type may hold pointers.
+fn frame_root_registrations(st: &FnState) -> String {
+    let mut out = String::new();
+    let mut slots: Vec<(i32, &String)> = st.slots.iter().map(|(reg, &slot)| (slot, reg)).collect();
+    slots.sort_by_key(|(slot, _)| *slot);
+    for (slot, reg) in slots {
+        match st.value_ty(reg) {
+            XTy::Str | XTy::Ptr | XTy::Box => {
+                out.push_str(&format!("    lea {}, {}\n", ARG_REGS[0], mem(slot)));
+                out.push_str(&format!("    mov {}, 1\n", ARG_REGS[1]));
+                out.push_str("    call lo_gc_root_add_typed\n");
+            }
+            XTy::Unknown => {
+                out.push_str(&format!("    lea {}, {}\n", ARG_REGS[0], mem(slot)));
+                out.push_str(&format!("    mov {}, 8\n", ARG_REGS[1]));
+                out.push_str("    call lo_gc_root_add\n");
+            }
+            _ => {}
+        }
+    }
+    let mut arrays: Vec<&ArrayInfo> = st.array_info.values().collect();
+    arrays.sort_by_key(|info| info.base_slot);
+    for info in arrays {
+        for index in 0..info.len {
+            let slot = info.base_slot + index as i32 * 8;
+            match info.elem_ty {
+                XTy::Str | XTy::Ptr | XTy::Box => {
+                    out.push_str(&format!("    lea {}, {}\n", ARG_REGS[0], mem(slot)));
+                    out.push_str(&format!("    mov {}, 1\n", ARG_REGS[1]));
+                    out.push_str("    call lo_gc_root_add_typed\n");
+                }
+                XTy::Unknown => {
+                    out.push_str(&format!("    lea {}, {}\n", ARG_REGS[0], mem(slot)));
+                    out.push_str(&format!("    mov {}, 8\n", ARG_REGS[1]));
+                    out.push_str("    call lo_gc_root_add\n");
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
 impl Backend for X86_64Backend {
     fn name(&self) -> &'static str {
         "x86_64"
@@ -1262,11 +1593,26 @@ impl Backend for X86_64Backend {
         if kernels_path.exists() {
             args.push(kernels_path.to_str().unwrap());
         }
-        // Link option/result kernels (lo_box) - same C file as C/LLVM.
-        let option_kernels_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../stdlib/core/option_kernels.c");
-        if option_kernels_path.exists() {
-            args.push(option_kernels_path.to_str().unwrap());
+        // Link the GC runtime and option/result kernels together, routing
+        // lo_box allocations through lo_alloc (the frame is registered as roots).
+        let combined_kernels = td.path().join("gc_option_kernels.c");
+        fs::write(
+            &combined_kernels,
+            format!(
+                "#ifndef _WIN32\n#ifndef _POSIX_C_SOURCE\n#define _POSIX_C_SOURCE 200809L\n#endif\n#endif\n\
+                 #include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n{}\n\
+                 #define malloc(size) lo_alloc((size), 8)\n{}\n#undef malloc\n",
+                crate::backend::c::GC_RUNTIME_C,
+                crate::backend::c::OPTION_RUNTIME_C
+            ),
+        )
+        .map_err(BackendError::IoError)?;
+        args.push(combined_kernels.to_str().unwrap());
+        // Link profile kernels (monotonic clock for std.profile).
+        let profile_kernels_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../stdlib/profile/profile_kernels.c");
+        if profile_kernels_path.exists() {
+            args.push(profile_kernels_path.to_str().unwrap());
         }
         let status = Command::new(clang_path)
             .args(&args)
@@ -1312,5 +1658,28 @@ mod tests {
         let asm = backend.emit_asm(lir).expect("assembly");
         assert!(asm.contains("mov qword ptr [rbp - 16], 42"));
         assert!(asm.contains("mov rax, qword ptr [rbp - 8]"));
+    }
+
+    #[test]
+    fn test_frame_root_registrations() {
+        let sig = FnSig {
+            params: vec![],
+            ret: XTy::Unit,
+        };
+        let mut st = FnState::new("f", &sig);
+        st.slots.insert("r1".into(), -8);
+        st.reg_ty.insert("r1".into(), XTy::Str);
+        st.slots.insert("r2".into(), -16);
+        st.reg_ty.insert("r2".into(), XTy::Box);
+        st.slots.insert("r3".into(), -24);
+        st.reg_ty.insert("r3".into(), XTy::Bool);
+        st.slots.insert("r4".into(), -32);
+        st.reg_ty.insert("r4".into(), XTy::Int);
+        let out = frame_root_registrations(&st);
+        assert!(out.contains("lo_gc_root_add_typed"));
+        assert!(!out.contains("lo_gc_root_add\n"));
+        assert!(!out.contains("[rbp - 24]"));
+        assert!(!out.contains("[rbp - 32]"));
+        assert_eq!(out.matches("call lo_gc_root_add_typed").count(), 2);
     }
 }

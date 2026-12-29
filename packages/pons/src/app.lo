@@ -1,5 +1,5 @@
 #lingua: EN
-// app.lo — App builder, listen()
+// app.lo - App builder, routing, middleware and listen()
 //
 // Part of pons (RFC-0002).
 // Spec target: spec-0.1
@@ -7,16 +7,21 @@
 //
 // See: rfcs/0002-pons-web-framework.md §4.2
 
-import std.io
-import std.net
+// Socket kernels (stdlib/net/net_kernels.c).
+extern function net_listen(port: int32) returns int64
+extern function net_accept(fd: int64) returns int64
+extern function net_read(fd: int64) returns string
+extern function net_write(fd: int64, data: string) returns int32
+extern function net_close(fd: int64) returns Unit
 
 // ─────────────────────────────────────────────────────────────
 // Public types
 // ─────────────────────────────────────────────────────────────
 
-/// The pons application.
+/// A pons request handler.
 pub struct App:
-    routes: String
+    routes: Map<String, function<(Request)> returns Response>
+    middleware: Map<String, function<(function<(Request)> returns Response)> returns function<(Request)> returns Response>
     default_lang: String
 
 /// A registered route.
@@ -26,26 +31,102 @@ pub struct Route:
     handler: String
 
 // ─────────────────────────────────────────────────────────────
+// Internal handlers
+// ─────────────────────────────────────────────────────────────
+
+function default_handler(req: Request) returns Response:
+    return Response { status: 404, body: "<h1>Not Found</h1>", headers: Map::new() }
+
+// ─────────────────────────────────────────────────────────────
 // Public functions
 // ─────────────────────────────────────────────────────────────
 
-/// Listen on a port.
-pub function listen(app: App, port: int32) returns Unit with [IO, Network]:
-    print("pons listening on http://localhost:")
-    return ()
+/// Create a new application.
+pub function new_app() returns App:
+    var routes = Map::new()
+    var middleware = Map::new()
+    return App { routes: routes, middleware: middleware, default_lang: "en" }
+
+/// Add a middleware. Middleware runs in registration order around the handler.
+pub function use_middleware(app: App, mw: function<(function<(Request)> returns Response)> returns function<(Request)> returns Response) returns App:
+    var middleware = app.middleware
+    middleware.insert(to_string(middleware.len()), mw)
+    return app
 
 /// Register a GET route.
-pub function get(app: App, url: String, handler: String) returns Unit:
-    return ()
+pub function get(app: App, url: String, handler: function<(Request)> returns Response) returns App:
+    var routes = app.routes
+    routes.insert(concat("GET ", url), handler)
+    return app
 
 /// Register a POST route.
-pub function post(app: App, url: String, handler: String) returns Unit:
-    return ()
+pub function post(app: App, url: String, handler: function<(Request)> returns Response) returns App:
+    var routes = app.routes
+    routes.insert(concat("POST ", url), handler)
+    return app
 
 /// Register a PUT route.
-pub function put(app: App, url: String, handler: String) returns Unit:
-    return ()
+pub function put(app: App, url: String, handler: function<(Request)> returns Response) returns App:
+    var routes = app.routes
+    routes.insert(concat("PUT ", url), handler)
+    return app
 
 /// Register a DELETE route.
-pub function delete(app: App, url: String, handler: String) returns Unit:
+pub function delete(app: App, url: String, handler: function<(Request)> returns Response) returns App:
+    var routes = app.routes
+    routes.insert(concat("DELETE ", url), handler)
+    return app
+
+/// Resolve one request against the routes and middleware.
+pub function dispatch(app: App, req: Request) returns Response:
+    var current = req
+    var handler = default_handler
+    var routes = app.routes
+    var index = 0
+    var matched = false
+    while index < routes.len():
+        var pattern = routes.key_at(index)
+        var space = index_of(pattern, " ")
+        var method = pattern
+        var route_path = pattern
+        if space >= 0 then:
+            method = substring(pattern, 0, space)
+            route_path = substring(pattern, space + 1, len(pattern) - space - 1)
+        if not matched then:
+            if method == current.method then:
+                if match_path(route_path, current.path) then:
+                    handler = routes.get(pattern)
+                    current.params = extract_params(route_path, current.path)
+                    matched = true
+        index = index + 1
+    var middleware = app.middleware
+    var mw_index = 0
+    while mw_index < middleware.len():
+        var mw = middleware.get(to_string(mw_index))
+        handler = mw(handler)
+        mw_index = mw_index + 1
+    return handler(current)
+
+/// Serve at most `limit` requests (used by tests and examples).
+pub function listen_n(app: App, port: int32, limit: int32) returns Unit with [IO, Network]:
+    var server = net_listen(port)
+    if server < 0 then:
+        print("pons: cannot listen on the requested port")
+        return ()
+    print("pons listening")
+    var served = 0
+    while served < limit:
+        var client = net_accept(server)
+        if client >= 0 then:
+            var raw = net_read(client)
+            var res = dispatch(app, parse_request(raw))
+            var http = to_http(res)
+            var wrote = net_write(client, http)
+            net_close(client)
+            served = served + 1
+    net_close(server)
     return ()
+
+/// Listen forever on a port.
+pub function listen(app: App, port: int32) returns Unit with [IO, Network]:
+    return listen_n(app, port, 1000000)

@@ -195,7 +195,7 @@ fn expand_expr(expr: &Expr, macros: &HashMap<String, Macro>, depth: usize) -> Lo
             value: Box::new(expand_expr(value, macros, depth)?),
             span: span.clone(),
         }),
-        Expr::Call { callee, args, span } => {
+        Expr::Call { callee, args, type_args, span } => {
             let callee2 = expand_expr(callee, macros, depth)?;
             let mut args2 = Vec::new();
             for arg in args {
@@ -237,6 +237,7 @@ fn expand_expr(expr: &Expr, macros: &HashMap<String, Macro>, depth: usize) -> Lo
             Ok(Expr::Call {
                 callee: Box::new(callee2),
                 args: args2,
+                type_args: vec![],
                 span: span.clone(),
             })
         }
@@ -283,6 +284,12 @@ fn expand_expr(expr: &Expr, macros: &HashMap<String, Macro>, depth: usize) -> Lo
         }),
         Expr::TupleLit { elements, span } => Ok(Expr::TupleLit {
             elements: expand_vec(elements, macros, depth)?,
+            span: span.clone(),
+        }),
+        Expr::EnumLit { path, variant, args, span } => Ok(Expr::EnumLit {
+            path: path.clone(),
+            variant: variant.clone(),
+            args: expand_vec(args, macros, depth)?,
             span: span.clone(),
         }),
         Expr::IfExpr { cond, then, else_, span } => Ok(Expr::IfExpr {
@@ -402,6 +409,7 @@ fn collect_pattern(pattern: &Pattern, out: &mut HashSet<String>) {
         Pattern::Wildcard | Pattern::Literal(_) => {}
         Pattern::Tuple(items) => { for p in items { collect_pattern(p, out); } }
         Pattern::Struct { fields, .. } => { for (_, p) in fields { collect_pattern(p, out); } }
+        Pattern::Enum { fields, .. } => { for (_, p) in fields { collect_pattern(p, out); } }
         Pattern::Or(l, r) => { collect_pattern(l, out); collect_pattern(r, out); }
     }
 }
@@ -435,9 +443,10 @@ fn subst_expr(expr: &Expr, env: &HashMap<String, Expr>) -> Expr {
             value: Box::new(subst_expr(value, env)),
             span: span.clone(),
         },
-        Expr::Call { callee, args, span } => Expr::Call {
+        Expr::Call { callee, args, type_args, span } => Expr::Call {
             callee: Box::new(subst_expr(callee, env)),
             args: args.iter().map(|a| subst_expr(a, env)).collect(),
+            type_args: type_args.clone(),
             span: span.clone(),
         },
         Expr::MethodCall { object, method, args, span } => Expr::MethodCall {
@@ -471,6 +480,12 @@ fn subst_expr(expr: &Expr, env: &HashMap<String, Expr>) -> Expr {
         },
         Expr::TupleLit { elements, span } => Expr::TupleLit {
             elements: elements.iter().map(|e| subst_expr(e, env)).collect(),
+            span: span.clone(),
+        },
+        Expr::EnumLit { path, variant, args, span } => Expr::EnumLit {
+            path: path.clone(),
+            variant: variant.clone(),
+            args: args.iter().map(|e| subst_expr(e, env)).collect(),
             span: span.clone(),
         },
         Expr::IfExpr { cond, then, else_, span } => Expr::IfExpr {

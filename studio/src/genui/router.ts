@@ -7,6 +7,7 @@ import { translate } from "@/lib/i18n";
 import type { HistoryEntry } from "@/lib/db";
 import type {
   BackendEquivalenceResult,
+  ExplanationResult,
   LocCheckResult,
   LocRunResult,
   ParityResult,
@@ -26,6 +27,7 @@ export interface SessionSnapshot {
   semanticCache?: ParityResult;
   testCache?: TestStatusResult;
   backendCache?: BackendEquivalenceResult;
+  explainCache?: ExplanationResult;
   history?: HistoryEntry[];
 }
 
@@ -216,14 +218,19 @@ export async function routeIntent(
       // Static fallback, always available; the LLM-backed variant is
       // feature-flagged and never active in Verify mode.
       const screen = defaultLayoutFor(mode, session);
+      const cached =
+        session.explainCache?.topic === userAction.topic
+          ? session.explainCache
+          : undefined;
       screen.components.push({
         component: "ExplanationCard",
         slot: "bottom",
         props: {
           topic: userAction.topic,
-          body: translate(session.uiLanguage, "explain.staticBody"),
-          level: session.explanationLevel,
-          citations: ["docs/proof.md"],
+          body: cached?.body ?? translate(session.uiLanguage, "explain.staticBody"),
+          level: cached?.level ?? session.explanationLevel,
+          citations: cached?.citations ?? ["docs/proof.md"],
+          provider: cached?.provider,
         },
       });
       return screen;

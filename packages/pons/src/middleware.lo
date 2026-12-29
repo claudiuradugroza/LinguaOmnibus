@@ -1,23 +1,25 @@
 #lingua: EN
-// middleware.lo — middleware chain
+// middleware.lo - composable handler middleware
 //
 // Part of pons (RFC-0002).
 // Spec target: spec-0.1
 // Dependencies: request.lo, response.lo
 //
-// See: rfcs/0002-pons-web-framework.md §4.2
+// A middleware takes the next handler and returns a new handler. Both are
+// first-class function values, so they can be wrapped and passed around.
 
-// ─────────────────────────────────────────────────────────────
-// Public types
-// ─────────────────────────────────────────────────────────────
+/// Log every request before calling the next handler.
+pub function with_logging(handler: function<(Request)> returns Response) returns function<(Request)> returns Response:
+    return move |req: Request| {
+        print("[pons] request")
+        return handler(req)
+    }
 
-/// Middleware function type.
-pub type Middleware = String
-
-// ─────────────────────────────────────────────────────────────
-// Public functions
-// ─────────────────────────────────────────────────────────────
-
-/// Apply a middleware to a request.
-pub function apply(mw: String, req: String) returns String:
-    return mw
+/// Add a response header after the next handler runs.
+pub function with_header(handler: function<(Request)> returns Response, name: String, value: String) returns function<(Request)> returns Response:
+    return move |req: Request| {
+        var res = handler(req)
+        var headers = res.headers
+        headers.insert(name, value)
+        return res
+    }

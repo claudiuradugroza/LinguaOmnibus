@@ -1,0 +1,24 @@
+# conformance/eff/036/move_escape_closure.lo
+# covers: TYPE-017, escaping closures with move captures (owned data)
+#lingua: EN
+
+struct Box { value: int32 }
+
+function make_boxed(v: int32) returns Box:
+    return Box { value: v }
+
+function make_adder(offset: int32) returns function<(int32)> returns int32:
+    return move |x: int32| x + offset
+
+function apply(f: function<(int32)> returns int32, x: int32) returns int32:
+    return f(x)
+
+function main() returns int32:
+    var f = make_adder(10)
+    var r1 = f(5)
+    var r2 = apply(f, 7)
+    var b = make_boxed(42)
+    print(r1)
+    print(r2)
+    print(b.value)
+    return r1 + r2 + b.value
