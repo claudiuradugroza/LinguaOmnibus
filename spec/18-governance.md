@@ -1,7 +1,7 @@
-SPEC-13: Governance
+﻿SPEC-18: Governance
 
 Version: 0.1 (Draft)
-Status: Draft — open for RFC review
+Status: Draft â€” open for RFC review
 Dependencies: spec/00-conventions.md (spec-0.1)
 Applies to: the Lingua Omnibus Foundation, all contributors, all RFC authors
 
@@ -37,7 +37,7 @@ GOV-008. Breaking changes (spec-MAJOR bumps) MUST be approved via RFC and accomp
 
 3. Formal grammar or tables
 
-Table — RFC lifecycle:
+Table â€” RFC lifecycle:
 
 | Status | Meaning |
 |--------|---------|
@@ -50,7 +50,7 @@ Table — RFC lifecycle:
 
 4.1 RFC-0001: Language Pack Derivation
 
-See rfcs/0001-language-pack-derivation.md — defines how a new language is added via a pure-data language pack (CONV-061).
+See rfcs/0001-language-pack-derivation.md â€” defines how a new language is added via a pure-data language pack (CONV-061).
 
 5. Conformance tests
 
@@ -58,7 +58,7 @@ Minimum required at spec-0.1. Every file carries a # covers: GOV-NNN header per 
 
 | Rule | Test path |
 |------|-----------|
-| GOV-001 … GOV-008 | conformance/gov/001/governance.lo |
+| GOV-001 â€¦ GOV-008 | conformance/gov/001/governance.lo |
 
 6. Interactions with other sections
 

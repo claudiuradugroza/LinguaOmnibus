@@ -1,8 +1,8 @@
-SPEC-08: LinguaDB
+﻿SPEC-13: LinguaDB
 
 Version: 0.1 (Draft)
-Status: Draft — open for RFC review
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/02-grammar.md (spec-0.1), spec/03-types.md (spec-0.1), spec/15-lir.md (spec-0.1)
+Status: Draft â€” open for RFC review
+Dependencies: spec/00-conventions.md (spec-0.1), spec/02-lexical.md (spec-0.1), spec/03-grammar.md (spec-0.1), spec/06-types.md (spec-0.1), spec/20-lir.md (spec-0.1)
 Applies to: every LinguaDB implementation, every .lo source file using database operations
 
 1. Motivation
@@ -43,7 +43,7 @@ insert_stmt    = "INSERT" "INTO" table_name "(" column_list ")" "VALUES" "(" val
 update_stmt    = "UPDATE" table_name "SET" assignment_list "WHERE" condition ;
 delete_stmt    = "DELETE" "FROM" table_name "WHERE" condition ;
 
-Table — ACID properties:
+Table â€” ACID properties:
 
 | Property | Requirement |
 |----------|-------------|
@@ -54,7 +54,7 @@ Table — ACID properties:
 
 4. Examples
 
-4.1 Create table and insert — EN and RO
+4.1 Create table and insert â€” EN and RO
 
 #lingua: EN
 db create table users (id Integer, name String)
@@ -75,7 +75,7 @@ Minimum required at spec-0.1. Every file carries a # covers: LDB-NNN header per 
 
 | Rule | Test path |
 |------|-----------|
-| LDB-001 … LDB-008 | conformance/ldb/001/linguadb.lo |
+| LDB-001 â€¦ LDB-008 | conformance/ldb/001/linguadb.lo |
 
 6. Interactions with other sections
 

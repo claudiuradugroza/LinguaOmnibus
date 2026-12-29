@@ -1,8 +1,8 @@
-SPEC-11: Security
+﻿SPEC-16: Security
 
 Version: 0.1 (Draft)
-Status: Draft — open for RFC review
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/04-memory.md (spec-0.1), spec/05-effects.md (spec-0.1), spec/09-toolchain.md (spec-0.1)
+Status: Draft â€” open for RFC review
+Dependencies: spec/00-conventions.md (spec-0.1), spec/02-lexical.md (spec-0.1), spec/07-memory.md (spec-0.1), spec/09-effects.md (spec-0.1), spec/14-toolchain.md (spec-0.1)
 Applies to: every loc implementation, every lopm implementation, every runtime, every language pack
 
 1. Motivation
@@ -17,7 +17,7 @@ Security is enforced through sandboxing, capabilities, and a threat model. Lingu
 
 2. Normative specification
 
-SEC-001. Capabilities are declared permissions required by effects (reifies the capability glossary term from SPEC-00 §3.3; see SPEC-05 EFF-040…042).
+SEC-001. Capabilities are declared permissions required by effects (reifies the capability glossary term from SPEC-00 Â§3.3; see SPEC-05 EFF-040â€¦042).
 
 SEC-002. The sandbox MUST restrict untrusted code by default: no file system, no network, no database access unless the capability is granted.
 
@@ -35,7 +35,7 @@ SEC-008. The runtime MUST NOT execute arbitrary code from untrusted sources (no 
 
 3. Formal grammar or tables
 
-Table — capabilities and corresponding effects:
+Table â€” capabilities and corresponding effects:
 
 | Capability | Required by effect | Default |
 |------------|-------------------|---------|
@@ -68,13 +68,13 @@ Minimum required at spec-0.1. Every file carries a # covers: SEC-NNN header per 
 
 | Rule | Test path |
 |------|-----------|
-| SEC-001 … SEC-008 | conformance/sec/001/security.lo |
+| SEC-001 â€¦ SEC-008 | conformance/sec/001/security.lo |
 
 6. Interactions with other sections
 
 SPEC-00: SEC rules reify the SEC prefix (CONV-020); CONV-034 declaration may include capability profile.
 
-SPEC-05: Effects require capabilities (EFF-040…042); SEC enforces them.
+SPEC-05: Effects require capabilities (EFF-040â€¦042); SEC enforces them.
 
 SPEC-04: Panic unwinding and drop must not leak capabilities (MEM-043).
 

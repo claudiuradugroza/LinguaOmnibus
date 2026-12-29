@@ -102,7 +102,9 @@ static char* lo_str_to_lower(const char* s) {
 }
 "#;
 
-pub struct CBackend;
+pub struct CBackend {
+    target_arch: String,
+}
 
 /// Embedded in-memory keyed-table database for `std.db`. Spec-0.1 subset:
 /// string values keyed by (table, key); no schema, WHERE, persistence, or
@@ -331,16 +333,48 @@ struct GenCtx {
 #[allow(unused_variables)]
 impl CBackend {
     pub fn new() -> Self {
-        Self
+        Self {
+            target_arch: "x86_64".to_string(),
+        }
     }
 
-    /// Sanitize an identifier for C (ASCII alphanumeric + underscore only).
-    /// C identifiers are ASCII; non-ASCII letters (e.g. Romanian ă/ț or
-    /// Japanese) are replaced with `_`.
+    /// C reserved keywords that must not be emitted as bare identifiers.
+    const C_RESERVED: &[&str] = &[
+        "auto", "break", "case", "char", "const", "continue", "default", "do",
+        "double", "else", "enum", "extern", "float", "for", "goto", "if", "inline",
+        "int", "long", "register", "restrict", "return", "short", "signed",
+        "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned",
+        "void", "volatile", "while", "_Alignas", "_Alignof", "_Atomic", "_Bool",
+        "_Complex", "_Generic", "_Imaginary", "_Noreturn", "_Static_assert",
+        "_Thread_local", "main",
+    ];
+
+    /// Sanitize an identifier for C output (ASCII alphanumeric + underscore only).
+    ///
+    /// Non-ASCII characters are deterministically mangled to `_u_XX` (one per
+    /// UTF-8 byte) so that `число` and `сумма` — which would both collapse to
+    /// `_____` under a naive `_` replacement — remain distinct in generated C.
+    /// C reserved words and identifiers starting with a digit are prefixed with
+    /// `loc_` to avoid collisions with the C language.
     fn sanitize_ident(&self, name: &str) -> String {
-        name.chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
-            .collect()
+        let needs_prefix = Self::C_RESERVED.contains(&name)
+            || name.chars().next().map_or(false, |c| c.is_ascii_digit());
+        let mut out = String::with_capacity(name.len() + if needs_prefix { 4 } else { 0 });
+        if needs_prefix {
+            out.push_str("loc_");
+        }
+        let mut tmp = [0u8; 4];
+        for ch in name.chars() {
+            if ch.is_ascii_alphanumeric() || ch == '_' {
+                out.push(ch);
+            } else {
+                let utf8 = ch.encode_utf8(&mut tmp).as_bytes();
+                for b in utf8 {
+                    out.push_str(&format!("_u_{:02X}", b));
+                }
+            }
+        }
+        out
     }
 
     /// Emit C header.
@@ -1955,6 +1989,10 @@ impl Backend for CBackend {
         "c"
     }
 
+    fn set_target_arch(&mut self, arch: &str) {
+        self.target_arch = arch.to_string();
+    }
+
     fn emit(
         &self,
         lir_source: &str,
@@ -1970,9 +2008,10 @@ impl Backend for CBackend {
 
         fs::write(&temp_c, &c_source).map_err(BackendError::IoError)?;
 
-        // Explicit x86-64 target instead of `-march=native`: reproducible
-        // across machines (no host-tuned instructions).
-        let march = "-march=x86-64";
+        // Explicit -march instead of `-march=native`: reproducible
+        // across machines (no host-tuned instructions). Arch is driven by
+        // --target (x86_64 or aarch64/arm64).
+        let march = crate::backend::target_march(&self.target_arch);
 
         // Try multiple compilers: PATH names first, then existing install paths.
         let compilers = crate::backend::compiler_candidates();

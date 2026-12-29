@@ -61,10 +61,14 @@ impl Capabilities {
         }
     }
 
-    /// Grant a capability. Unknown names are ignored.
-    pub fn grant(&mut self, name: &str) {
+    /// Grant a capability. Returns an error if the name is unknown
+    /// (a typo in `--capabilities` will now surface instead of being silent).
+    pub fn grant(&mut self, name: &str) -> Result<(), String> {
         if KNOWN_CAPABILITIES.contains(&name) {
             self.granted.insert(name.to_string());
+            Ok(())
+        } else {
+            Err(format!("unknown capability: {}", name))
         }
     }
 
@@ -92,9 +96,10 @@ impl Capabilities {
     }
 
     /// Parse grants from a `lopm.toml` `[capabilities]` section.
-    /// `name = true` grants; `name = false` leaves it denied. Unknown keys
-    /// are ignored. Values are booleans; quoted `"true"` accepted.
-    pub fn read_manifest_grants(manifest: &str, granted: &mut HashSet<String>) {
+    /// `name = true` grants; `name = false` leaves it denied.
+    /// Returns the list of unknown capability names found in the manifest.
+    pub fn read_manifest_grants(manifest: &str, granted: &mut HashSet<String>) -> Vec<String> {
+        let mut unknown: Vec<String> = Vec::new();
         let mut in_caps = false;
         for line in manifest.lines() {
             let line = line.trim();
@@ -112,26 +117,39 @@ impl Capabilities {
             if let Some((key, val)) = line.split_once('=') {
                 let key = key.trim();
                 let val = val.trim().trim_matches('"').trim_matches('\'');
-                if val == "true" && KNOWN_CAPABILITIES.contains(&key) {
-                    granted.insert(key.to_string());
+                if val == "true" {
+                    if KNOWN_CAPABILITIES.contains(&key) {
+                        granted.insert(key.to_string());
+                    } else {
+                        unknown.push(key.to_string());
+                    }
                 }
             }
         }
+        unknown
     }
 
     /// Build a sandboxed profile from a `lopm.toml` manifest + extra names.
-    pub fn from_manifest_sandboxed(manifest: &str, extra: &[String]) -> Self {
+    /// Returns `Err(unknown_names)` if any unknown capability names were
+    /// encountered (typo in `--capabilities` or `lopm.toml`).
+    pub fn from_manifest_sandboxed(manifest: &str, extra: &[String]) -> Result<Self, Vec<String>> {
         let mut granted: HashSet<String> = HashSet::new();
-        Self::read_manifest_grants(manifest, &mut granted);
+        let mut unknown = Self::read_manifest_grants(manifest, &mut granted);
         for name in extra {
             let name = name.trim();
             if KNOWN_CAPABILITIES.contains(&name) {
                 granted.insert(name.to_string());
+            } else {
+                unknown.push(name.to_string());
             }
         }
-        Capabilities {
-            sandbox: true,
-            granted,
+        if unknown.is_empty() {
+            Ok(Capabilities {
+                sandbox: true,
+                granted,
+            })
+        } else {
+            Err(unknown)
         }
     }
 }
@@ -164,9 +182,25 @@ mod tests {
     #[test]
     fn manifest_parsing() {
         let manifest = "[capabilities]\nio = true\nnetwork = false\nquantum = true\n";
-        let c = Capabilities::from_manifest_sandboxed(manifest, &[]);
+        let c = Capabilities::from_manifest_sandboxed(manifest, &[]).unwrap();
         assert!(c.check("io"));
         assert!(!c.check("network"));
         assert!(c.check("quantum"));
+    }
+
+    #[test]
+    fn manifest_unknown_capability_is_rejected() {
+        let manifest = "[capabilities]\nio = true\nflying = true\n";
+        let result = Capabilities::from_manifest_sandboxed(manifest, &[]);
+        assert!(result.is_err());
+        let unknown = result.unwrap_err();
+        assert!(unknown.contains(&"flying".to_string()));
+    }
+
+    #[test]
+    fn grant_unknown_capability_errors() {
+        let mut c = Capabilities::sandboxed(Vec::<String>::new());
+        assert!(c.grant("io").is_ok());
+        assert!(c.grant("nonexistent").is_err());
     }
 }

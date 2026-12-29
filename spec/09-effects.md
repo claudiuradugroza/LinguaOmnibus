@@ -1,8 +1,8 @@
-SPEC-05: Effects & Concurrency
+﻿SPEC-09: Effects & Concurrency
 
 Version: 0.1 (Draft)
-Status: Draft — open for RFC review
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/02-grammar.md (spec-0.1), spec/03-types.md (spec-0.1), spec/04-memory.md (spec-0.1)
+Status: Draft â€” open for RFC review
+Dependencies: spec/00-conventions.md (spec-0.1), spec/02-lexical.md (spec-0.1), spec/03-grammar.md (spec-0.1), spec/06-types.md (spec-0.1), spec/07-memory.md (spec-0.1)
 Applies to: every .lo source file, every loc implementation, every lolsp implementation, runtime
 
 1. Motivation
@@ -51,11 +51,11 @@ EFF-012. Effect polymorphism (generic over effects) is NOT part of spec-0.1. Def
 
 EFF-020. The KW_ASYNC keyword marks an asynchronous function. async functions return a future implicitly; the return type is wrapped in an implicit Future<T>.
 
-EFF-021. The KW_AWAIT keyword awaits a future. await MAY only appear inside an async function or an async block. Using await outside async → E0201_await_outside_async.
+EFF-021. The KW_AWAIT keyword awaits a future. await MAY only appear inside an async function or an async block. Using await outside async â†’ E0201_await_outside_async.
 
 EFF-022. An async function automatically carries the KW_IO effect (async I/O is the only async effect in spec-0.1).
 
-EFF-023. The .await postfix syntax (GRAM-024 postfix ? is separate) — await is a keyword, not an operator.
+EFF-023. The .await postfix syntax (GRAM-024 postfix ? is separate) â€” await is a keyword, not an operator.
 
 IMPLEMENTATION NOTE (Lingua Omnibus loc 0.1): async functions are lowered
 synchronously. The current implementation does not create an implicit
@@ -64,11 +64,11 @@ KW_AWAIT returns an already-computed value. Type checking enforces
 EFF-021 (await only inside async; E0201_await_outside_async) and EFF-022
 (async auto-carries KW_IO). Async I/O suspension is not implemented.
 
-2.4 Concurrency — spawn
+2.4 Concurrency â€” spawn
 
 EFF-030. KW_SPAWN spawns a new lightweight thread executing a closure. spawn returns a JoinHandle<T>.
 
-EFF-031. The closure passed to spawn MUST be 'static (no references to non-'static data) or all captured references MUST have lifetimes outliving the spawned thread. Violation → E0301_non_static_spawn.
+EFF-031. The closure passed to spawn MUST be 'static (no references to non-'static data) or all captured references MUST have lifetimes outliving the spawned thread. Violation â†’ E0301_non_static_spawn.
 
 EFF-032. Data races are prevented by the type system: a value sent across threads MUST be Send. Non-Copy values are moved; Copy values are copied. Shared references &T are Send if T: Sync.
 
@@ -103,7 +103,7 @@ async_fn      = KW_ASYNC KW_FUNCTION IDENT "(" param_list? ")" ( KW_RETURNS type
 await_expr    = KW_AWAIT expr ;
 spawn_expr    = KW_SPAWN "(" closure ")" ;
 
-Table — effect classes:
+Table â€” effect classes:
 
 | Effect | Meaning | Capability required |
 |--------|---------|---------------------|
@@ -115,7 +115,7 @@ Table — effect classes:
 
 4. Examples
 
-4.1 Pure vs effectful — EN and RO
+4.1 Pure vs effectful â€” EN and RO
 
 #lingua: EN
 function pure_add(a: Integer, b: Integer) returns Integer:
@@ -125,11 +125,11 @@ function read_config() with [IO] returns String:
     return "config"
 
 #lingua: RO
-funcție adunare_pura(a: Întreg, b: Întreg) returnează Întreg:
-    returnează a + b
+funcÈ›ie adunare_pura(a: ÃŽntreg, b: ÃŽntreg) returneazÄƒ ÃŽntreg:
+    returneazÄƒ a + b
 
-funcție citește_config() cu [IO] returnează Șir:
-    returnează "config"
+funcÈ›ie citeÈ™te_config() cu [IO] returneazÄƒ È˜ir:
+    returneazÄƒ "config"
 
 4.2 Async / await
 
@@ -155,17 +155,17 @@ Minimum required at spec-0.1. Every file carries a # covers: EFF-NNN header per 
 
 | Rule | Test path |
 |------|-----------|
-| EFF-001 … EFF-008 | conformance/eff/001/effects.lo |
-| EFF-010 … EFF-012 | conformance/eff/010/subtyping.lo |
-| EFF-020 … EFF-023 | conformance/eff/020/async_await.lo |
+| EFF-001 â€¦ EFF-008 | conformance/eff/001/effects.lo |
+| EFF-010 â€¦ EFF-012 | conformance/eff/010/subtyping.lo |
+| EFF-020 â€¦ EFF-023 | conformance/eff/020/async_await.lo |
 
 6. Interactions with other sections
 
-SPEC-00: EFF rules reify the EFF prefix (CONV-020); effect glossary term (SPEC-00 §3.3) defined here.
+SPEC-00: EFF rules reify the EFF prefix (CONV-020); effect glossary term (SPEC-00 Â§3.3) defined here.
 
 SPEC-02: GRAM-030 effects_clause is the surface syntax; SPEC-05 defines effect semantics.
 
-SPEC-03: TYPE-037…TYPE-039 (effects in signatures, effect subsumption) are the type-level rules; SPEC-05 gives operational semantics.
+SPEC-03: TYPE-037â€¦TYPE-039 (effects in signatures, effect subsumption) are the type-level rules; SPEC-05 gives operational semantics.
 
 SPEC-04: MEM-044 panic unwinding interacts with effects (panics in effectful functions).
 
@@ -175,7 +175,7 @@ SPEC-08 (LINGUADB): KW_DATABASE effect is required for all database operations.
 
 SPEC-09 (TOOL): lolsp effect checking and diagnostics use EFF codes.
 
-SPEC-11 (SEC): Capabilities (EFF-040…042) are enforced by the security sandbox.
+SPEC-11 (SEC): Capabilities (EFF-040â€¦042) are enforced by the security sandbox.
 
 7. Open questions
 
@@ -183,7 +183,7 @@ Q1. Structured concurrency. Should spawn be tied to a scope (like Kotlin's struc
 
 Q2. Effect generics. EFF-012 defers effect polymorphism. Use case: higher-order functions that are generic over the effects of their callback. Deferred to spec-1.0.
 
-Q3. async block syntax. Should { async { … } } blocks be supported in addition to async functions? Proposal: keep async functions only in spec-0.1.
+Q3. async block syntax. Should { async { â€¦ } } blocks be supported in addition to async functions? Proposal: keep async functions only in spec-0.1.
 
 Q4. Channel primitives. Should channels be language builtins or stdlib-only? Proposal: stdlib-only (EFF-033).
 

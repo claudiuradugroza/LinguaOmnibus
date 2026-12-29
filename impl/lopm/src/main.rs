@@ -15,7 +15,7 @@ fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
         eprintln!("Usage: lopm <command> [args...]");
-        eprintln!("Commands: install, publish, keygen, verify, version, list, init, check");
+        eprintln!("Commands: install, publish, keygen, verify, version, list, init, check, test");
         std::process::exit(1);
     }
     let result = match args[1].as_str() {
@@ -27,6 +27,7 @@ fn main() {
         "list" => cmd_list(&args[2..]),
         "init" => cmd_init(&args[2..]),
         "check" => cmd_check(&args[2..]),
+        "test" => cmd_test(&args[2..]),
         _ => {
             eprintln!("Unknown command: {}", args[1]);
             std::process::exit(1);
@@ -491,6 +492,96 @@ function main() returns Unit:
 
 fn cmd_check(_args: &[String]) -> Result<(), String> {
     run_checks()
+}
+
+/// `lopm test`: run the package's test suite (all `tests/*.lo` files).
+/// Each test file is type-checked with `loc check`; a test "passes" when
+/// `loc check` reports no type errors.
+fn cmd_test(_args: &[String]) -> Result<(), String> {
+    let manifest_path = PathBuf::from("loc.toml");
+    if !manifest_path.exists() {
+        return Err("loc.toml not found".to_string());
+    }
+    let content = read_clean_utf8(&manifest_path)?;
+    if !content.contains("[package]") {
+        return Err("Invalid loc.toml: missing [package] section".to_string());
+    }
+    let name = manifest_field(&content, "name").ok_or("Invalid loc.toml: missing name")?;
+    if name.trim().is_empty() {
+        return Err("Invalid loc.toml: empty name".to_string());
+    }
+    println!("Package: {} — running test suite", name);
+
+    let tests_dir = PathBuf::from("tests");
+    if !tests_dir.exists() {
+        println!("No tests/ directory found — nothing to test.");
+        return Ok(());
+    }
+
+    let mut loc_binary = None;
+    for candidate in &["loc", "./target/debug/loc", "./target/release/loc"] {
+        if std::process::Command::new(candidate)
+            .arg("--version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+        {
+            loc_binary = Some(candidate.to_string());
+            break;
+        }
+    }
+    let loc_binary = match loc_binary {
+        Some(b) => b,
+        None => {
+            eprintln!("warning: `loc` binary not found on PATH; skipping test execution.");
+            return Ok(());
+        }
+    };
+
+    let mut test_files: Vec<_> = fs::read_dir(&tests_dir)
+        .map_err(|e| format!("cannot read tests/: {}", e))?
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            e.path()
+                .extension()
+                .map_or(false, |ext| ext == "lo")
+        })
+        .map(|e| e.path())
+        .collect();
+    test_files.sort();
+
+    if test_files.is_empty() {
+        println!("No .lo test files found in tests/.");
+        return Ok(());
+    }
+
+    let mut passed = 0usize;
+    let mut failed = 0usize;
+    for test_file in &test_files {
+        let out = std::process::Command::new(&loc_binary)
+            .arg("check")
+            .arg(test_file)
+            .output()
+            .map_err(|e| format!("failed to run `loc check`: {}", e))?;
+        if out.status.success() {
+            println!("  PASS: {}", test_file.display());
+            passed += 1;
+        } else {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            println!("  FAIL: {}", test_file.display());
+            for line in stderr.lines().take(5) {
+                println!("      {}", line);
+            }
+            failed += 1;
+        }
+    }
+
+    println!();
+    println!("Test results: {} passed, {} failed", passed, failed);
+    if failed > 0 {
+        return Err(format!("{} test(s) failed", failed));
+    }
+    Ok(())
 }
 
 fn run_checks() -> Result<(), String> {

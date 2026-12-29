@@ -16,7 +16,9 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::process::Command;
 
-pub struct X86_64Backend;
+pub struct X86_64Backend {
+    target_arch: String,
+}
 
 /// Fixed frame size. Covers up to 240 stack slots and keeps the frame under
 /// one 4 KiB page so Windows stack probing is not required. Recursion simply
@@ -158,7 +160,9 @@ impl FnState {
 
 impl X86_64Backend {
     pub fn new() -> Self {
-        Self
+        Self {
+            target_arch: "x86_64".to_string(),
+        }
     }
 
     fn sanitize(&self, name: &str) -> String {
@@ -1210,6 +1214,10 @@ impl Backend for X86_64Backend {
         "x86_64"
     }
 
+    fn set_target_arch(&mut self, arch: &str) {
+        self.target_arch = arch.to_string();
+    }
+
     fn emit(
         &self,
         lir_source: &str,
@@ -1240,7 +1248,7 @@ impl Backend for X86_64Backend {
         #[cfg(not(target_os = "windows"))]
         args.push("-pthread");
         args.push("-O3");
-        args.push("-march=x86-64");
+        args.push(crate::backend::target_march(&self.target_arch));
         args.push("-o");
         args.push(temp_bin.to_str().unwrap());
         args.push(temp_asm.to_str().unwrap());

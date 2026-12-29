@@ -1,8 +1,8 @@
-# SPEC-04: Package Manager (lopm) and Package Manifest
+﻿# SPEC-08: Package Manager (lopm) and Package Manifest
 
 Version: 0.1 (Draft)
-Status: Draft — open for RFC review
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-ast.md (spec-0.1), spec/02-type-system.md (spec-0.1), spec/03-modules.md (spec-0.1)
+Status: Draft â€” open for RFC review
+Dependencies: spec/00-conventions.md (spec-0.1), spec/01-ast.md (spec-0.1), spec/04-type-system.md (spec-0.1), spec/05-modules.md (spec-0.1)
 Applies to: every `loc.toml` file, every `lopm` command, every `impl/loc/build` operation, every `impl/loc/run` operation
 
 ## 1. Motivation
@@ -23,13 +23,13 @@ This document defines:
 **PKG-001.** Every package root MUST contain a `loc.toml` file in TOML format.
 
 **PKG-002.** The manifest MUST contain a `[package]` table with:
-- `name` — package name, lowercase, alphanumeric + hyphens/underscores only
-- `version` — semver string (semver 2.0.0)
-- `description` — human-readable description
-- `license` — SPDX license identifier
-- `authors` — array of strings
-- `spec_compatibility` — Lingua Omnibus spec version this package targets (e.g. `"0.1"`)
-- `lir_version` — LIR version this package targets (e.g. `"1.2.0"`)
+- `name` â€” package name, lowercase, alphanumeric + hyphens/underscores only
+- `version` â€” semver string (semver 2.0.0)
+- `description` â€” human-readable description
+- `license` â€” SPDX license identifier
+- `authors` â€” array of strings
+- `spec_compatibility` â€” Lingua Omnibus spec version this package targets (e.g. `"0.1"`)
+- `lir_version` â€” LIR version this package targets (e.g. `"1.2.0"`)
 
 **PKG-003.** The manifest MAY contain a `[dependencies]` table mapping package names to version constraints:
 ```
@@ -53,15 +53,15 @@ languages = ["en", "ro", "fr"]
 ### 2.3 Package directory structure
 
 **PKG-010.** A package directory MUST contain:
-- `loc.toml` — package manifest
-- `src/` — source directory containing `.lo` files
+- `loc.toml` â€” package manifest
+- `src/` â€” source directory containing `.lo` files
 
 **PKG-011.** A package directory MAY contain:
-- `tests/` — test directory containing `.lo` files
-- `examples/` — example directory containing `.lo` files
-- `locales/` — language pack keyword files
-- `LICENSE` — license file
-- `README.md` — package documentation
+- `tests/` â€” test directory containing `.lo` files
+- `examples/` â€” example directory containing `.lo` files
+- `locales/` â€” language pack keyword files
+- `LICENSE` â€” license file
+- `README.md` â€” package documentation
 
 **PKG-012.** All `.lo` files inside a package MUST start with `#lingua: <iso>` directive.
 
@@ -69,21 +69,21 @@ languages = ["en", "ro", "fr"]
 
 ### 2.4 lopm commands
 
-**PKG-020.** `lopm init <name>` — creates a new package directory with `loc.toml`, `src/`, and `tests/`.
+**PKG-020.** `lopm init <name>` â€” creates a new package directory with `loc.toml`, `src/`, and `tests/`.
 
-**PKG-021.** `lopm check` — validates `loc.toml` and all `.lo` files in the current package.
+**PKG-021.** `lopm check` â€” validates `loc.toml` and all `.lo` files in the current package.
 
-**PKG-022.** `lopm list` — lists installed packages in `vendor/` or `.lopm/cache/`.
+**PKG-022.** `lopm list` â€” lists installed packages in `vendor/` or `.lopm/cache/`.
 
-**PKG-023.** `lopm version` — prints lopm version, spec compatibility, and LIR version.
+**PKG-023.** `lopm version` â€” prints lopm version, spec compatibility, and LIR version.
 
-**PKG-024.** `lopm install <path>` — installs a local directory package into `vendor/<name>/`.
+**PKG-024.** `lopm install <path>` â€” installs a local directory package into `vendor/<name>/`.
 
-**PKG-025.** `lopm install --vendor` — installs all packages from `vendor/` into `.lopm/cache/`.
+**PKG-025.** `lopm install --vendor` â€” installs all packages from `vendor/` into `.lopm/cache/`.
 
-**PKG-026.** `lopm install --offline` — same as `--vendor`; no network fetch.
+**PKG-026.** `lopm install --offline` â€” same as `--vendor`; no network fetch.
 
-**PKG-027.** `lopm publish` — verifies the current package checks out, then stages a distributable package directory in `.lopm-packages/`. No remote registry upload, no archive compression, no package signing.
+**PKG-027.** `lopm publish` â€” verifies the current package checks out, then stages a distributable package directory in `.lopm-packages/`. No remote registry upload, no archive compression, no package signing.
 
 **PKG-028.** Remote registry install is NOT implemented in spec-0.1. `lopm install` without a local directory path and without `--vendor`/`--offline` is rejected.
 
@@ -108,11 +108,11 @@ quantum = true
 
 ## 3. What is NOT claimed
 
-1. **Remote registry** — `lopm install` without a local path and without `--vendor`/`--offline` is rejected.
-2. **Package signing** — not implemented in spec-0.1.
-3. **Remote registry install** — not implemented in spec-0.1.
-4. **`lopm test`** — not implemented in spec-0.1.
-5. **Publish as registry upload** — `publish` is verified local package staging, not registry upload.
+1. **Remote registry** â€” `lopm install` without a local path and without `--vendor`/`--offline` is rejected.
+2. **Package signing** â€” not implemented in spec-0.1.
+3. **Remote registry install** â€” not implemented in spec-0.1.
+4. **`lopm test`** â€” not implemented in spec-0.1.
+5. **Publish as registry upload** â€” `publish` is verified local package staging, not registry upload.
 
 ## 4. Testing
 
@@ -129,8 +129,9 @@ A package test that passes on one machine must also pass on another with the sam
 
 ## 5. What is NOT claimed
 
-1. **Remote registry** — not implemented in spec-0.1.
-2. **Package signing** — not implemented in spec-0.1.
-3. **`lopm test`** — not implemented in spec-0.1.
-4. **Publish as registry upload** — publish is verified local package staging, not registry upload.
-5. **Cross-process concurrency** — linguadb is per-process only.
+1. **Remote registry** â€” not implemented in spec-0.1.
+2. **Package signing** â€” not implemented in spec-0.1.
+3. **`lopm test`** â€” not implemented in spec-0.1.
+4. **Publish as registry upload** â€” publish is verified local package staging, not registry upload.
+5. **Cross-process concurrency** â€” linguadb is per-process only.
+

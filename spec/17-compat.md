@@ -1,13 +1,13 @@
-SPEC-12: Compatibility & Versioning
+﻿SPEC-17: Compatibility & Versioning
 
 Version: 0.1 (Draft)
-Status: Draft — open for RFC review
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/02-grammar.md (spec-0.1), spec/03-types.md (spec-0.1), spec/04-memory.md (spec-0.1), spec/05-effects.md (spec-0.1), spec/15-lir.md (spec-0.1), spec/07-backends.md (spec-0.1), spec/08-linguadb.md (spec-0.1), spec/09-toolchain.md (spec-0.1), spec/06-stdlib.md (spec-0.1), spec/11-security.md (spec-0.1)
+Status: Draft â€” open for RFC review
+Dependencies: spec/00-conventions.md (spec-0.1), spec/02-lexical.md (spec-0.1), spec/03-grammar.md (spec-0.1), spec/06-types.md (spec-0.1), spec/07-memory.md (spec-0.1), spec/09-effects.md (spec-0.1), spec/20-lir.md (spec-0.1), spec/12-backends.md (spec-0.1), spec/13-linguadb.md (spec-0.1), spec/14-toolchain.md (spec-0.1), spec/11-stdlib.md (spec-0.1), spec/16-security.md (spec-0.1)
 Applies to: every conforming implementation, every language pack, the LTS migration tool
 
 1. Motivation
 
-Compatibility and versioning ensure the LTS promise (Principle 13). Each major version ships with lo-migrate for automated migration. Deprecation follows CONV-050…CONV-052. This document defines:
+Compatibility and versioning ensure the LTS promise (Principle 13). Each major version ships with lo-migrate for automated migration. Deprecation follows CONV-050â€¦CONV-052. This document defines:
 
     SemVer for the language (CONV-030),
 
@@ -37,7 +37,7 @@ COMP-008. An implementation MUST declare which spec-{MAJOR}.{MINOR} it implement
 
 3. Formal grammar or tables
 
-Table — versioning scheme summary:
+Table â€” versioning scheme summary:
 
 | Artefact | Scheme | Example |
 |----------|--------|---------|
@@ -67,15 +67,15 @@ Minimum required at spec-0.1. Every file carries a # covers: COMP-NNN header per
 
 | Rule | Test path |
 |------|-----------|
-| COMP-001 … COMP-008 | conformance/comp/001/compat.lo |
+| COMP-001 â€¦ COMP-008 | conformance/comp/001/compat.lo |
 
 6. Interactions with other sections
 
-SPEC-00: COMP extends CONV-030…CONV-034 with migration rules; deprecation per CONV-050…052.
+SPEC-00: COMP extends CONV-030â€¦CONV-034 with migration rules; deprecation per CONV-050â€¦052.
 
 SPEC-09: lo-migrate is distributed via lopm.
 
-SPEC-13: Governance governs deprecation proposals (RFC process).
+SPEC-18: Governance governs deprecation proposals (RFC process).
 
 7. Open questions
 

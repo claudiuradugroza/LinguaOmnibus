@@ -8,3 +8,4 @@ pub mod lexer;
 pub mod lir;
 pub mod parser;
 pub mod type_checker;
+pub mod modules;

@@ -279,6 +279,54 @@ pub enum Expr {
     Try { operand: Box<Expr>, span: Span },
 }
 
+impl Expr {
+    /// Source span of this expression, for error reporting.
+    pub fn span(&self) -> Span {
+        match self {
+            Expr::Ident(_, span) => span.clone(),
+            Expr::Literal(_, span) => span.clone(),
+            Expr::BinaryOp { span, .. } => span.clone(),
+            Expr::UnaryOp { span, .. } => span.clone(),
+            Expr::Borrow { span, .. } => span.clone(),
+            Expr::Assign { span, .. } => span.clone(),
+            Expr::Call { span, .. } => span.clone(),
+            Expr::MethodCall { span, .. } => span.clone(),
+            Expr::FieldAccess { span, .. } => span.clone(),
+            Expr::Index { span, .. } => span.clone(),
+            Expr::StructLit { span, .. } => span.clone(),
+            Expr::ArrayLit { span, .. } => span.clone(),
+            Expr::VecLit { span, .. } => span.clone(),
+            Expr::TupleLit { span, .. } => span.clone(),
+            Expr::IfExpr { span, .. } => span.clone(),
+            Expr::Block(block) => block.span.clone(),
+            Expr::Cast { span, .. } => span.clone(),
+            Expr::Closure { span, .. } => span.clone(),
+            Expr::AwaitExpr { span, .. } => span.clone(),
+            Expr::SpawnExpr { span, .. } => span.clone(),
+            Expr::Try { span, .. } => span.clone(),
+        }
+    }
+}
+
+impl Statement {
+    /// Source span of this statement, for error reporting.
+    pub fn span(&self) -> Span {
+        match self {
+            Statement::VarDecl(v) => v.span.clone(),
+            Statement::ConstDecl(c) => c.span.clone(),
+            Statement::IfStmt(i) => i.span.clone(),
+            Statement::WhileStmt(w) => w.span.clone(),
+            Statement::ForStmt(f) => f.span.clone(),
+            Statement::MatchStmt(m) => m.span.clone(),
+            Statement::ReturnStmt(r) => r.span.clone(),
+            Statement::BreakStmt(span) | Statement::ContinueStmt(span) => span.clone(),
+            Statement::QuantumBlock(b) => b.span.clone(),
+            Statement::ExprStmt(_, span) => span.clone(),
+            Statement::AsmStmt(_, span) => span.clone(),
+        }
+    }
+}
+
 /// Capture mode for closures (SPEC-04).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaptureMode {

@@ -123,10 +123,18 @@ impl LanguagePack {
     }
 
     /// Reverse lookup: given a natural-language keyword string, return the KW slot.
+    ///
+    /// Iterates slots in sorted (deterministic) order so that overlapping
+    /// keywords (e.g. `return` vs `returnează`) always resolve to the same
+    /// slot regardless of `HashMap` iteration order.
     pub fn keyword_slot(&self, word: &str) -> Option<String> {
-        for (slot, words) in &self.keywords {
-            if words.iter().any(|w| w == word) {
-                return Some(slot.clone());
+        let mut slots: Vec<&String> = self.keywords.keys().collect();
+        slots.sort();
+        for slot in slots {
+            if let Some(words) = self.keywords.get(slot) {
+                if words.iter().any(|w| w == word) {
+                    return Some(slot.clone());
+                }
             }
         }
         None

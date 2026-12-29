@@ -111,7 +111,12 @@ impl TypeChecker {
             self.check_item(item)?;
         }
         if !self.errors.is_empty() {
-            return Err(self.errors.remove(0));
+            // Report all accumulated errors instead of silently dropping all
+            // but the first one (remove(0) destroyed the rest).
+            let messages: Vec<String> = self.errors.iter()
+                .map(|e| format!("{} (code {})", e, e.code()))
+                .collect();
+            return Err(LocError::Internal(format!("{} type error(s): {}", messages.len(), messages.join("; "))));
         }
         Ok(())
     }
@@ -180,7 +185,7 @@ impl TypeChecker {
                         .collect();
                     for method_name in &iface_methods {
                         if !method_name.is_empty() && !im.methods.iter().any(|m| m.name == *method_name) {
-                            self.errors.push(LocError::ReturnTypeMismatch);
+                            self.errors.push(LocError::MissingInterfaceMethod { method: method_name.clone(), span: im.span.clone() });
                         }
                     }
                 }
@@ -266,7 +271,7 @@ impl TypeChecker {
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         for field in &s.fields {
             if !seen.insert(field.name.clone()) {
-                self.errors.push(LocError::ReturnTypeMismatch); // reused as generic "declaration conflict"
+                self.errors.push(LocError::DuplicateField { name: field.name.clone(), span: field.span.clone() });
             }
             // Field type must be a known user type (struct/enum) or a primitive.
             if !self.is_known_type(&field.ty) {
@@ -280,7 +285,7 @@ impl TypeChecker {
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         for variant in &e.variants {
             if !seen.insert(variant.name.clone()) {
-                self.errors.push(LocError::ReturnTypeMismatch); // reused as generic "declaration conflict"
+                self.errors.push(LocError::DuplicateVariant { name: variant.name.clone(), span: variant.span.clone() });
             }
             for arg_ty in &variant.args {
                 if !self.is_known_type(arg_ty) {
@@ -313,7 +318,7 @@ impl TypeChecker {
         let val_ty = self.infer_expr(&c.value);
         let ok = val_ty == c.ty;
         if !ok {
-            self.errors.push(LocError::ReturnTypeMismatch);
+            self.errors.push(LocError::TypeMismatch { expected: format!("{:?}", c.ty), found: format!("{:?}", val_ty), span: c.span.clone() });
         } else {
             if let Some(scope) = self.env.last_mut() {
                 scope.insert(c.name.clone(), (c.ty.clone(), Ownership::Owned));
@@ -338,7 +343,7 @@ impl TypeChecker {
                 // inferred from the declaration (TYPE-016).
                 || matches!((&declared, &val_ty), (Type::Result(d_ok, _), Type::Result(v_ok, _)) if d_ok == v_ok);
             if !ok && v.ty.is_some() {
-                self.errors.push(LocError::ReturnTypeMismatch);
+                self.errors.push(LocError::TypeMismatch { expected: format!("{:?}", declared), found: format!("{:?}", val_ty), span: v.span.clone() });
             } else {
                 if let Some(scope) = self.env.last_mut() {
                     scope.insert(v.name.clone(), (declared, Ownership::Owned));
@@ -625,6 +630,9 @@ impl TypeChecker {
             }
             Statement::MatchStmt(m) => {
                 let scrutinee_ty = self.infer_expr(&m.expr);
+                if m.arms.is_empty() {
+                    self.errors.push(LocError::InferenceFailed);
+                }
                 for arm in &m.arms {
                     // Reject unsupported pattern kinds explicitly (no silent wrong paths)
                     let pattern_supported = match &arm.pattern {
@@ -748,7 +756,7 @@ impl TypeChecker {
                         || matches!(expected, Type::Generic(_))
                         || matches!(vt, Type::Generic(_));
                     if !ok {
-                        self.errors.push(LocError::ReturnTypeMismatch);
+                        self.errors.push(LocError::ReturnTypeMismatch { span: v.span().clone() });
                     }
                 }
                 Ok(())
@@ -1331,7 +1339,14 @@ impl TypeChecker {
                     let mut subst: HashMap<String, Type> = HashMap::new();
                     for (i, arg_ty) in arg_types.iter().enumerate() {
                         if let Some(param) = params.get(i) {
-                            unify_type(param, arg_ty, &mut subst);
+                            if !unify_type(param, arg_ty, &mut subst) {
+                                let span = args.get(i).map_or(Span::default(), |a| a.span().clone());
+                                self.errors.push(LocError::GenericArgumentMismatch {
+                                    expected: format!("{:?}", param),
+                                    found: format!("{:?}", arg_ty),
+                                    span,
+                                });
+                            }
                         }
                     }
                     // TYPE-019/020: every declared generic must be inferred
@@ -1526,16 +1541,35 @@ impl TypeChecker {
                 }
                 Type::Path(path.clone())
             },
-            Expr::IfExpr { then, else_, .. } => {
-                let _ = self.infer_expr(then);
-                self.infer_expr(else_)
+            Expr::IfExpr { cond, then, else_, .. } => {
+                // TYPE-031: condition must be Bool; then/else branches must agree.
+                let cond_ty = self.infer_expr(cond);
+                if cond_ty != Type::Bool {
+                    self.errors.push(LocError::ConditionNotBool);
+                }
+                let then_ty = self.infer_expr(then);
+                let else_ty = self.infer_expr(else_);
+                if then_ty != else_ty {
+                    self.errors.push(LocError::BranchTypeMismatch);
+                }
+                else_ty
             }
             Expr::Block(b) => {
-                if let Some(Statement::ExprStmt(e, _)) = b.statements.last() {
-                    self.infer_expr(e)
-                } else {
-                    Type::Unit
+                // Check every statement (not just the last one) so that type,
+                // move, borrow and effect errors in earlier statements are not
+                // silently dropped.
+                let mut last_ty = Type::Unit;
+                for stmt in &b.statements {
+                    match stmt {
+                        Statement::ExprStmt(e, _) => {
+                            last_ty = self.infer_expr(e);
+                        }
+                        _ => {
+                            let _ = self.check_statement(stmt);
+                        }
+                    }
                 }
+                last_ty
             }
             Expr::Cast { expr, target_type, .. } => {
                 // TYPE-042: only scalar conversions and the TYPE-041
@@ -1559,6 +1593,8 @@ impl TypeChecker {
                 if let Type::JoinHandle(h) = inner {
                     *h
                 } else {
+                    // EFF-022: awaiting a non-JoinHandle is a type error.
+                    self.errors.push(LocError::AwaitOnNonHandle);
                     inner
                 }
             }
@@ -1587,19 +1623,19 @@ impl TypeChecker {
                 match ot {
                     Type::Option(inner) => {
                         if !matches!(self.current_return_type, Some(Type::Option(_))) {
-                            self.errors.push(LocError::ReturnTypeMismatch);
+                            self.errors.push(LocError::QuestionReturnTypeMismatch { span: operand.span().clone() });
                         }
                         *inner
                     }
                     Type::Result(ok, _err) => {
                         if !matches!(self.current_return_type, Some(Type::Result(_, _))) {
-                            self.errors.push(LocError::ReturnTypeMismatch);
+                            self.errors.push(LocError::QuestionReturnTypeMismatch { span: operand.span().clone() });
                         }
                         *ok
                     }
                     _ => {
                         // ? applied to something that is not Option/Result.
-                        self.errors.push(LocError::ReturnTypeMismatch);
+                        self.errors.push(LocError::QuestionOnNonOptionResult { span: operand.span().clone() });
                         Type::Int32
                     }
                 }
@@ -1837,50 +1873,88 @@ fn is_scalar_cast(ty: &Type) -> bool {
 /// Is `src as dst` a valid explicit cast? Scalar-to-scalar conversions are
 /// allowed, as are the TYPE-041 coercions written explicitly:
 /// T -> Option<T> and T -> Result<T, E>.
+///
+/// Narrowing / unrelated conversions are rejected: Bool <-> Float has no
+/// natural relationship, so `Bool as F64` (and `Bool as Option<F64>`) fails.
 fn is_valid_cast(src: &Type, dst: &Type) -> bool {
     if is_scalar_cast(src) && is_scalar_cast(dst) {
-        return true;
+        return scalar_cast_allowed(src, dst);
     }
     if is_scalar_cast(src) {
         match dst {
-            Type::Option(inner) => return is_scalar_cast(inner),
-            Type::Result(ok, err) => return is_scalar_cast(ok) && is_scalar_cast(err),
+            Type::Option(inner) => return is_scalar_cast(inner) && scalar_cast_allowed(src, inner),
+            Type::Result(ok, err) => {
+                return is_scalar_cast(ok) && is_scalar_cast(err)
+                    && scalar_cast_allowed(src, ok)
+                    && scalar_cast_allowed(src, err);
+            }
             _ => {}
         }
     }
     false
 }
 
+/// Whether a scalar-to-scalar `as` cast is sound. Blocks Bool <-> Float
+/// (no natural relationship) while allowing Int/Float/Bool inter-conversions
+/// that C itself permits.
+fn scalar_cast_allowed(src: &Type, dst: &Type) -> bool {
+    use Type::*;
+    match (src, dst) {
+        (Bool, Bool) => true,
+        (Bool, Int8 | Int16 | Int32 | Int64 | Int128 | Uint8 | Uint16 | Uint32 | Uint64 | Uint128) => true,
+        (Int8 | Int16 | Int32 | Int64 | Int128 | Uint8 | Uint16 | Uint32 | Uint64 | Uint128, Bool) => true,
+        (F32, F32) | (F64, F64) | (F32, F64) | (F64, F32) => true,
+        (Int8 | Int16 | Int32 | Int64 | Int128 | Uint8 | Uint16 | Uint32 | Uint64 | Uint128, F32 | F64) => true,
+        (F32 | F64, Int8 | Int16 | Int32 | Int64 | Int128 | Uint8 | Uint16 | Uint32 | Uint64 | Uint128) => true,
+        (Int8 | Int16 | Int32 | Int64 | Int128 | Uint8 | Uint16 | Uint32 | Uint64 | Uint128, Int8 | Int16 | Int32 | Int64 | Int128 | Uint8 | Uint16 | Uint32 | Uint64 | Uint128) => true,
+        // Bool <-> Float: no natural relationship → reject.
+        (Bool, F32 | F64) | (F32 | F64, Bool) => false,
+        _ => false,
+    }
+}
+
 /// Unify a declared parameter type with an argument type to infer generic
-/// arguments (TYPE-019). The first binding wins for each type parameter.
-fn unify_type(param: &Type, arg: &Type, subst: &mut HashMap<String, Type>) {
+/// arguments (TYPE-019). Returns `false` on structural mismatch (e.g. `Int32`
+/// vs `Int8`, or a generic already bound to a different type). The first
+/// binding wins for each type parameter, but subsequent arguments must agree.
+fn unify_type(param: &Type, arg: &Type, subst: &mut HashMap<String, Type>) -> bool {
     match param {
-        Type::Generic(n) => {
-            subst.entry(n.clone()).or_insert_with(|| arg.clone());
-        }
+        Type::Generic(n) => match subst.get(n) {
+            Some(existing) => existing == arg,
+            None => {
+                subst.insert(n.clone(), arg.clone());
+                true
+            }
+        },
         Type::Option(inner) => {
             if let Type::Option(arg_inner) = arg {
-                unify_type(inner, arg_inner, subst);
+                unify_type(inner, arg_inner, subst)
+            } else {
+                false
             }
         }
         Type::Result(ok, err) => {
             if let Type::Result(arg_ok, arg_err) = arg {
-                unify_type(ok, arg_ok, subst);
-                unify_type(err, arg_err, subst);
+                unify_type(ok, arg_ok, subst) && unify_type(err, arg_err, subst)
+            } else {
+                false
             }
         }
         Type::Array(inner) => {
             if let Type::Array(arg_inner) = arg {
-                unify_type(inner, arg_inner, subst);
+                unify_type(inner, arg_inner, subst)
+            } else {
+                false
             }
         }
         Type::Map(k, v) => {
             if let Type::Map(arg_k, arg_v) = arg {
-                unify_type(k, arg_k, subst);
-                unify_type(v, arg_v, subst);
+                unify_type(k, arg_k, subst) && unify_type(v, arg_v, subst)
+            } else {
+                false
             }
         }
-        _ => {}
+        _ => param == arg,
     }
 }
 

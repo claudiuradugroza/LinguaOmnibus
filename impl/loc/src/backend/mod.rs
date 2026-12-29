@@ -40,6 +40,9 @@ impl From<io::Error> for BackendError {
 /// Backend trait for code generation.
 pub trait Backend {
     fn name(&self) -> &'static str;
+    /// Set the target architecture (e.g. "x86_64", "aarch64", "arm64").
+    /// Defaults to "x86_64". Used to pick `-march` and the LLVM target triple.
+    fn set_target_arch(&mut self, arch: &str);
     /// Emit LIR to a native binary. `extra_objects` are additional .o/.obj
     /// files to link into the final binary (e.g. from lo-bin-addon).
     fn emit(
@@ -47,6 +50,31 @@ pub trait Backend {
         lir_source: &str,
         extra_objects: &[std::path::PathBuf],
     ) -> Result<Vec<u8>, BackendError>;
+}
+
+/// Map a target architecture name to a clang/gcc `-march` value.
+pub fn target_march(arch: &str) -> &'static str {
+    match arch {
+        "aarch64" | "arm64" => "-march=armv8-a",
+        _ => "-march=x86-64",
+    }
+}
+
+/// Map a target architecture name to an LLVM target triple for the host OS.
+pub fn target_triple(arch: &str) -> String {
+    let arch_part = if arch == "aarch64" || arch == "arm64" {
+        "aarch64"
+    } else {
+        "x86_64"
+    };
+    let os_part = if cfg!(target_os = "windows") {
+        "pc-windows-msvc"
+    } else if cfg!(target_os = "macos") {
+        "apple-darwin"
+    } else {
+        "unknown-linux-gnu"
+    };
+    format!("{}-{}", arch_part, os_part)
 }
 
 /// Select a backend by name.

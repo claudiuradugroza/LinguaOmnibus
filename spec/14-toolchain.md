@@ -1,8 +1,8 @@
-SPEC-09: Toolchain
+﻿SPEC-14: Toolchain
 
 Version: 0.1 (Draft)
-Status: Draft — open for RFC review
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/15-lir.md (spec-0.1), spec/08-linguadb.md (spec-0.1)
+Status: Draft â€” open for RFC review
+Dependencies: spec/00-conventions.md (spec-0.1), spec/02-lexical.md (spec-0.1), spec/20-lir.md (spec-0.1), spec/13-linguadb.md (spec-0.1)
 Applies to: loc, lopm, lolsp, lofmt, lodoc, lotest implementations
 
 1. Motivation
@@ -37,7 +37,7 @@ TOOL-006. loc MUST: build, check, run, emit LIR (loc emit-lir), dump AST (loc du
 
 TOOL-007. lolsp MUST provide: autocomplete, goto definition, hover (type info), diagnostics (using LEX-013 error recovery, MEM/EFF error codes).
 
-TOOL-008. lofmt MUST normalize source files: indentation (GRAM-045), decimal separator per pack (LEX-064), vertical tab → space (LEX-021).
+TOOL-008. lofmt MUST normalize source files: indentation (GRAM-045), decimal separator per pack (LEX-064), vertical tab â†’ space (LEX-021).
 
 TOOL-009. lodoc MUST generate documentation from doc-comment metadata (LEX-084).
 
@@ -55,11 +55,11 @@ offline  = false
 
 2.2 Tool contracts
 
-Table — tool summary:
+Table â€” tool summary:
 
 | Tool | Spec | Purpose | Language |
 |------|------|---------|----------|
-| loc | SPEC-09 | Compiler | Rust (bootstrap) → LO |
+| loc | SPEC-09 | Compiler | Rust (bootstrap) â†’ LO |
 | lopm | SPEC-09 | Package manager | Rust |
 | lolsp | SPEC-09 | Language server | Rust |
 | lofmt | SPEC-09 | Formatter | Rust |
@@ -100,8 +100,8 @@ Minimum required at spec-0.1. Every file carries a # covers: TOOL-NNN header per
 
 | Rule | Test path |
 |------|-----------|
-| TOOL-001 … TOOL-005 | conformance/tool/001/toolchain.lo |
-| TOOL-006 … TOOL-010 | conformance/tool/010/tool_contracts.lo |
+| TOOL-001 â€¦ TOOL-005 | conformance/tool/001/toolchain.lo |
+| TOOL-006 â€¦ TOOL-010 | conformance/tool/010/tool_contracts.lo |
 
 6. Interactions with other sections
 

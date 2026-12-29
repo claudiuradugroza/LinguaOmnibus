@@ -1,8 +1,8 @@
-# SPEC-02: Type System & Effects
+﻿# SPEC-04: Type System & Effects
 
 Version: 0.1 (Draft)
-Status: Draft — open for RFC review
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/01-ast.md (spec-0.1)
+Status: Draft â€” open for RFC review
+Dependencies: spec/00-conventions.md (spec-0.1), spec/02-lexical.md (spec-0.1), spec/01-ast.md (spec-0.1)
 Applies to: every `.lo` source file, every `loc` type-checker implementation, every `lolsp`/`lofmt`/`lodoc` consumer of the AST, every language pack under `langpacks/`
 
 ## 1. Motivation
@@ -77,7 +77,7 @@ This document defines:
 | `[FILESYSTEM]` | `filesystem` | File system builtins (`read_file`, `write_file`) and other file operations |
 | `[QUANTUM]` | `quantum` | Quantum intrinsics (`alloc_qubit`, `H`, `CNOT`, `measure`) |
 
-**TYPE-023.** Async functions (`async function`) auto-carry `[IO]`. `await` requires an async context — rejected with `E0201_await_outside_async`.
+**TYPE-023.** Async functions (`async function`) auto-carry `[IO]`. `await` requires an async context â€” rejected with `E0201_await_outside_async`.
 
 **TYPE-024.** `spawn` evaluates its closure immediately on the current thread and returns a completed handle. `spawn` does NOT require `[IO]` unless the closure body performs `[IO]` effects.
 
@@ -86,11 +86,11 @@ This document defines:
 ### 2.5 Ownership and borrows
 
 **TYPE-026.** Every value has exactly one of the following ownership states:
-- `Owned` — the variable owns the value and may move it.
-- `Moved` — the value has been moved out; any use is rejected with `M0101_use_after_move`.
-- `Borrowed(N)` — `N` shared borrows are active. `N = 0` is equivalent to `Owned`.
-- `MutBorrowed` — a mutable borrow is active. No other access is permitted.
-- `Reborrowed(Box<Ownership>)` — the variable has been reborrowed (`&mut r1` where `r1: &mut T` or `& r1` where `r1: &mut T`). The variable is frozen; direct use is rejected with `M0205_reborrow_conflict`. When the reborrow dies, ownership is restored to the previous state.
+- `Owned` â€” the variable owns the value and may move it.
+- `Moved` â€” the value has been moved out; any use is rejected with `M0101_use_after_move`.
+- `Borrowed(N)` â€” `N` shared borrows are active. `N = 0` is equivalent to `Owned`.
+- `MutBorrowed` â€” a mutable borrow is active. No other access is permitted.
+- `Reborrowed(Box<Ownership>)` â€” the variable has been reborrowed (`&mut r1` where `r1: &mut T` or `& r1` where `r1: &mut T`). The variable is frozen; direct use is rejected with `M0205_reborrow_conflict`. When the reborrow dies, ownership is restored to the previous state.
 
 **TYPE-027.** Moving a non-`Copy` value (`string`, `string`, `string`, `string`) marks the source as `Moved`. Using a moved value is rejected with `M0101_use_after_move`.
 
@@ -102,7 +102,7 @@ This document defines:
 
 ### 2.6 Type checking rules
 
-**TYPE-031.** Assignment type checking: `var x: T = expr` requires `expr` to have type `T` (or a subtype per §2.7). Mismatch is rejected with `T0204_return_type_mismatch`.
+**TYPE-031.** Assignment type checking: `var x: T = expr` requires `expr` to have type `T` (or a subtype per Â§2.7). Mismatch is rejected with `T0204_return_type_mismatch`.
 
 **TYPE-032.** Function call argument checking: each argument must match the corresponding parameter type exactly. Mismatch is rejected with `T0204_return_type_mismatch`.
 
@@ -134,8 +134,8 @@ function add(a: i32, b: i32) returns i32:
 
 **Romanian:**
 ```lo
-funcție aduna(a: i32, b: i32) returnează int32:
-    returnează a + b
+funcÈ›ie aduna(a: i32, b: i32) returneazÄƒ int32:
+    returneazÄƒ a + b
 ```
 
 **Canonical AST (identical for both):**
@@ -193,3 +193,4 @@ A negative test that passes in English must also pass in all other supported lan
 3. **Full quantum semantics**. Quantum is a deterministic state-vector simulator; shot sampling, noise, and hardware execution are not modeled.
 4. **Async/await/spawn as real concurrency**. These use synchronous lowering; `spawn` runs immediately and returns a completed handle. No lightweight threads, scheduling, or async I/O suspension; the `'static`/`Send` bounds are not checked.
 5. **Escaping or higher-order closures**. Closures are lowered to direct calls with captured values as arguments. Storing a closure in a data structure, returning it, or calling it through a function pointer is not supported.
+

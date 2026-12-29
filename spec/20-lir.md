@@ -1,8 +1,8 @@
-SPEC-15: Intermediate Representation (LIR)
+﻿SPEC-20: Intermediate Representation (LIR)
 
 Version: 1.0-RC1
-Status: Final — RC1 (frozen for release candidate 1)
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/02-grammar.md (spec-0.1), spec/03-types.md (spec-0.1), spec/04-memory.md (spec-0.1), spec/05-effects.md (spec-0.1)
+Status: Final â€” RC1 (frozen for release candidate 1)
+Dependencies: spec/00-conventions.md (spec-0.1), spec/02-lexical.md (spec-0.1), spec/03-grammar.md (spec-0.1), spec/06-types.md (spec-0.1), spec/07-memory.md (spec-0.1), spec/09-effects.md (spec-0.1)
 Applies to: every loc implementation, every backend implementation, every LIR consumer
 
 1. Motivation
@@ -57,7 +57,7 @@ LIR-024. Memory: alloc (scalar and array [elem; len]), load, store (scalar and a
 
 LIR-025. Control: call, ret, br, br.cond, switch.
 
-LIR-026. Concurrency: spawn_thread (func, arg) → thread handle; join_thread (handle) → result.
+LIR-026. Concurrency: spawn_thread (func, arg) â†’ thread handle; join_thread (handle) â†’ result.
 
 LIR-027. Quantum: qubit.alloc, qubit.measure, qubit.gate.
 
@@ -98,7 +98,7 @@ block      = ident ":" instruction* terminator ;
 instruction  = "%" ident "=" opcode operand* ;
 terminator   = "ret" operand | "br" label | "br.cond" operand label label | "switch" operand label+ ;
 
-Table — LIR opcodes:
+Table â€” LIR opcodes:
 
 | Opcode | Operands | Semantics |
 |--------|----------|-----------|
@@ -142,10 +142,10 @@ Table — LIR opcodes:
 | br | %label | unconditional branch |
 | br.cond | %cond, %label_true, %label_false | conditional branch |
 | switch | %operand, %label+ | jump table |
-| spawn_thread | %func, %arg | spawn OS thread → thread handle |
-| join_thread | %handle | join thread → result |
+| spawn_thread | %func, %arg | spawn OS thread â†’ thread handle |
+| join_thread | %handle | join thread â†’ result |
 | qubit.alloc | | allocate qubit |
-| qubit.measure | %qubit | measure qubit → bool |
+| qubit.measure | %qubit | measure qubit â†’ bool |
 | qubit.gate | %qubit, %gate | apply quantum gate |
 | effect.enter | %effect | enter effect scope |
 | effect.exit | %effect | exit effect scope |
@@ -198,19 +198,19 @@ module concurrent {
 ## 4.4 Text processing in Romanian (RO)
 
 #lingua: RO
-funcție main() returnează int32 cu [FILESYSTEM]:
-    variabilă conținut: string = read_file("input.txt")
-    variabilă caractere: int32 = len(conținut)
-    variabilă linii: int32 = numără_linii(conținut)
-    variabilă cuvinte: int32 = numără_cuvinte(conținut)
-    variabilă propoziții: int32 = numără_propoziții(conținut)
-    variabilă lung: string = cel_mai_lung_cuvânt(conținut)
+funcÈ›ie main() returneazÄƒ int32 cu [FILESYSTEM]:
+    variabilÄƒ conÈ›inut: string = read_file("input.txt")
+    variabilÄƒ caractere: int32 = len(conÈ›inut)
+    variabilÄƒ linii: int32 = numÄƒrÄƒ_linii(conÈ›inut)
+    variabilÄƒ cuvinte: int32 = numÄƒrÄƒ_cuvinte(conÈ›inut)
+    variabilÄƒ propoziÈ›ii: int32 = numÄƒrÄƒ_propoziÈ›ii(conÈ›inut)
+    variabilÄƒ lung: string = cel_mai_lung_cuvÃ¢nt(conÈ›inut)
 
-    variabilă hist: [int32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    variabilă total_caractere_cuvinte: int32 = statistici_lungime(conținut, hist)
+    variabilÄƒ hist: [int32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    variabilÄƒ total_caractere_cuvinte: int32 = statistici_lungime(conÈ›inut, hist)
 
-    variabilă medie: int32 = 0
-    dacă cuvinte > 0 atunci:
+    variabilÄƒ medie: int32 = 0
+    dacÄƒ cuvinte > 0 atunci:
         medie = total_caractere_cuvinte / cuvinte
 
     print("=== Raport detaliat ===")
@@ -220,22 +220,22 @@ funcție main() returnează int32 cu [FILESYSTEM]:
     print(linii)
     print("Cuvinte:")
     print(cuvinte)
-    print("Propoziții:")
-    print(propoziții)
-    print("Cel mai lung cuvânt:")
+    print("PropoziÈ›ii:")
+    print(propoziÈ›ii)
+    print("Cel mai lung cuvÃ¢nt:")
     print(lung)
     print("Media lungimii cuvintelor:")
     print(medie)
     print("Histograma lungimii cuvintelor (1-10):")
-    variabilă i: int32 = 1
-    cât timp i <= 10:
+    variabilÄƒ i: int32 = 1
+    cÃ¢t timp i <= 10:
         print("Lungime ")
         print(i)
         print(": ")
         print(hist[i])
         i = i + 1
 
-    returnează 0
+    returneazÄƒ 0
 }
 
 ## 5. Conformance tests
@@ -244,11 +244,11 @@ Minimum required at spec-0.1. Every file carries a # covers: LIR-NNN header per 
 
 | Rule | Test path |
 |------|-----------|
-| LIR-001 … LIR-003 | conformance/lir/001/version.lo |
-| LIR-010 … LIR-016 | conformance/lir/010/text_format.lo |
-| LIR-020 … LIR-030 | conformance/lir/020/instruction_set.lo |
-| LIR-031 … LIR-033 | conformance/lir/030/identity.lo |
-| LIR-040 … LIR-042 | conformance/lir/040/binary_format.lo |
+| LIR-001 â€¦ LIR-003 | conformance/lir/001/version.lo |
+| LIR-010 â€¦ LIR-016 | conformance/lir/010/text_format.lo |
+| LIR-020 â€¦ LIR-030 | conformance/lir/020/instruction_set.lo |
+| LIR-031 â€¦ LIR-033 | conformance/lir/030/identity.lo |
+| LIR-040 â€¦ LIR-042 | conformance/lir/040/binary_format.lo |
 
 6. Interactions with other sections
 
@@ -286,3 +286,4 @@ Q4. LIR version bump policy. When does LIR version increment independently of la
 | 1.0-RC1 | 2026-12-11 | Finalized for RC1. Added const.* opcodes, alloca arrays, spawn_thread/join_thread concurrency, cast, closure opcodes. Updated opcode table and examples. |
 
 End of SPEC-15 (spec-0.1 / RC1).
+

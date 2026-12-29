@@ -1,13 +1,13 @@
-# SPEC-01: Canonical AST (Abstract Syntax Tree)
+﻿# SPEC-01: Canonical AST (Abstract Syntax Tree)
 
 Version: 0.1 (Draft)
-Status: Draft — open for RFC review
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1)
+Status: Draft â€” open for RFC review
+Dependencies: spec/00-conventions.md (spec-0.1), spec/02-lexical.md (spec-0.1)
 Applies to: every `.lo` source file, every `loc` implementation (notably `loc dump-ast --canonical`), every `lolsp`/`lofmt`/`lodoc` consumer of the AST, every language pack under `langpacks/`
 
 ## 1. Motivation
 
-The core multilingual promise of Lingua Omnibus is that the same program written in different natural languages produces the **same canonical AST structure**, regardless of which keywords are used. `fn main() returns Unit:` in English and `funcție main() returnează Unit:` in Romanian must produce byte-identical canonical AST JSON (after normalizing string literals and stripping language-pack metadata).
+The core multilingual promise of Lingua Omnibus is that the same program written in different natural languages produces the **same canonical AST structure**, regardless of which keywords are used. `fn main() returns Unit:` in English and `funcÈ›ie main() returneazÄƒ Unit:` in Romanian must produce byte-identical canonical AST JSON (after normalizing string literals and stripping language-pack metadata).
 
 Without a dedicated specification, the shape of the canonical AST is implementation-defined in `impl/loc/src/main.rs` (`dump_ast_canonical`), which is partial and uses `Stmt`/`Expr` fallback variants. This document makes the canonical AST **normative, complete, and testable**.
 
@@ -27,11 +27,11 @@ Source locations (`Span`: `byte_offset`, `line`, `column`) are part of the in-me
 
 ### AST-004. Language metadata stripping
 
-The `lingua` field of `File` (ISO code from the `#lingua:` directive) and any pack-specific metadata (`lingua_meta`) **MUST be stripped** from canonical output. See §2.4.
+The `lingua` field of `File` (ISO code from the `#lingua:` directive) and any pack-specific metadata (`lingua_meta`) **MUST be stripped** from canonical output. See Â§2.4.
 
 ### AST-005. Node kind enumeration
 
-Every node kind emitted by a conforming implementation MUST be drawn from the closed list in §2.6. Emitting a node kind outside this list is non-conforming (GRAM-050).
+Every node kind emitted by a conforming implementation MUST be drawn from the closed list in Â§2.6. Emitting a node kind outside this list is non-conforming (GRAM-050).
 
 ### AST-006. JSON serialization (GRAM-054)
 
@@ -59,7 +59,7 @@ Numbers are emitted as their canonical decimal/integer representation:
 
 ### AST-011. String escaping
 
-String values are JSON-escaped per RFC 8259 (U+0000–U+001F escaped as `\u00XX`, `"` and `\` escaped, Unicode kept as UTF-8).
+String values are JSON-escaped per RFC 8259 (U+0000â€“U+001F escaped as `\u00XX`, `"` and `\` escaped, Unicode kept as UTF-8).
 
 ### AST-012. Booleans
 
@@ -67,7 +67,7 @@ Boolean values are the JSON literals `true` and `false`.
 
 ### AST-013. Null
 
-The `null` JSON value is used only where a field is explicitly optional and absent (omitted key rather than `null`, unless the schema says otherwise — see §2.6).
+The `null` JSON value is used only where a field is explicitly optional and absent (omitted key rather than `null`, unless the schema says otherwise â€” see Â§2.6).
 
 ### AST-014. Root structure
 
@@ -345,17 +345,17 @@ Each node kind below lists its fields and where they appear in canonical JSON.
 
 ### Types
 
-#### `Type::Int8` … `Type::Int128`
+#### `Type::Int8` â€¦ `Type::Int128`
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `kind` | `"Type::Int8"` … `"Type::Int128"` | |
+| `kind` | `"Type::Int8"` â€¦ `"Type::Int128"` | |
 
-#### `Type::UInt8` … `Type::UInt128`
+#### `Type::UInt8` â€¦ `Type::UInt128`
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `kind` | `"Type::UInt8"` … `"Type::UInt128"` | |
+| `kind` | `"Type::UInt8"` â€¦ `"Type::UInt128"` | |
 
 #### `Type::F32`
 
@@ -490,25 +490,25 @@ function main() returns Unit:
 **Romanian:**
 ```lo
 #lingua: RO
-funcție main() returnează Unit:
+funcÈ›ie main() returneazÄƒ Unit:
     print("Salut, lume!")
-    returnează ()
+    returneazÄƒ ()
 ```
 
 **Arabic:**
 ```lo
 #lingua: AR
-دالة main() يُرجع وحدة:
-    print("مرحبا، العالم!")
-    إرجاع ()
+Ø¯Ø§Ù„Ø© main() ÙŠÙØ±Ø¬Ø¹ ÙˆØ­Ø¯Ø©:
+    print("Ù…Ø±Ø­Ø¨Ø§ØŒ Ø§Ù„Ø¹Ø§Ù„Ù…!")
+    Ø¥Ø±Ø¬Ø§Ø¹ ()
 ```
 
 **Chinese:**
 ```lo
 #lingua: ZH
-函数 main() 返回类型 单位:
-    print("你好，世界！")
-    返回 ()
+å‡½æ•° main() è¿”å›žç±»åž‹ å•ä½:
+    print("ä½ å¥½ï¼Œä¸–ç•Œï¼")
+    è¿”å›ž ()
 ```
 
 **Canonical AST (all four produce identical JSON):**
@@ -547,7 +547,7 @@ funcție main() returnează Unit:
 }
 ```
 
-**Key invariant:** the `lingua` field is stripped, `funcție` maps to `FunctionDecl`, `returnează` maps to `ReturnStmt`, string literals preserve their original content (the string content itself is not normalized—only structure is).
+**Key invariant:** the `lingua` field is stripped, `funcÈ›ie` maps to `FunctionDecl`, `returneazÄƒ` maps to `ReturnStmt`, string literals preserve their original content (the string content itself is not normalizedâ€”only structure is).
 
 ### Example 2: If/else
 
@@ -627,11 +627,11 @@ function abs(x: int32) returns int32:
 
 ## 3. What is NOT part of the AST
 
-- **Language pack name** — stripped (`lingua_meta` removed).
-- **Source spans** — stripped (`Span` fields removed).
-- **Comments** — not represented in AST.
-- **Whitespace/indentation** — not represented (structure is explicit via `Block`).
-- **Keyword spelling** — `funcție`, `function`, `function` all map to `FunctionDecl`.
+- **Language pack name** â€” stripped (`lingua_meta` removed).
+- **Source spans** â€” stripped (`Span` fields removed).
+- **Comments** â€” not represented in AST.
+- **Whitespace/indentation** â€” not represented (structure is explicit via `Block`).
+- **Keyword spelling** â€” `funcÈ›ie`, `function`, `function` all map to `FunctionDecl`.
 
 ## 4. Testing
 
@@ -649,3 +649,4 @@ A negative test that passes in English must also pass in Romanian, French, Arabi
 2. **Complete type checking**. The type system in SPEC-03 is partial; some type errors may not be caught.
 3. **Full quantum semantics**. Quantum effects are simulated deterministically; shot sampling and noise are not modeled.
 4. **Async/await/spawn as real concurrency**. These use synchronous lowering; `spawn` runs immediately and returns a completed handle.
+

@@ -1,8 +1,8 @@
-# SPEC-03: Modules, Imports, and Scoping
+﻿# SPEC-05: Modules, Imports, and Scoping
 
 Version: 0.1 (Draft)
-Status: Draft — open for RFC review
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-ast.md (spec-0.1), spec/02-type-system.md (spec-0.1)
+Status: Draft â€” open for RFC review
+Dependencies: spec/00-conventions.md (spec-0.1), spec/01-ast.md (spec-0.1), spec/04-type-system.md (spec-0.1)
 Applies to: every `.lo` source file, every `loc` implementation, every language pack under `langpacks/`, every `lopm` operation
 
 ## 1. Motivation
@@ -58,10 +58,10 @@ This document defines:
 ### 2.4 Name resolution and scope
 
 **MOD-030.** Scope levels, from outermost to innermost:
-1. Module scope — function names, struct names, enum names, interface names, impl names, const names, var names, macro names, import names
-2. Block scope — variables declared inside a block `{ ... }` are scoped to that block
-3. Loop scope — loop variables declared in `while` condition or `for` pattern are scoped to the loop body
-4. Match scope — pattern bindings in match arms are scoped to the arm body
+1. Module scope â€” function names, struct names, enum names, interface names, impl names, const names, var names, macro names, import names
+2. Block scope â€” variables declared inside a block `{ ... }` are scoped to that block
+3. Loop scope â€” loop variables declared in `while` condition or `for` pattern are scoped to the loop body
+4. Match scope â€” pattern bindings in match arms are scoped to the arm body
 
 **MOD-031.** A variable declared in an inner scope shadows a variable with the same name in an outer scope. Shadowing is allowed.
 
@@ -204,7 +204,7 @@ Every rule in this specification carries a stable identifier (MOD-001 through MO
 7. Non-exported re-export is rejected with `MOD-023_not_exported`.
 8. Scope rules are respected (block scope, loop scope, match arm scope).
 9. Shadowing works correctly.
-10. Module name normalization works correctly (path separators → `_`, lowercase).
+10. Module name normalization works correctly (path separators â†’ `_`, lowercase).
 
 A module resolution test that passes in English must also pass in Romanian, French, Arabic, Chinese, Russian, and Japanese with the same result.
 
@@ -215,3 +215,4 @@ A module resolution test that passes in English must also pass in Romanian, Fren
 3. **Wildcard imports** (`import *`) are explicitly not supported in spec-0.1.
 4. **Private visibility** is not supported in spec-0.1; all top-level declarations are public.
 5. **Circular import detection** may vary in error message text but MUST reject with `MOD-014_circular_import`.
+

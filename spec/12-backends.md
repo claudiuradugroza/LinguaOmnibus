@@ -1,8 +1,8 @@
-SPEC-07: Backends
+﻿SPEC-12: Backends
 
 Version: 0.1 (Draft)
-Status: Draft — open for RFC review
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/02-grammar.md (spec-0.1), spec/03-types.md (spec-0.1), spec/04-memory.md (spec-0.1), spec/05-effects.md (spec-0.1), spec/15-lir.md (spec-0.1)
+Status: Draft â€” open for RFC review
+Dependencies: spec/00-conventions.md (spec-0.1), spec/02-lexical.md (spec-0.1), spec/03-grammar.md (spec-0.1), spec/06-types.md (spec-0.1), spec/07-memory.md (spec-0.1), spec/09-effects.md (spec-0.1), spec/20-lir.md (spec-0.1)
 Applies to: every backend implementation (LLVM, WASM, QASM), every loc implementation
 
 1. Motivation
@@ -13,7 +13,7 @@ Backends consume LIR (SPEC-15) and produce target-specific machine code or inter
 
     target triple and ABI specification,
 
-    quantum backend (quantum { } → OpenQASM 3.0),
+    quantum backend (quantum { } â†’ OpenQASM 3.0),
 
     backend-independent requirements (bit-identical output per CONV-042).
 
@@ -27,7 +27,7 @@ BACK-003. The ABI for each target MUST follow the platform's standard ABI (Syste
 
 BACK-004. Quantum { } blocks MUST compile to OpenQASM 3.0.
 
-BACK-005. Backend output MUST be deterministic: same LIR input → same target output (CONV-042 reproducibility).
+BACK-005. Backend output MUST be deterministic: same LIR input â†’ same target output (CONV-042 reproducibility).
 
 BACK-006. A backend MAY declare itself as "unsupported" for a target (e.g. a compiler without quantum support declares quantum: unsupported per CONV-040). It MUST NOT silently accept LIR it cannot honour.
 
@@ -37,7 +37,7 @@ BACK-008. LLVM backend MUST target LLVM IR version 15 or later.
 
 3. Formal grammar or tables
 
-Table — target triples and ABIs:
+Table â€” target triples and ABIs:
 
 | Target triple | Architecture | OS | ABI |
 |---------------|-------------|-----|-----|
@@ -48,7 +48,7 @@ Table — target triples and ABIs:
 | powerpc64-unknown-linux | PowerPC | Linux | PowerPC ELF ABI v2 |
 | wasm32-unknown-unknown | WebAssembly | none | WebAssembly ABI |
 
-Table — quantum backends:
+Table â€” quantum backends:
 
 | Backend | Output format | Status |
 |---------|--------------|--------|
@@ -57,7 +57,7 @@ Table — quantum backends:
 
 4. Examples
 
-4.1 LIR → x86_64 assembly
+4.1 LIR â†’ x86_64 assembly
 
 lir 1.2.0
 module hello {
@@ -71,7 +71,7 @@ module hello {
 
 Produces x86_64 System V ABI assembly calling std.io.print.
 
-4.2 quantum { } → OpenQASM 3.0
+4.2 quantum { } â†’ OpenQASM 3.0
 
 #lingua: EN
 quantum:
@@ -89,7 +89,7 @@ Minimum required at spec-0.1. Every file carries a # covers: BACK-NNN header per
 
 | Rule | Test path |
 |------|-----------|
-| BACK-001 … BACK-008 | conformance/back/001/backends.lo |
+| BACK-001 â€¦ BACK-008 | conformance/back/001/backends.lo |
 
 6. Interactions with other sections
 
@@ -97,7 +97,7 @@ SPEC-00: BACK rules reify the BACK prefix (CONV-020).
 
 SPEC-15 (LIR): BACK-001 consumes LIR; LIR byte-identical output (CONV-042) requires backend determinism.
 
-SPEC-04 (MEM): Memory model per target (stack size, heap layout) — MEM-033.
+SPEC-04 (MEM): Memory model per target (stack size, heap layout) â€” MEM-033.
 
 SPEC-05 (EFFECTS): Quantum backend implements KW_QUANTUM effect.
 

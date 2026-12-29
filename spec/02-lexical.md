@@ -1,6 +1,6 @@
-SPEC-01: Lexical Structure
+﻿SPEC-02: Lexical Structure
 Version: 0.1 (Draft)
-Status: Draft — open for RFC review
+Status: Draft â€” open for RFC review
 Dependencies: spec/00-conventions.md (spec-0.1)
 Applies to: every .lo source file, every lofmt implementation, every lolsp implementation, every language pack
 
@@ -50,15 +50,15 @@ LEX-010. A source file MUST be tokenizable as a sequence of tokens separated by 
 
 LEX-011. The complete set of token types in spec-0.1 is:
 
-Directives (§2.9) and comments (§2.10) are not emitted as tokens; they are captured into a side-channel metadata record, as specified in the relevant sections.
+Directives (Â§2.9) and comments (Â§2.10) are not emitted as tokens; they are captured into a side-channel metadata record, as specified in the relevant sections.
 
 LEX-012. The lexer MUST apply maximal munch: it consumes the longest prefix of the remaining input that forms a valid token. When two operators share a prefix (< and <=), the longer operator wins.
 
-LEX-013. On a lexing error, an implementation MUST emit the error and MUST attempt recovery by advancing to the next whitespace or punctuation boundary, so that subsequent errors can also be reported. lolsp (§SPEC-09) depends on this behaviour.
+LEX-013. On a lexing error, an implementation MUST emit the error and MUST attempt recovery by advancing to the next whitespace or punctuation boundary, so that subsequent errors can also be reported. lolsp (Â§SPEC-09) depends on this behaviour.
 
 2.3 Whitespace
 
-LEX-020. Whitespace is any code point with Unicode property White_Space=Yes except line terminators. This includes U+0020, U+0009, U+000B, U+000C, U+00A0, U+2000–U+200A, U+202F, U+205F, U+3000.
+LEX-020. Whitespace is any code point with Unicode property White_Space=Yes except line terminators. This includes U+0020, U+0009, U+000B, U+000C, U+00A0, U+2000â€“U+200A, U+202F, U+205F, U+3000.
 
 LEX-021. U+000B (vertical tab) SHOULD be accepted as whitespace; lofmt MUST normalize it to U+0020.
 
@@ -66,25 +66,25 @@ LEX-022. U+00A0 (NBSP) MUST be accepted as whitespace; the lexer SHOULD emit war
 
 2.4 Identifiers
 
-LEX-030. An identifier MUST start with a code point whose Unicode property is XID_Start, or U+005F LOW LINE (underscore). ASCII A–Z, a–z are included by this rule.
+LEX-030. An identifier MUST start with a code point whose Unicode property is XID_Start, or U+005F LOW LINE (underscore). ASCII Aâ€“Z, aâ€“z are included by this rule.
 
 LEX-031. An identifier MUST continue with code points whose Unicode property is XID_Continue, or U+005F LOW LINE.
 
 LEX-032. Implementations MUST accept CJK Unified Ideographs, Hiragana, Katakana, Hangul, Arabic, Hebrew, Devanagari and all Unicode letters within identifiers, by virtue of XID_Start / XID_Continue.
 
-LEX-033. The following bidi control characters MUST NOT appear in an identifier: U+200E, U+200F, U+202A–U+202E, U+2066–U+2069. If present, the lexer MUST reject with error L0200_bidi_in_identifier.
+LEX-033. The following bidi control characters MUST NOT appear in an identifier: U+200E, U+200F, U+202Aâ€“U+202E, U+2066â€“U+2069. If present, the lexer MUST reject with error L0200_bidi_in_identifier.
 
-LEX-034. All identifier and keyword matching is byte-exact after NFC (LEX-004). No case-folding, no decomposition, no locale-specific normalization. This rule eliminates the Turkish i / İ / ı / I ambiguity entirely.
+LEX-034. All identifier and keyword matching is byte-exact after NFC (LEX-004). No case-folding, no decomposition, no locale-specific normalization. This rule eliminates the Turkish i / Ä° / Ä± / I ambiguity entirely.
 
 LEX-035. Identifiers beginning with two underscores (__) MUST be reserved for the implementation and standard library. User code that declares such an identifier SHOULD trigger warning L0201_reserved_prefix and MUST be accepted.
 
 LEX-036. Implementations MUST support identifiers of at least 255 code points. Implementations SHOULD support 1024.
 
-LEX-037. Implementations SHOULD emit warning L0202_unicode_confusable when two identifiers in the same scope differ only by Unicode confusables (e.g. Latin a vs Cyrillic а). They MUST NOT reject such code.
+LEX-037. Implementations SHOULD emit warning L0202_unicode_confusable when two identifiers in the same scope differ only by Unicode confusables (e.g. Latin a vs Cyrillic Ð°). They MUST NOT reject such code.
 
 2.5 Keywords
 
-LEX-040. (reifies CONV-063) A keyword is a token whose byte sequence (after NFC, LEX-004) exactly matches one of the language pack's keyword strings, and which is bounded by non-XID_Continue characters on both sides (for scripts with word segmentation) or by longest-match tokenization (§LEX-042, for scripts without word segmentation).
+LEX-040. (reifies CONV-063) A keyword is a token whose byte sequence (after NFC, LEX-004) exactly matches one of the language pack's keyword strings, and which is bounded by non-XID_Continue characters on both sides (for scripts with word segmentation) or by longest-match tokenization (Â§LEX-042, for scripts without word segmentation).
 
 LEX-041. Keyword matching is byte-exact after NFC (LEX-034). No case-folding.
 
@@ -108,7 +108,7 @@ LEX-051. The set of operator tokens is exactly:
 
 + - * / % = == != < > <= >= && || ! & | ^ ~ << >> ? -> => @ :: ?.
 
-LEX-052. # is reserved for directives (§2.9) and MUST NOT appear as an operator or punctuation.
+LEX-052. # is reserved for directives (Â§2.9) and MUST NOT appear as an operator or punctuation.
 
 LEX-053. $ is reserved for future use (RFC-0003, macro hygiene). Implementations MUST reject $ outside string literals with error L0300_reserved_dollar.
 
@@ -150,27 +150,27 @@ LEX-071. The following escape sequences are valid in a String:
 
 \n  \t  \r  \\  \"  \'  \0
 
-\xNN              (exactly 2 hex digits; byte value 0x00–0xFF)
+\xNN              (exactly 2 hex digits; byte value 0x00â€“0xFF)
 
-\u{H…H}           (1 to 6 hex digits; Unicode scalar value)
+\u{Hâ€¦H}           (1 to 6 hex digits; Unicode scalar value)
 
 Any other backslash sequence MUST be rejected with error L0400_bad_escape.
 
-LEX-072. An escape sequence that produces a byte outside the UTF-8 grammar (e.g. \x80 alone inside a "…" literal) MUST be rejected with L0401_invalid_utf8_in_string.
+LEX-072. An escape sequence that produces a byte outside the UTF-8 grammar (e.g. \x80 alone inside a "â€¦" literal) MUST be rejected with L0401_invalid_utf8_in_string.
 
 LEX-073. A Char literal is delimited by ' and ' and MUST contain exactly one Unicode scalar value (one code point or one escape sequence). Empty '' or multi-codepoint 'ab' MUST be rejected.
 
-LEX-074. A Byte literal is written b'…' and MUST contain exactly one ASCII character or one \xNN escape sequence.
+LEX-074. A Byte literal is written b'â€¦' and MUST contain exactly one ASCII character or one \xNN escape sequence.
 
-LEX-075. A RawString literal is delimited by ` and ` on a single line. It MUST NOT process any escape sequences. A backtick cannot appear inside a raw string; users who need a backtick MUST use a "…" string with `.
+LEX-075. A RawString literal is delimited by ` and ` on a single line. It MUST NOT process any escape sequences. A backtick cannot appear inside a raw string; users who need a backtick MUST use a "â€¦" string with `.
 
-LEX-076. A multiline String is """…""" and processes escape sequences; a multiline RawString is ```…``` and does not. Both preserve newlines literally. Neither performs automatic indentation stripping. Users who want dedenting MUST call an explicit standard-library function.
+LEX-076. A multiline String is """â€¦""" and processes escape sequences; a multiline RawString is ```â€¦``` and does not. Both preserve newlines literally. Neither performs automatic indentation stripping. Users who want dedenting MUST call an explicit standard-library function.
 
 LEX-077. Adjacent String literals separated only by whitespace, comments, or a single line terminator MUST be concatenated by the lexer into a single String token, without any interposed content. This allows long strings to be broken across lines.
 
 LEX-078. Unicode U+2028 (LINE SEPARATOR) and U+2029 (PARAGRAPH SEPARATOR) MUST be preserved literally inside String literals but MUST be re-encoded as \u{2028} / \u{2029} in LIR output (SPEC-15).
 
-LEX-079. Bidi control characters (U+200E, U+200F, U+202A–U+202E, U+2066–U+2069) inside a String or Char literal MUST be preserved as data (they are legitimate content). When the token is emitted to LIR, they MUST be re-encoded as \u{XXXX} escapes so that the LIR file is neutral to bidi display.
+LEX-079. Bidi control characters (U+200E, U+200F, U+202Aâ€“U+202E, U+2066â€“U+2069) inside a String or Char literal MUST be preserved as data (they are legitimate content). When the token is emitted to LIR, they MUST be re-encoded as \u{XXXX} escapes so that the LIR file is neutral to bidi display.
 
 2.9 Comments
 
@@ -182,7 +182,7 @@ LEX-082. Comments MUST NOT appear in the token stream. They are removed at lexin
 
 LEX-083. Inside a comment, any Unicode code point is legal, including ", ', unbalanced /*, and bidi controls.
 
-LEX-084. A doc-comment — a line comment starting with /// or a block comment starting with /** — MUST be captured as side-channel metadata attached to the next non-comment token. Doc-comments MUST NOT appear as tokens in the regular stream. The metadata schema is defined in SPEC-10; lodoc consumes it.
+LEX-084. A doc-comment â€” a line comment starting with /// or a block comment starting with /** â€” MUST be captured as side-channel metadata attached to the next non-comment token. Doc-comments MUST NOT appear as tokens in the regular stream. The metadata schema is defined in SPEC-10; lodoc consumes it.
 
 LEX-085. Bidi control characters inside a doc-comment MUST be preserved as data in the metadata record. lodoc MUST strip them from HTML/Markdown output unless --preserve-bidi is passed.
 
@@ -192,7 +192,7 @@ LEX-090. A language directive is a line of the form:
 
 #lingua: XX
 
-where XX is an ISO 639-1 two-letter code, or an ISO 639-2 three-letter code if no 639-1 exists. It MUST appear before the first non-comment, non-directive token. At most one language directive MUST appear per file. Case of lingua is fixed lowercase (§LEX-095); case of XX is case-insensitive.
+where XX is an ISO 639-1 two-letter code, or an ISO 639-2 three-letter code if no 639-1 exists. It MUST appear before the first non-comment, non-directive token. At most one language directive MUST appear per file. Case of lingua is fixed lowercase (Â§LEX-095); case of XX is case-insensitive.
 
 LEX-091. If #lingua: XX names a pack not present in the implementation's bundle, the compiler MUST reject with error L0600_unknown_langpack and MUST list the available packs.
 
@@ -218,13 +218,13 @@ LEX-101. Auto-detection MUST consider, for each candidate pack, the fraction of 
 
 LEX-102. If exactly one pack claims more than 90% of keyword slot candidates, that pack MUST be selected.
 
-LEX-103. If zero packs claim ≥ 50%, or more than one pack claims ≥ 90%, the tool MUST reject with error L0700_ambiguous_lingua, list the tying packs, and require an explicit #lingua: directive.
+LEX-103. If zero packs claim â‰¥ 50%, or more than one pack claims â‰¥ 90%, the tool MUST reject with error L0700_ambiguous_lingua, list the tying packs, and require an explicit #lingua: directive.
 
 LEX-104. The tool MUST record the outcome of auto-detection, including the selected pack and its match ratio, so that loc --explain-detection can report it verbatim.
 
 3. Formal grammar
 
-EBNF, language-independent. Language pack keyword strings substitute for <keyword>. Directives and comments are elided here for brevity; see §2.9 and §2.10.
+EBNF, language-independent. Language pack keyword strings substitute for <keyword>. Directives and comments are elided here for brevity; see Â§2.9 and Â§2.10.
 
 file            = shebang? directive* token* EOF ;
 shebang         = "#!" [^\n]* newline ;
@@ -272,44 +272,44 @@ Rule. The operator alternation is ordered by decreasing length on purpose: it do
 
 4. Examples
 
-4.1 Hello world (EN + RO) — token-identical
+4.1 Hello world (EN + RO) â€” token-identical
 
-Already canonical from SPEC-00 §4.1. Both produce identical LIR. No further tokens are introduced in either file.
+Already canonical from SPEC-00 Â§4.1. Both produce identical LIR. No further tokens are introduced in either file.
 
-4.2 Numeric literals — pack-independent
+4.2 Numeric literals â€” pack-independent
 
 #lingua: EN
 var pi_en = 3.14159
 var eu_en = 1_000_000.5
 #lingua: RO
-variabilă pi_ro = 3,14159
-variabilă eu_ro = 1_000_000,5
+variabilÄƒ pi_ro = 3,14159
+variabilÄƒ eu_ro = 1_000_000,5
 
 Both files compile to the same Float LIR constants. Per LEX-063/064: . and , are both decimal separators, and _ is the only grouping separator. lofmt normalizes each file to its pack's preferred_decimal_sep.
 
 4.3 CJK identifiers and longest-match tokenization
 
 #lingua: JA
-関数 加算(数: 整数) 返す 整数:
-    変数 結果 = 数 + 1
-    返す 結果
+é–¢æ•° åŠ ç®—(æ•°: æ•´æ•°) è¿”ã™ æ•´æ•°:
+    å¤‰æ•° çµæžœ = æ•° + 1
+    è¿”ã™ çµæžœ
 
-Tokens: Keyword(関数), Identifier(加算), Punctuation, Identifier(数), Punctuation, Keyword(整数), Punctuation, Keyword(返す), Keyword(整数), … The lexer's longest-match-first rule (LEX-042) is what disambiguates 関数加算 into Keyword(関数) + Identifier(加算) rather than any other split.
+Tokens: Keyword(é–¢æ•°), Identifier(åŠ ç®—), Punctuation, Identifier(æ•°), Punctuation, Keyword(æ•´æ•°), Punctuation, Keyword(è¿”ã™), Keyword(æ•´æ•°), â€¦ The lexer's longest-match-first rule (LEX-042) is what disambiguates é–¢æ•°åŠ ç®— into Keyword(é–¢æ•°) + Identifier(åŠ ç®—) rather than any other split.
 
-4.4 Arabic — bidi in identifiers and strings
+4.4 Arabic â€” bidi in identifiers and strings
 
 #lingua: AR
-دالة جمع(أ: عدد) ترجع عدد:
-    أرجع أ + 1
+Ø¯Ø§Ù„Ø© Ø¬Ù…Ø¹(Ø£: Ø¹Ø¯Ø¯) ØªØ±Ø¬Ø¹ Ø¹Ø¯Ø¯:
+    Ø£Ø±Ø¬Ø¹ Ø£ + 1
 
-ة (KW_FUNCTION), جمع (identifier), ترجع (KW_RETURNS), أرجع (KW_RETURN) parse naturally. Bidi marks (U+200E, U+200F, etc.) are not part of the source bytes; they exist only in the editor's display. If a user pastes a string containing bidi marks as data, those marks are preserved per LEX-079 and re-encoded as \u{XXXX} in LIR.
+Ø© (KW_FUNCTION), Ø¬Ù…Ø¹ (identifier), ØªØ±Ø¬Ø¹ (KW_RETURNS), Ø£Ø±Ø¬Ø¹ (KW_RETURN) parse naturally. Bidi marks (U+200E, U+200F, etc.) are not part of the source bytes; they exist only in the editor's display. If a user pastes a string containing bidi marks as data, those marks are preserved per LEX-079 and re-encoded as \u{XXXX} in LIR.
 
 4.5 String escaping across scripts
 
 #lingua: EN
-var arabic = "مرحبا\u{200F} بالعالم"
-var cjk    = "こんにちは世界"
-var emoji  = "hello 👋"
+var arabic = "Ù…Ø±Ø­Ø¨Ø§\u{200F} Ø¨Ø§Ù„Ø¹Ø§Ù„Ù…"
+var cjk    = "ã“ã‚“ã«ã¡ã¯ä¸–ç•Œ"
+var emoji  = "hello ðŸ‘‹"
 
 All three are valid UTF-8 strings. The Arabic one contains an explicit RTL mark as \u{200F} so the LIR representation is neutral to display.
 
@@ -340,11 +340,11 @@ The block comment is depth-2 nested (LEX-081). The pragma is recorded and remove
 
 Minimum required at spec-0.1. Each file carries a # covers: LEX-NNN, LEX-NNN header per CONV-013.
 
-That is 36 test files for LEX, matching the M0 minimum of ≥30. Note that LEX-032, LEX-037, LEX-038, LEX-045, LEX-054, LEX-073, LEX-084, LEX-093 are exercised indirectly via other tests; any rule without a dedicated file MUST be added as a sibling test before spec-1.0.
+That is 36 test files for LEX, matching the M0 minimum of â‰¥30. Note that LEX-032, LEX-037, LEX-038, LEX-045, LEX-054, LEX-073, LEX-084, LEX-093 are exercised indirectly via other tests; any rule without a dedicated file MUST be added as a sibling test before spec-1.0.
 
 6. Interactions with other sections
 
-SPEC-00: LEX-001…007 reify CONV-070…073. LEX-040…045 reify CONV-060…064. LEX-090…096 provide the concrete grammar for the #lingua: directive referenced by CONV-062.
+SPEC-00: LEX-001â€¦007 reify CONV-070â€¦073. LEX-040â€¦045 reify CONV-060â€¦064. LEX-090â€¦096 provide the concrete grammar for the #lingua: directive referenced by CONV-062.
 
 SPEC-02 (GRAM): consumes the token stream from SPEC-01. Grammar productions reference token types by name.
 
@@ -358,11 +358,11 @@ SPEC-10 (STDLIB): the doc-comment metadata schema is defined there (see LEX-084)
 
 7. Open questions
 
-Q1. Grouping _ vs per-pack decimal. LEX-063/064 choose _ for grouping and both ./, for decimals. The alternative — per-pack decimal separator — would prevent source portability (an EN library could not be vendored into a RO project). Proposal: keep the current rule; revisit if a real portability issue emerges.
+Q1. Grouping _ vs per-pack decimal. LEX-063/064 choose _ for grouping and both ./, for decimals. The alternative â€” per-pack decimal separator â€” would prevent source portability (an EN library could not be vendored into a RO project). Proposal: keep the current rule; revisit if a real portability issue emerges.
 
 Q2. Block comment nesting depth. LEX-081 requires depth 256. Some languages (C) disallow nesting. We chose nesting for /* commented-out /* inner */ */ ergonomics. Proposal: keep. Revisit if the implementation cost is high.
 
-Q3. Raw string delimiter. LEX-075 uses a single backtick. Rust uses r#"…"#. Backtick is visually cleaner but cannot contain backticks. Proposal: keep; if RFC-0004 is accepted, add r#"…"# as an alternative.
+Q3. Raw string delimiter. LEX-075 uses a single backtick. Rust uses r#"â€¦"#. Backtick is visually cleaner but cannot contain backticks. Proposal: keep; if RFC-0004 is accepted, add r#"â€¦"# as an alternative.
 
 Q4. Directive name case. LEX-095 requires lowercase lingua and pragma. Alternative: case-insensitive. Lowercase keeps byte-exact matching uniform with keywords (LEX-041). Proposal: keep.
 
@@ -378,29 +378,29 @@ Q7. Auto-detection threshold. LEX-102 uses 90% / LEX-103 uses 50%. These are heu
 |---------|------|---------|
 | 0.1 | 2026-11-20 | Initial draft from info.docx. Defines encoding, tokens, identifiers, keywords, punctuation, operators, literals, comments, directives, auto-detection, EBNF grammar, examples, conformance tests, interactions, open questions. |
 
-9. Appendix A — Conformance test file skeleton
+9. Appendix A â€” Conformance test file skeleton
 
 # conformance/lex/030/identifiers-cjk.lo
 # covers: LEX-030, LEX-031, LEX-042
 #lingua: JA
 # All of these are valid identifiers under XID_Start / XID_Continue.
-関数 test(名前: 文字列) 返す 文字列:
-    返す 名前
+é–¢æ•° test(åå‰: æ–‡å­—åˆ—) è¿”ã™ æ–‡å­—åˆ—:
+    è¿”ã™ åå‰
 
-The test harness asserts loc check returns exit code 0 for this file, and that the token stream reports Keyword(関数), Identifier(test), Punctuation, Identifier(名前), …
+The test harness asserts loc check returns exit code 0 for this file, and that the token stream reports Keyword(é–¢æ•°), Identifier(test), Punctuation, Identifier(åå‰), â€¦
 
-10. Appendix B — Normative references
+10. Appendix B â€” Normative references
 
-    RFC 3629 — UTF-8, a transformation format of ISO 10646
+    RFC 3629 â€” UTF-8, a transformation format of ISO 10646
 
-    RFC 5892 — The Unicode Code Points and Internationalized Domain Names for Applications (IDNA) — normative for XID_Start and XID_Continue
+    RFC 5892 â€” The Unicode Code Points and Internationalized Domain Names for Applications (IDNA) â€” normative for XID_Start and XID_Continue
 
-    Unicode 15.0+ — normative for XID_Start, XID_Continue, White_Space, NFC
+    Unicode 15.0+ â€” normative for XID_Start, XID_Continue, White_Space, NFC
 
-    UAX #9 — Unicode Bidirectional Algorithm — normative for editor display semantics; non-normative for lexing (the lexer sees logical order only)
+    UAX #9 â€” Unicode Bidirectional Algorithm â€” normative for editor display semantics; non-normative for lexing (the lexer sees logical order only)
 
-    UAX #15 — Unicode Normalization Forms — normative for NFC
+    UAX #15 â€” Unicode Normalization Forms â€” normative for NFC
 
-    ISO 639-1 / 639-2 / 639-3 — language code identifiers
+    ISO 639-1 / 639-2 / 639-3 â€” language code identifiers
 
 End of SPEC-01 (spec-0.1).

@@ -1072,8 +1072,8 @@ You now know how to:
 
 Where to go from here
 Goal	Where
-Learn the full grammar	spec/02-grammar.md
-Understand the type system	spec/03-types.md (coming)
+Learn the full grammar	spec/03-grammar.md
+Understand the type system	spec/06-types.md (coming)
 Write a language pack	spec/appendix/langpack-schema.json
 Contribute a compiler fix	impl/loc/ + ci/conformance-gate.sh
 Read the book	docs/book/ (free)

@@ -1,8 +1,8 @@
-SPEC-03: Type System
+﻿SPEC-06: Type System
 
 Version: 1.0-RC1
-Status: Final — RC1 (frozen for release candidate 1)
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/02-grammar.md (spec-0.1)
+Status: Final â€” RC1 (frozen for release candidate 1)
+Dependencies: spec/00-conventions.md (spec-0.1), spec/02-lexical.md (spec-0.1), spec/03-grammar.md (spec-0.1)
 Applies to: every .lo source file, every loc implementation, every lolsp implementation, every language pack
 
 1. Motivation
@@ -107,13 +107,13 @@ TYPE-039. Function subtyping: a function with fewer effects MUST be assignable t
 
 TYPE-040. Two types are equal iff their fully qualified kind and all parameters are structurally equal. Nominal types (structs, enums, interfaces) are equal by name and module path.
 
-TYPE-041. Implicit coercions are permitted only: intN → intM (widening, M > N), f32 → f64, T → KW_OPTION<T> (some), T → KW_RESULT<T, E> (ok). All other conversions MUST be explicit.
+TYPE-041. Implicit coercions are permitted only: intN â†’ intM (widening, M > N), f32 â†’ f64, T â†’ KW_OPTION<T> (some), T â†’ KW_RESULT<T, E> (ok). All other conversions MUST be explicit.
 
 TYPE-042. Explicit casts MUST be written as as-expressions: expr as TargetType. An invalid cast MUST be rejected with error T0601_invalid_cast.
 
 3. Formal grammar or tables
 
-(TYPE rules reference the type grammar from SPEC-02 §2.4 GRAM-033. The type table below is normative.)
+(TYPE rules reference the type grammar from SPEC-02 Â§2.4 GRAM-033. The type table below is normative.)
 
 | Type | Kind | Size | Copy | Linear |
 |------|------|------|------|--------|
@@ -135,7 +135,7 @@ TYPE-042. Explicit casts MUST be written as as-expressions: expr as TargetType. 
 
 4. Examples
 
-4.1 Primitive types and literals — EN and RO
+4.1 Primitive types and literals â€” EN and RO
 
 #lingua: EN
 var a: int32 = 42
@@ -145,15 +145,15 @@ var d: char = 'A'
 var e: byte = b'X'
 
 #lingua: RO
-variabilă a: int32 = 42
-variabilă b: f64 = 3,14
-variabilă c: Logic = adevăr
-variabilă d: Char = 'A'
-variabilă e: Octet = b'X'
+variabilÄƒ a: int32 = 42
+variabilÄƒ b: f64 = 3,14
+variabilÄƒ c: Logic = adevÄƒr
+variabilÄƒ d: Char = 'A'
+variabilÄƒ e: Octet = b'X'
 
 Both produce identical LIR type annotations.
 
-4.2 Linear qubit — no cloning
+4.2 Linear qubit â€” no cloning
 
 #lingua: EN
 var q: Qubit = alloc_qubit()
@@ -161,9 +161,9 @@ var q2 = q        # rejected: M0101_use_after_move (q moved)
 measure(q)        # q consumed here
 
 #lingua: RO
-variabilă q: Qubit = aloca_qubit()
-variabilă q2 = q   # refuzat: M0101_use_after_move (q mutate)
-măsoară(q)         # q consumat aici
+variabilÄƒ q: Qubit = aloca_qubit()
+variabilÄƒ q2 = q   # refuzat: M0101_use_after_move (q mutate)
+mÄƒsoarÄƒ(q)         # q consumat aici
 
 4.3 Option and Result with ?
 
@@ -184,15 +184,15 @@ Minimum required at spec-0.1. Every file carries a # covers: TYPE-NNN header per
 
 | Rule | Test path |
 |------|-----------|
-| TYPE-001 … TYPE-006 | conformance/type/001/primitives.lo |
-| TYPE-007 … TYPE-011 | conformance/type/002/string_qubit.lo |
-| TYPE-012 … TYPE-017 | conformance/type/010/composite.lo |
-| TYPE-018 … TYPE-021 | conformance/type/020/generics.lo |
-| TYPE-022 … TYPE-026 | conformance/type/030/inference.lo |
-| TYPE-027 … TYPE-033 | conformance/type/040/linear.lo |
-| TYPE-034 … TYPE-036 | conformance/type/050/option_result.lo |
-| TYPE-037 … TYPE-039 | conformance/type/060/effects.lo |
-| TYPE-040 … TYPE-042 | conformance/type/070/compatibility.lo |
+| TYPE-001 â€¦ TYPE-006 | conformance/type/001/primitives.lo |
+| TYPE-007 â€¦ TYPE-011 | conformance/type/002/string_qubit.lo |
+| TYPE-012 â€¦ TYPE-017 | conformance/type/010/composite.lo |
+| TYPE-018 â€¦ TYPE-021 | conformance/type/020/generics.lo |
+| TYPE-022 â€¦ TYPE-026 | conformance/type/030/inference.lo |
+| TYPE-027 â€¦ TYPE-033 | conformance/type/040/linear.lo |
+| TYPE-034 â€¦ TYPE-036 | conformance/type/050/option_result.lo |
+| TYPE-037 â€¦ TYPE-039 | conformance/type/060/effects.lo |
+| TYPE-040 â€¦ TYPE-042 | conformance/type/070/compatibility.lo |
 
 6. Interactions with other sections
 
@@ -202,9 +202,9 @@ SPEC-01: LEX-065 (integer overflow) references TYPE-001 bounds. LEX-073/074 (cha
 
 SPEC-02: GRAM-033's type rule is the surface grammar; SPEC-03 assigns meaning and inference. GRAM-037's KW_UNIT default is TYPE-006.
 
-SPEC-04 (MEMORY): TYPE-027…033 (ownership, borrowing, drop) defer lifetime details to SPEC-04.
+SPEC-04 (MEMORY): TYPE-027â€¦033 (ownership, borrowing, drop) defer lifetime details to SPEC-04.
 
-SPEC-05 (EFFECTS): TYPE-037…039 (effects in signatures) defer effect semantics to SPEC-05.
+SPEC-05 (EFFECTS): TYPE-037â€¦039 (effects in signatures) defer effect semantics to SPEC-05.
 
 SPEC-15 (LIR): Type annotations in LIR MUST match SPEC-03 types exactly.
 

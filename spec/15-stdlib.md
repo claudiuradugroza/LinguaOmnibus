@@ -1,8 +1,8 @@
-SPEC-10: Standard Library
+﻿SPEC-15: Standard Library
 
 Version: 1.0-RC1
-Status: Final — RC1 (frozen for release candidate 1)
-Dependencies: spec/00-conventions.md (spec-0.1), spec/01-lexical.md (spec-0.1), spec/02-type-system.md (spec-0.1), spec/05-effects.md (spec-0.1), spec/09-toolchain.md (spec-0.1), spec/15-lir.md (spec-0.1)
+Status: Final â€” RC1 (frozen for release candidate 1)
+Dependencies: spec/00-conventions.md (spec-0.1), spec/02-lexical.md (spec-0.1), spec/04-type-system.md (spec-0.1), spec/09-effects.md (spec-0.1), spec/14-toolchain.md (spec-0.1), spec/20-lir.md (spec-0.1)
 Applies to: every standard library implementation, every .lo source file importing std modules
 
 1. Motivation
@@ -47,20 +47,20 @@ STD-013. std.string functions are compiler builtins in RC1 (mapped to embedded C
 
 3. Formal grammar or tables
 
-Table — standard library modules:
+Table â€” standard library modules:
 
 | Module | Purpose | Effects required | Implementation (RC1) |
 |--------|---------|------------------|----------------------|
 | std.core | Primitive operations, Option, Result, print, panic, assert | none | Rust (impl/stdlib/src/lib.rs) + LO builtins |
 | std.io | Input/output, file system | KW_FILESYSTEM | Rust + LO builtins |
-| std.string | String operations: len, concat, contains, to_upper, to_lower | none | Compiler builtins → embedded C/LLVM kernels |
+| std.string | String operations: len, concat, contains, to_upper, to_lower | none | Compiler builtins â†’ embedded C/LLVM kernels |
 | std.db | LinguaDB client | KW_DATABASE | Rust stub + LO builtins |
 | std.quantum | Qubit allocation, measurement, gates | KW_QUANTUM | Rust stub + LO builtins |
 | std.math | Mathematical functions | none | Rust + LO builtins + C libm |
 | std.simd | Vector operations: f32x4, i32x4, etc. | none | Rust + LO builtins + embedded C/LLVM kernels |
 | std.thread | Threading primitives: cpu_count, sleep_ms, mutexes | none | Rust + LO builtins + C kernels |
 
-Table — std.core API:
+Table â€” std.core API:
 
 | Function | Signature | Notes |
 |----------|-----------|-------|
@@ -68,14 +68,14 @@ Table — std.core API:
 | panic | (msg: string) -> Never | aborts |
 | assert | (cond: bool, msg: string) -> Unit | |
 
-Table — std.io API:
+Table â€” std.io API:
 
 | Function | Signature | Effects |
 |----------|-----------|---------|
 | read_file | (path: string) -> string | KW_FILESYSTEM |
 | write_file | (path: string, content: string) -> Unit | KW_FILESYSTEM |
 
-Table — std.string API:
+Table â€” std.string API:
 
 | Function | Signature | Notes |
 |----------|-----------|-------|
@@ -92,7 +92,7 @@ Table — std.string API:
 | to_string | (n: int32) -> string | decimal representation (extension) |
 | parse_int | (s: string) -> int32 | parse decimal, 0 when no digits (extension) |
 
-Table — std.db API:
+Table â€” std.db API:
 
 | Function | Signature | Effects |
 |----------|-----------|---------|
@@ -102,7 +102,7 @@ Table — std.db API:
 | db_update | (table: string, key: string, value: string) -> bool | KW_DATABASE |
 | db_delete | (table: string, key: string) -> bool | KW_DATABASE |
 
-Table — std.quantum API:
+Table â€” std.quantum API:
 
 | Function | Signature | Effects |
 |----------|-----------|---------|
@@ -111,7 +111,7 @@ Table — std.quantum API:
 | h_gate | (qubit: int32) -> Unit | KW_QUANTUM |
 | cnot_gate | (q1: int32, q2: int32) -> Unit | KW_QUANTUM |
 
-Table — std.math API:
+Table â€” std.math API:
 
 | Function | Signature | Notes |
 |----------|-----------|-------|
@@ -128,7 +128,7 @@ Table — std.math API:
 | max | (a: int32, b: int32) -> int32 | |
 | clamp | (x: int32, lo: int32, hi: int32) -> int32 | |
 
-Table — std.simd API:
+Table â€” std.simd API:
 
 | Function | Signature | Notes |
 |----------|-----------|-------|
@@ -140,7 +140,7 @@ Table — std.simd API:
 | i32x4_sub | (a: i32x4, b: i32x4) -> i32x4 | element-wise sub |
 | i32x4_mul | (a: i32x4, b: i32x4) -> i32x4 | element-wise mul |
 
-Table — std.thread API:
+Table â€” std.thread API:
 
 | Function | Signature | Notes |
 |----------|-----------|-------|
@@ -153,7 +153,7 @@ Table — std.thread API:
 
 4. Examples
 
-4.1 Using std.io — EN and RO
+4.1 Using std.io â€” EN and RO
 
 #lingua: EN
 import std.io
@@ -163,11 +163,11 @@ function main() returns Unit with [FILESYSTEM]:
 
 #lingua: RO
 import std.io
-funcție main() returnează Unit cu [FILESYSTEM]:
+funcÈ›ie main() returneazÄƒ Unit cu [FILESYSTEM]:
     std.io.read_file("input.txt")
     return Unit
 
-4.2 Using std.string — EN
+4.2 Using std.string â€” EN
 
 #lingua: EN
 import std.string
@@ -185,7 +185,7 @@ Minimum required at spec-0.1 / RC1. Every file carries a # covers: STD-NNN heade
 
 | Rule | Test path |
 |------|-----------|
-| STD-001 … STD-008 | conformance/std/001/stdlib.lo |
+| STD-001 â€¦ STD-008 | conformance/std/001/stdlib.lo |
 | STD-004 (std.string) | conformance/std/002/string.lo |
 
 6. Interactions with other sections
@@ -204,11 +204,11 @@ SPEC-15: LIR type annotations MUST match SPEC-03 types exactly.
 
 7. Open questions (RC1 status)
 
-Q1. Is std part of the compiler or a separate package? — RESOLVED for RC1: std is shipped with the compiler (impl/stdlib/) but versioned independently per SemVer.
+Q1. Is std part of the compiler or a separate package? â€” RESOLVED for RC1: std is shipped with the compiler (impl/stdlib/) but versioned independently per SemVer.
 
-Q2. Should std be usable without the standard library (no_std)? — DEFERRED to spec-1.0 for embedded targets.
+Q2. Should std be usable without the standard library (no_std)? â€” DEFERRED to spec-1.0 for embedded targets.
 
-Q3. Module path resolution. How does import resolve std.io → std/io.lo? — RESOLVED for RC1: lopm-managed module search path; std modules are compiler builtins in RC1, the import is a namespace marker.
+Q3. Module path resolution. How does import resolve std.io â†’ std/io.lo? â€” RESOLVED for RC1: lopm-managed module search path; std modules are compiler builtins in RC1, the import is a namespace marker.
 
 8. Change log
 
@@ -218,3 +218,4 @@ Q3. Module path resolution. How does import resolve std.io → std/io.lo? — RE
 | 1.0-RC1 | 2026-12-11 | Finalized for RC1. Added std.string, std.math, std.simd, std.thread modules, effect requirements (STD-009), builtin-vs-LO-source honesty (STD-010), resolved Q1/Q3, deferred Q2. |
 
 End of SPEC-10 (spec-0.1 / RC1).
+

@@ -14,8 +14,10 @@ mod macros;
 mod parser;
 mod type_checker;
 mod lir;
+mod modules;
 
-use crate::ast::{Block, BinaryOp, Expr, File, Item, Literal, Param, Statement};
+use crate::ast::{Block, BinaryOp, Expr, File, Import, Item, Literal, Param, Statement};
+use crate::modules::ModuleResolver;
 use error::LocResult;
 
 #[derive(Parser, Debug)]
@@ -42,6 +44,9 @@ enum Commands {
     Build {
         #[arg(value_name = "FILE")]
         file: PathBuf,
+        /// Optional additional .o/.obj object files to link (e.g. from lo-bin-addon)
+        #[arg(value_name = "OBJECT_FILE", last = true)]
+        obj_files: Vec<PathBuf>,
         #[arg(long, default_value = "c")]
         backend: String,
         #[arg(long, default_value = "x86_64")]
@@ -111,7 +116,40 @@ fn load_capabilities(
             manifest.push('\n');
         }
     }
-    capabilities::Capabilities::from_manifest_sandboxed(&manifest, &extra)
+    match capabilities::Capabilities::from_manifest_sandboxed(&manifest, &extra) {
+        Ok(caps) => caps,
+        Err(unknown) => {
+            for name in &unknown {
+                eprintln!("warning: unknown capability '{}' ignored", name);
+            }
+            capabilities::Capabilities::sandboxed(extra.iter().filter(|s| {
+                capabilities::KNOWN_CAPABILITIES.contains(&s.as_str())
+            }))
+        }
+    }
+}
+
+/// Resolve every `import` declared in `file_ast`, detecting circular imports
+/// and deduplicating already-loaded modules (SPEC-03).
+///
+/// `ModuleResolver` keeps a single `HashSet<PathBuf>` of loaded files that is
+/// passed by reference and never recreated, so a cycle such as `A → B → A` is
+/// detected instead of causing a stack overflow.
+fn resolve_file_imports(
+    file_ast: &File,
+    repo_root: &std::path::Path,
+    file_dir: &std::path::Path,
+) -> LocResult<Vec<modules::ResolvedImport>> {
+    let imports: Vec<Import> = file_ast
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Import(im) => Some(im.clone()),
+            _ => None,
+        })
+        .collect();
+    let mut resolver = ModuleResolver::new(repo_root, file_dir);
+    resolver.resolve_imports(&imports)
 }
 
 fn run_command(cmd: Commands) -> LocResult<()> {
@@ -124,17 +162,19 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             let lexer = lexer::Lexer::new(&source, Some(pack.clone()));
             let parser = parser::Parser::new(lexer);
             let file_ast = macros::expand_macros(&parser.parse()?)?;
+            let file_dir = file.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+            let _resolved = resolve_file_imports(&file_ast, &repo_root, &file_dir)?;
             let mut tc = type_checker::TypeChecker::new();
             tc.set_capabilities(load_capabilities(&repo_root, &file, sandbox, &capabilities));
             tc.check(&file_ast)?;
             println!("check: OK");
             Ok(())
         }
-        Commands::Build { file, backend, target, sandbox, capabilities } => {
-            // The runnable backends emit x86_64 code only. Other targets are
-            // produced by the separate `backends` tool (ARM64, RISC-V, PowerPC)
-            // or the `wasm` tool. Reject instead of silently ignoring the flag.
-            if !matches!(target.as_str(), "x86_64" | "x86_64-pc-windows" | "x86_64-unknown-linux") {
+        Commands::Build { file, obj_files, backend, target, sandbox, capabilities } => {
+            // Runnable backends (C, LLVM, native asm) target a chosen arch.
+            // Reject anything that is not x86_64 or aarch64/arm64.
+            let arch = target.split('-').next().unwrap_or(&target);
+            if !matches!(arch, "x86_64" | "aarch64" | "arm64") {
                 return Err(error::LocError::UnsupportedTarget { target });
             }
             let source = std::fs::read_to_string(&file)
@@ -143,15 +183,18 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             let lexer = lexer::Lexer::new(&source, Some(pack.clone()));
             let parser = parser::Parser::new(lexer);
             let file_ast = macros::expand_macros(&parser.parse()?)?;
+            let file_dir = file.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+            let _resolved = resolve_file_imports(&file_ast, &repo_root, &file_dir)?;
             let mut tc = type_checker::TypeChecker::new();
             tc.set_capabilities(load_capabilities(&repo_root, &file, sandbox, &capabilities));
             tc.check(&file_ast)?;
             let mut emitter = lir::LirEmitter::new();
             let lir = emitter.emit(&file_ast);
 
-            // Use C backend to compile to native binary
-            let be = backend::select_backend(&backend);
-            match be.emit(&lir, &[]) {
+            // Use selected backend to compile to native binary
+            let mut be = backend::select_backend(&backend);
+            be.set_target_arch(arch);
+            match be.emit(&lir, &obj_files) {
                 Ok(binary) => {
                     let output_path = file.with_extension("bin");
                     std::fs::write(&output_path, &binary)
@@ -188,6 +231,8 @@ fn run_command(cmd: Commands) -> LocResult<()> {
             let lexer = lexer::Lexer::new(&source, Some(pack.clone()));
             let parser = parser::Parser::new(lexer);
             let file_ast = macros::expand_macros(&parser.parse()?)?;
+            let file_dir = file.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+            let _resolved = resolve_file_imports(&file_ast, &repo_root, &file_dir)?;
             let mut tc = type_checker::TypeChecker::new();
             tc.set_capabilities(load_capabilities(&repo_root, &file, sandbox, &capabilities));
             tc.check(&file_ast)?;
