@@ -1604,8 +1604,27 @@ impl TypeChecker {
                 // the thread and yields its result.
                 // Check closure effects: any effect used in the closure must be
                 // declared in the current context.
-                let closure_ty = if let Expr::Closure { body, .. } = closure.as_ref() {
+                let closure_ty = if let Expr::Closure { body, captured_vars, .. } = closure.as_ref() {
                     let _ = self.check_effects_in_block(body);
+                    // EFF-031: spawn closures must only capture Copy or moved
+                    // values. Shared (&T) and mutable (&mut T) borrows are not
+                    // Send across threads unless the referenced type is Copy.
+                    for (var_name, cap_mode) in captured_vars {
+                        let is_borrow = matches!(cap_mode, CaptureMode::Shared | CaptureMode::Mutable);
+                        if is_borrow {
+                            let var_ty = self.env.iter().rev()
+                                .find_map(|scope| scope.get(var_name))
+                                .map(|(ty, _)| ty.clone());
+                            if let Some(ty) = var_ty {
+                                if !is_copy_type(&ty) {
+                                    self.errors.push(LocError::NonStaticSpawn { binding: var_name.clone() });
+                                }
+                            } else {
+                                // Type not in environment — conservatively reject.
+                                self.errors.push(LocError::NonStaticSpawn { binding: var_name.clone() });
+                            }
+                        }
+                    }
                     // Closure return type inference is limited: closure-local
                     // variables are not in the type checker's environment, so
                     // we default to Int32. Full closure type inference is Faza 2+.

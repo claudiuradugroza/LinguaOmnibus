@@ -25,7 +25,7 @@ A working multilingual programming language — compiler, backends, and toolchai
 
 ---
 
-## Status at a glance (2026-12-18)
+## Status at a glance (2026-12-30)
 
 | Evidence | Result |
 |---|---|
