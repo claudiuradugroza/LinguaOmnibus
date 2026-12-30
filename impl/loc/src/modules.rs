@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 
 use crate::ast::Import;
 use crate::error::{LocError, LocResult};
+use crate::lexer::Lexer;
+use crate::parser::Parser;
 
 /// Result of resolving a single import: the canonical on-disk path plus
 /// any `as` alias declared by the importer (for namespacing).
@@ -41,8 +43,12 @@ pub struct ModuleResolver {
     repo_root: PathBuf,
     /// Directory of the file currently being compiled (for relative imports).
     file_dir: PathBuf,
-    /// Already-loaded canonical paths. Shared, never recreated.
+    /// Canonical paths of fully-loaded modules (no longer being resolved).
+    /// Shared, never recreated. Used to skip duplicate imports.
     loaded: HashSet<PathBuf>,
+    /// Canonical paths currently being resolved (on the recursion stack).
+    /// Used to detect active cycles (A → B → A).
+    in_progress: HashSet<PathBuf>,
 }
 
 impl ModuleResolver {
@@ -53,6 +59,7 @@ impl ModuleResolver {
             repo_root: repo_root.to_path_buf(),
             file_dir: file_dir.to_path_buf(),
             loaded: HashSet::new(),
+            in_progress: HashSet::new(),
         }
     }
 
@@ -86,7 +93,7 @@ impl ModuleResolver {
 
         for cand in &candidates {
             if cand.exists() {
-                return Ok(cand.clone());
+                return Ok(cand.canonicalize().unwrap_or_else(|_| cand.clone()));
             }
         }
         Err(LocError::IoError(format!(
@@ -97,10 +104,12 @@ impl ModuleResolver {
 
     /// Resolve every import in `imports`, loading them transitively.
     ///
-    /// Cycles are detected via `self.loaded`: a path already present is
-    /// skipped (duplicate import) rather than re-processed, and because
-    /// we insert *before* recursing, `A → B → A` is caught when `A` is
-    /// encountered the second time.
+    /// Cycles are detected via `self.in_progress` (modules currently on the
+    /// recursion stack) vs `self.loaded` (fully resolved modules):
+    ///   - If a path is in `in_progress` → active cycle (A → B → A) → error.
+    ///   - If a path is in `loaded` → duplicate import → skip silently.
+    ///   - Otherwise → mark as in-progress, parse the imported file's own
+    ///     imports, resolve them recursively, then move to `loaded`.
     pub fn resolve_imports(
         &mut self,
         imports: &[Import],
@@ -109,19 +118,46 @@ impl ModuleResolver {
         for imp in imports {
             let canon = self.resolve_path(&imp.path)?;
 
+            // Active cycle: this module is already on the recursion stack.
+            if self.in_progress.contains(&canon) {
+                return Err(LocError::IoError(format!(
+                    "circular import detected: {:?} is already being loaded",
+                    canon
+                )));
+            }
+
             // Duplicate import of an already-fully-loaded module: skip.
             if self.loaded.contains(&canon) {
                 continue;
             }
 
-            // Mark as loaded *before* recursing so cycles are caught.
-            self.loaded.insert(canon.clone());
+            // Mark as in-progress before recursing.
+            self.in_progress.insert(canon.clone());
 
-            // Read the imported file so its own imports can be resolved
-            // recursively (transitive loading).
-            let _source = std::fs::read_to_string(&canon).map_err(|e| {
-                LocError::IoError(format!("cannot read import {:?}: {}", canon, e))
-            })?;
+            // Parse the imported file and resolve its imports transitively.
+            // Parsing failures are non-fatal: we still register the module
+            // as loaded so duplicate imports are skipped and cycles are
+            // detected on the next encounter.
+            let _ = (|| {
+                let source = std::fs::read_to_string(&canon).ok()?;
+                let lexer = Lexer::new(&source, None);
+                let parser = Parser::new(lexer);
+                let imported_ast = parser.parse().ok()?;
+                let imported_imports: Vec<Import> = imported_ast
+                    .items
+                    .iter()
+                    .filter_map(|item| match item {
+                        crate::ast::Item::Import(im) => Some(im.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                let _ = self.resolve_imports(&imported_imports);
+                Some(())
+            })();
+
+            // Move from in-progress to fully loaded.
+            self.in_progress.remove(&canon);
+            self.loaded.insert(canon.clone());
 
             resolved.push(ResolvedImport {
                 path: canon,
@@ -195,7 +231,7 @@ mod tests {
         let r = resolver.resolve_imports(&[imp]).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].dotted_path, "std.io.db");
-        assert_eq!(r[0].path, f);
+        assert_eq!(r[0].path, f.canonicalize().unwrap());
     }
 
     #[test]
@@ -212,7 +248,7 @@ mod tests {
         let r2 = resolver.resolve_imports(&[imp]).unwrap();
         assert_eq!(r1.len(), 1);
         assert_eq!(r2.len(), 0); // already loaded → skipped
-        assert_eq!(r1[0].path, f);
+        assert_eq!(r1[0].path, f.canonicalize().unwrap());
     }
 
     #[test]

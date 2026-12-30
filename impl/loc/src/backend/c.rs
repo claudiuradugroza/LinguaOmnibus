@@ -23,6 +23,13 @@ pub const STRING_KERNELS_C: &str = include_str!("../../../../stdlib/string/strin
 /// the C and LLVM backends.
 pub const OPTION_RUNTIME_C: &str = include_str!("../../../../stdlib/core/option_kernels.c");
 
+/// Conservative mark-and-sweep GC runtime: shared C source, linked by both
+/// the C and LLVM backends.
+pub const GC_RUNTIME_C: &str = include_str!("../../../../stdlib/core/gc_kernels.c");
+
+/// Profiling kernels (optional; empty if the file does not exist yet).
+pub const PROFILE_KERNELS_C: &str = include_str!("../../../../stdlib/core/profile_kernels.c");
+
 /// Embedded string kernels for `std.string`. Returned strings are freshly
 /// allocated (never freed in spec-0.1; process-lifetime allocations).
 const STRING_RUNTIME_C: &str = r#"
@@ -357,24 +364,7 @@ impl CBackend {
     /// C reserved words and identifiers starting with a digit are prefixed with
     /// `loc_` to avoid collisions with the C language.
     fn sanitize_ident(&self, name: &str) -> String {
-        let needs_prefix = Self::C_RESERVED.contains(&name)
-            || name.chars().next().map_or(false, |c| c.is_ascii_digit());
-        let mut out = String::with_capacity(name.len() + if needs_prefix { 4 } else { 0 });
-        if needs_prefix {
-            out.push_str("loc_");
-        }
-        let mut tmp = [0u8; 4];
-        for ch in name.chars() {
-            if ch.is_ascii_alphanumeric() || ch == '_' {
-                out.push(ch);
-            } else {
-                let utf8 = ch.encode_utf8(&mut tmp).as_bytes();
-                for b in utf8 {
-                    out.push_str(&format!("_u_{:02X}", b));
-                }
-            }
-        }
-        out
+        crate::backend::sanitize_ident_utf8(name)
     }
 
     /// Emit C header.

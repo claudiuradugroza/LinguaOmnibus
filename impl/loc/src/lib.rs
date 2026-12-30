@@ -11,4 +11,3 @@ pub mod lir;
 pub mod localize;
 pub mod parser;
 pub mod type_checker;
-pub mod modules;

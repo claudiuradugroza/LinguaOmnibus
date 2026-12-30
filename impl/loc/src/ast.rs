@@ -314,6 +314,7 @@ impl Expr {
             Expr::AwaitExpr { span, .. } => span.clone(),
             Expr::SpawnExpr { span, .. } => span.clone(),
             Expr::Try { span, .. } => span.clone(),
+            Expr::EnumLit { span, .. } => span.clone(),
         }
     }
 }

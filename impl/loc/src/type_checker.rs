@@ -305,7 +305,7 @@ impl TypeChecker {
             | Type::String | Type::Unit | Type::Option(_) | Type::Result(_, _)
             | Type::Map(_, _) | Type::Array(_) | Type::Generic(_) => true,
             Type::Path(name) => self.structs.contains_key(name) || self.enums.contains_key(name),
-            Type::Function(_, _) => false,
+            Type::Function(_, _, _) => false,
             Type::Ref(_) | Type::MutRef(_) => true,
             Type::VecF32x4 | Type::VecF32x8 | Type::VecF64x2
             | Type::VecI32x4 | Type::VecI32x8 | Type::VecI64x2 => true,
@@ -1640,6 +1640,15 @@ impl TypeChecker {
                     }
                 }
             }
+            Expr::EnumLit { path, .. } => {
+                // Enum variant literal: type is the enum path.
+                if self.enums.contains_key(path) {
+                    Type::Path(path.clone())
+                } else {
+                    self.errors.push(LocError::InferenceFailed);
+                    Type::Int32
+                }
+            }
             Expr::Closure { params: _, captured_vars, .. } => {
                 // Closure type inference:
                 // - Check that captured variables exist and are not moved
@@ -1698,6 +1707,11 @@ fn insert_pattern_bindings(
                 insert_pattern_bindings(item, scrutinee_ty, scope);
             }
         }
+        Pattern::Enum { fields, .. } => {
+            for (_, item) in fields {
+                insert_pattern_bindings(item, scrutinee_ty, scope);
+            }
+        }
         Pattern::Or(left, right) => {
             insert_pattern_bindings(left, scrutinee_ty, scope);
             insert_pattern_bindings(right, scrutinee_ty, scope);
@@ -1712,6 +1726,7 @@ fn pattern_has_bindings(pattern: &Pattern) -> bool {
         Pattern::Wildcard | Pattern::Literal(_) => false,
         Pattern::Tuple(items) => items.iter().any(pattern_has_bindings),
         Pattern::Struct { fields, .. } => fields.iter().any(|(_, p)| pattern_has_bindings(p)),
+        Pattern::Enum { fields, .. } => fields.iter().any(|(_, p)| pattern_has_bindings(p)),
         Pattern::Or(left, right) => pattern_has_bindings(left) || pattern_has_bindings(right),
     }
 }
@@ -1838,7 +1853,7 @@ fn collect_mutated_expr(expr: &Expr, out: &mut std::collections::HashSet<String>
         Expr::Closure { body, .. } => collect_mutated_names_block(body, out),
         Expr::AwaitExpr { operand, .. } => collect_mutated_expr(operand, out),
         Expr::SpawnExpr { closure, .. } => collect_mutated_expr(closure, out),
-        Expr::Ident(_, _) | Expr::Literal(_, _) => {}
+        Expr::Ident(_, _) | Expr::Literal(_, _) | Expr::EnumLit { .. } => {}
     }
 }
 
@@ -1901,8 +1916,11 @@ fn scalar_cast_allowed(src: &Type, dst: &Type) -> bool {
     use Type::*;
     match (src, dst) {
         (Bool, Bool) => true,
-        (Bool, Int8 | Int16 | Int32 | Int64 | Int128 | Uint8 | Uint16 | Uint32 | Uint64 | Uint128) => true,
-        (Int8 | Int16 | Int32 | Int64 | Int128 | Uint8 | Uint16 | Uint32 | Uint64 | Uint128, Bool) => true,
+        (Bool, Int8 | Int16 | Int32 | Int64 | Int128 | Uint8 | Uint16 | Uint32 | Uint64 | Uint128 | Char | Byte) => true,
+        (Int8 | Int16 | Int32 | Int64 | Int128 | Uint8 | Uint16 | Uint32 | Uint64 | Uint128 | Char | Byte, Bool) => true,
+        (Char, Char) | (Byte, Byte) | (Char, Byte) | (Byte, Char) => true,
+        (Char | Byte, Int8 | Int16 | Int32 | Int64 | Int128 | Uint8 | Uint16 | Uint32 | Uint64 | Uint128) => true,
+        (Int8 | Int16 | Int32 | Int64 | Int128 | Uint8 | Uint16 | Uint32 | Uint64 | Uint128, Char | Byte) => true,
         (F32, F32) | (F64, F64) | (F32, F64) | (F64, F32) => true,
         (Int8 | Int16 | Int32 | Int64 | Int128 | Uint8 | Uint16 | Uint32 | Uint64 | Uint128, F32 | F64) => true,
         (F32 | F64, Int8 | Int16 | Int32 | Int64 | Int128 | Uint8 | Uint16 | Uint32 | Uint64 | Uint128) => true,
@@ -1974,9 +1992,10 @@ fn substitute_type(ty: &Type, subst: &HashMap<String, Type>) -> Type {
         ),
         Type::Ref(inner) => Type::Ref(Box::new(substitute_type(inner, subst))),
         Type::MutRef(inner) => Type::MutRef(Box::new(substitute_type(inner, subst))),
-        Type::Function(params, ret) => Type::Function(
+        Type::Function(params, ret, effects) => Type::Function(
             params.iter().map(|p| substitute_type(p, subst)).collect(),
             Box::new(substitute_type(ret, subst)),
+            effects.clone(),
         ),
         other => other.clone(),
     }

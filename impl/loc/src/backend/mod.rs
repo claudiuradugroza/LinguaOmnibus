@@ -77,6 +77,43 @@ pub fn target_triple(arch: &str) -> String {
     format!("{}-{}", arch_part, os_part)
 }
 
+/// Sanitize an identifier for C/LLVM output (ASCII alphanumeric + underscore only).
+///
+/// Non-ASCII characters are deterministically mangled to `_u_XX` (one per
+/// UTF-8 byte) so that `число` and `сумма` — which would both collapse to
+/// `_____` under a naive `_` replacement — remain distinct in generated code.
+/// C reserved words and identifiers starting with a digit are prefixed with
+/// `loc_` to avoid collisions with the C language.
+pub fn sanitize_ident_utf8(name: &str) -> String {
+    const C_RESERVED: &[&str] = &[
+        "auto", "break", "case", "char", "const", "continue", "default", "do",
+        "double", "else", "enum", "extern", "float", "for", "goto", "if", "inline",
+        "int", "long", "register", "restrict", "return", "short", "signed",
+        "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned",
+        "void", "volatile", "while", "_Alignas", "_Alignof", "_Atomic", "_Bool",
+        "_Complex", "_Generic", "_Imaginary", "_Noreturn", "_Static_assert",
+        "_Thread_local", "main",
+    ];
+    let needs_prefix = C_RESERVED.contains(&name)
+        || name.chars().next().map_or(false, |c| c.is_ascii_digit());
+    let mut out = String::with_capacity(name.len() + if needs_prefix { 4 } else { 0 });
+    if needs_prefix {
+        out.push_str("loc_");
+    }
+    let mut tmp = [0u8; 4];
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            out.push(ch);
+        } else {
+            let utf8 = ch.encode_utf8(&mut tmp).as_bytes();
+            for b in utf8 {
+                out.push_str(&format!("_u_{:02X}", b));
+            }
+        }
+    }
+    out
+}
+
 /// Select a backend by name.
 pub fn select_backend(name: &str) -> Box<dyn Backend> {
     match name {

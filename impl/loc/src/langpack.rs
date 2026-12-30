@@ -16,6 +16,8 @@ pub struct LanguagePack {
     pub keywords: HashMap<String, Vec<String>>,
     /// TY slot -> natural-language type names.
     pub types: HashMap<String, Vec<String>>,
+    /// Error code -> localized message template (e.g. "E0301" -> "valoarea {binding} ...").
+    pub messages: HashMap<String, String>,
     pub number_format: NumberFormat,
     pub grammar: GrammarJson,
 }
@@ -110,6 +112,7 @@ impl LanguagePack {
             version,
             keywords,
             types,
+            messages: HashMap::new(),
             number_format,
             grammar,
         })
@@ -120,6 +123,32 @@ impl LanguagePack {
         self.keywords.get(slot)
             .map(|v| v.iter().map(|s| s.as_str()).collect())
             .unwrap_or_default()
+    }
+
+    /// Build a `LanguagePack` from a parsed JSON value (used in tests).
+    pub fn from_json(iso: &str, json: &serde_json::Value, _grammar: Option<serde_json::Value>) -> LocResult<Self> {
+        let mut keywords = HashMap::new();
+        if let Some(kw) = json["keywords"].as_object() {
+            for (slot, vals) in kw {
+                if let Some(arr) = vals.as_array() {
+                    let strings: Vec<String> = arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect();
+                    keywords.insert(slot.clone(), strings);
+                }
+            }
+        }
+        Ok(LanguagePack {
+            iso: iso.to_string(),
+            name: iso.to_string(),
+            script: "Latin".to_string(),
+            direction: "ltr".to_string(),
+            grammar_variant: "svo".to_string(),
+            version: "test".to_string(),
+            keywords,
+            types: HashMap::new(),
+            messages: HashMap::new(),
+            number_format: NumberFormat { decimal_sep: ".".to_string(), thousand_sep: ",".to_string() },
+            grammar: GrammarJson::default(),
+        })
     }
 
     /// Reverse lookup: given a natural-language keyword string, return the KW slot.
@@ -144,9 +173,13 @@ impl LanguagePack {
     /// a natural-language type name returns the matching KW type slot,
     /// e.g. "Integer" -> "KW_INT".
     pub fn type_slot(&self, word: &str) -> Option<String> {
-        for (slot, words) in &self.types {
-            if words.iter().any(|w| w == word) {
-                return Some(slot.replacen("TY_", "KW_", 1));
+        let mut slots: Vec<&String> = self.types.keys().collect();
+        slots.sort();
+        for slot in slots {
+            if let Some(words) = self.types.get(slot) {
+                if words.iter().any(|w| w == word) {
+                    return Some(slot.replacen("TY_", "KW_", 1));
+                }
             }
         }
         None

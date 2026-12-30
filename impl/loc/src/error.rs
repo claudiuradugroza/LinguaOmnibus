@@ -90,6 +90,7 @@ pub enum LocError {
     UnsupportedPattern { kind: String },
     MissingCapability,
     UnknownCapability { name: String },
+    NonStaticSpawn { binding: String },
     /// `--target` value that this tool cannot produce output for.
     UnsupportedTarget { target: String },
     // General
@@ -168,6 +169,7 @@ impl fmt::Display for LocError {
             LocError::AwaitOnNonHandle => write!(f, "E0202_await_on_non_handle: await on a value that is not a JoinHandle"),
             LocError::MissingCapability => write!(f, "E0401_missing_capability: capability not granted"),
             LocError::UnknownCapability { name } => write!(f, "E0402_unknown_capability: unknown capability '{}'", name),
+            LocError::NonStaticSpawn { binding } => write!(f, "E0301_non_static_spawn: spawned binding '{}' does not live long enough", binding),
             LocError::InvalidCast => write!(f, "T0601_invalid_cast: invalid cast"),
             LocError::QubitNotCopy => write!(f, "T0101_qubit_not_copy: qubit is not Copy"),
             LocError::QuantumNoClone => write!(f, "T0303_quantum_no_clone: quantum type cannot be cloned"),
@@ -255,6 +257,7 @@ impl LocError {
             LocError::AwaitOnNonHandle => "E0202",
             LocError::MissingCapability => "E0401",
             LocError::UnknownCapability { .. } => "E0402",
+            LocError::NonStaticSpawn { .. } => "E0301",
             LocError::InvalidCast => "T0601",
             LocError::QubitNotCopy => "T0101",
             LocError::QuantumNoClone => "T0303",
@@ -266,6 +269,15 @@ impl LocError {
     /// Documentation URL for this error code.
     pub fn docs_url(&self) -> String {
         format!("https://lingua-omnibus.dev/errors/{}", self.code())
+    }
+
+    /// Named placeholders for localized error messages (e.g. `{binding}`).
+    /// Returns an empty iterator for variants without named fields.
+    pub fn params(&self) -> Vec<(String, String)> {
+        match self {
+            LocError::NonStaticSpawn { binding } => vec![("binding".to_string(), binding.clone())],
+            _ => vec![],
+        }
     }
 }
 

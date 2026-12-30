@@ -2235,9 +2235,7 @@ impl LlvmBackend {
     }
 
     fn sanitize_ident(&self, name: &str) -> String {
-        name.chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
-            .collect()
+        crate::backend::sanitize_ident_utf8(name)
     }
 
     fn sanitize_reg(&self, r: &str) -> String {
@@ -2706,9 +2704,7 @@ fn stdlib_kernel_param(name: &str, i: usize) -> Option<LlTy> {
 }
 
 fn sanitize_ident(name: &str) -> String {
-    name.trim()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })        .collect()
+    crate::backend::sanitize_ident_utf8(name)
 }
 
 /// Deterministic UTF-8 hex mangling for non-ASCII identifiers (SPEC-08).
@@ -2745,7 +2741,7 @@ fn sanitize_ident_strict(name: &str) -> String {
 }
 
 fn sanitize_reg(r: &str) -> String {
-    sanitize_ident(r.trim().trim_start_matches('%'))
+    crate::backend::sanitize_ident_utf8(r.trim().trim_start_matches('%'))
 }
 
 fn parse_fn_header(line: &str) -> Option<(String, LlFnSig)> {

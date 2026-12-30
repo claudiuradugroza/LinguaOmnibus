@@ -279,7 +279,7 @@ fn put_package(
     }
     if let Some(token) = &config.token {
         let expected = format!("Bearer {token}");
-        if header(&request.headers, "authorization") != Some(expected.as_str()) {
+        if !constant_time_eq(header(&request.headers, "authorization").unwrap_or_default(), &expected) {
             return text_response(401, "Unauthorized", "missing or invalid bearer token\n");
         }
     }
@@ -343,6 +343,22 @@ fn latest_version(dir: &Path) -> Option<String> {
         .collect();
     versions.sort_by(|a, b| compare_versions(a, b));
     versions.pop()
+}
+
+/// Constant-time string comparison to prevent timing attacks on bearer tokens.
+/// Returns true if `a` and `b` are equal, false otherwise. The comparison time
+/// is independent of the contents (only depends on length).
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let a_bytes = a.as_bytes();
+    let b_bytes = b.as_bytes();
+    if a_bytes.len() != b_bytes.len() {
+        return false;
+    }
+    let mut result = 0u8;
+    for (x, y) in a_bytes.iter().zip(b_bytes.iter()) {
+        result |= x ^ y;
+    }
+    result == 0
 }
 
 fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {

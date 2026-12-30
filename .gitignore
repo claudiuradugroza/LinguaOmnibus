@@ -19,3 +19,6 @@ desktop.ini
 
 # Extracted files
 info_extracted.txt
+
+# Compiled binaries (do not commit)
+*.bin
