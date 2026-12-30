@@ -1,66 +1,168 @@
 {
-    "iso": "zh",
-    "name": "中文",
-    "script": "CJK",
-    "direction": "ltr",
-    "unicode_normalization": "NFC",
-    "grammar_variant": "svo",
-    "version": "2026-11-20",
-    "keywords": {
-        "KW_FUNCTION": ["函数"],
-        "KW_RETURN": ["返回"],
-        "KW_RETURNS": ["返回类型"],
-        "KW_VAR": ["变量"],
-        "KW_CONST": ["常量"],
-        "KW_IF": ["如果"],
-        "KW_ELSE": ["否则"],
-        "KW_WHILE": ["当"],
-        "KW_FOR": ["对于"],
-        "KW_IN": ["在"],
-        "KW_BREAK": ["停止"],
-        "KW_CONTINUE": ["继续"],
-        "KW_MATCH": ["匹配"],
-        "KW_STRUCT": ["结构"],
-        "KW_ENUM": ["枚举"],
-        "KW_INTERFACE": ["接口"],
-        "KW_IMPL": ["实现"],
-        "KW_IMPORT": ["导入"],
-        "KW_EXPORT": ["导出"],
-        "KW_THEN": ["然后"],
-        "KW_TRUE": ["真"],
-        "KW_FALSE": ["假"],
-        "KW_UNIT": ["单位"],
-        "KW_NULL": ["空"],
-        "KW_AND": ["与"],
-        "KW_OR": ["或"],
-        "KW_NOT": ["非"],
-        "KW_QUANTUM": ["量子"],
-        "KW_QUBIT": ["量子比特"],
-        "KW_MEASURE": ["测量"],
-        "KW_EFFECT": ["效果"],
-        "KW_WITH": ["用"],
-        "KW_NETWORK": ["网络"],
-        "KW_PUB": ["公开"],
-        "KW_TRY": ["尝试"],
-        "KW_CATCH": ["捕获"],
-        "KW_RESULT": ["结果"],
-        "KW_OPTION": ["选项"],
-        "KW_ASYNC": ["异步"],
-        "KW_AWAIT": ["等待"],
-        "KW_SPAWN": ["生成"],
-        "KW_DB": ["数据库"],
-        "KW_SELECT": ["选择"],
-        "KW_INSERT": ["插入"],
-        "KW_UPDATE": ["更新"]
-    },
-    "types": {
-        "TY_INT": ["整数"],
-        "TY_FLOAT": ["浮点数"],
-        "TY_BOOL": ["布尔值"]
-    },
-    "number_format": {
-        "decimal_sep": ".",
-        "thousand_sep": ","
-    },
-    "testing": "langpacks/zh/tests/"
+    "iso":  "zh",
+    "name":  "Ã¤Â¸Â­Ã¦â€“â€¡",
+    "script":  "CJK",
+    "direction":  "ltr",
+    "unicode_normalization":  "NFC",
+    "grammar_variant":  "svo",
+    "version":  "2026-11-20",
+    "keywords":  {
+                     "KW_FUNCTION":  [
+                                         "Ã¥â€¡Â½Ã¦â€¢Â°"
+                                     ],
+                     "KW_RETURN":  [
+                                       "Ã¨Â¿â€Ã¥â€ºÅ¾"
+                                   ],
+                     "KW_RETURNS":  [
+                                        "Ã¨Â¿â€Ã¥â€ºÅ¾Ã§Â±Â»Ã¥Å¾â€¹"
+                                    ],
+                     "KW_VAR":  [
+                                    "Ã¥ÂËœÃ©â€¡Â"
+                                ],
+                     "KW_CONST":  [
+                                      "Ã¥Â¸Â¸Ã©â€¡Â"
+                                  ],
+                     "KW_IF":  [
+                                   "Ã¥Â¦â€šÃ¦Å¾Å“"
+                               ],
+                     "KW_ELSE":  [
+                                     "Ã¥ÂÂ¦Ã¥Ë†â„¢"
+                                 ],
+                     "KW_WHILE":  [
+                                      "Ã¥Â½â€œ"
+                                  ],
+                     "KW_FOR":  [
+                                    "Ã¥Â¯Â¹Ã¤ÂºÅ½"
+                                ],
+                     "KW_IN":  [
+                                   "Ã¥Å“Â¨"
+                               ],
+                     "KW_BREAK":  [
+                                      "Ã¥ÂÅ“Ã¦Â­Â¢"
+                                  ],
+                     "KW_CONTINUE":  [
+                                         "Ã§Â»Â§Ã§Â»Â­"
+                                     ],
+                     "KW_MATCH":  [
+                                      "Ã¥Å’Â¹Ã©â€¦Â"
+                                  ],
+                     "KW_STRUCT":  [
+                                       "Ã§Â»â€œÃ¦Å¾â€ž"
+                                   ],
+                     "KW_ENUM":  [
+                                     "Ã¦Å¾Å¡Ã¤Â¸Â¾"
+                                 ],
+                     "KW_INTERFACE":  [
+                                          "Ã¦Å½Â¥Ã¥ÂÂ£"
+                                      ],
+                     "KW_IMPL":  [
+                                     "Ã¥Â®Å¾Ã§Å½Â°"
+                                 ],
+                     "KW_IMPORT":  [
+                                       "Ã¥Â¯Â¼Ã¥â€¦Â¥"
+                                   ],
+                     "KW_EXPORT":  [
+                                       "Ã¥Â¯Â¼Ã¥â€¡Âº"
+                                   ],
+                     "KW_THEN":  [
+                                     "Ã§â€žÂ¶Ã¥ÂÅ½"
+                                 ],
+                     "KW_TRUE":  [
+                                     "Ã§Å“Å¸"
+                                 ],
+                     "KW_FALSE":  [
+                                      "Ã¥Ââ€¡"
+                                  ],
+                     "KW_UNIT":  [
+                                     "Ã¥Ââ€¢Ã¤Â½Â"
+                                 ],
+                     "KW_NULL":  [
+                                     "Ã§Â©Âº"
+                                 ],
+                     "KW_AND":  [
+                                    "Ã¤Â¸Å½"
+                                ],
+                     "KW_OR":  [
+                                   "Ã¦Ë†â€“"
+                               ],
+                     "KW_NOT":  [
+                                    "Ã©ÂÅ¾"
+                                ],
+                     "KW_QUANTUM":  [
+                                        "Ã©â€¡ÂÃ¥Â­Â"
+                                    ],
+                     "KW_QUBIT":  [
+                                      "Ã©â€¡ÂÃ¥Â­ÂÃ¦Â¯â€Ã§â€°Â¹"
+                                  ],
+                     "KW_MEASURE":  [
+                                        "Ã¦Âµâ€¹Ã©â€¡Â"
+                                    ],
+                     "KW_EFFECT":  [
+                                       "Ã¦â€¢Ë†Ã¦Å¾Å“"
+                                   ],
+                     "KW_WITH":  [
+                                     "Ã§â€Â¨"
+                                 ],
+                     "KW_NETWORK":  [
+                                        "Ã§Â½â€˜Ã§Â»Å“"
+                                    ],
+                     "KW_PUB":  [
+                                    "Ã¥â€¦Â¬Ã¥Â¼â‚¬"
+                                ],
+                     "KW_TRY":  [
+                                    "Ã¥Â°ÂÃ¨Â¯â€¢"
+                                ],
+                     "KW_CATCH":  [
+                                      "Ã¦Ââ€¢Ã¨Å½Â·"
+                                  ],
+                     "KW_RESULT":  [
+                                       "Ã§Â»â€œÃ¦Å¾Å“"
+                                   ],
+                     "KW_OPTION":  [
+                                       "Ã©â‚¬â€°Ã©Â¡Â¹"
+                                   ],
+                     "KW_ASYNC":  [
+                                      "Ã¥Â¼â€šÃ¦Â­Â¥"
+                                  ],
+                     "KW_AWAIT":  [
+                                      "Ã§Â­â€°Ã¥Â¾â€¦"
+                                  ],
+                     "KW_SPAWN":  [
+                                      "Ã§â€Å¸Ã¦Ë†Â"
+                                  ],
+                     "KW_DB":  [
+                                   "Ã¦â€¢Â°Ã¦ÂÂ®Ã¥Âºâ€œ"
+                               ],
+                     "KW_SELECT":  [
+                                       "Ã©â‚¬â€°Ã¦â€¹Â©"
+                                   ],
+                     "KW_INSERT":  [
+                                       "Ã¦Ââ€™Ã¥â€¦Â¥"
+                                   ],
+                     "KW_UPDATE":  [
+                                       "Ã¦â€ºÂ´Ã¦â€“Â°"
+                                   ]
+                 },
+    "types":  {
+                  "TY_FLOAT":  [
+                                   "Ã¦ÂµÂ®Ã§â€šÂ¹Ã¦â€¢Â°"
+                               ],
+                  "TY_INT64":  [
+                                   "Int64"
+                               ],
+                  "TY_INT":  [
+                                 "Ã¦â€¢Â´Ã¦â€¢Â°"
+                             ],
+                  "TY_UINT64":  [
+                                    "Uint64"
+                                ],
+                  "TY_BOOL":  [
+                                  "Ã¥Â¸Æ’Ã¥Â°â€Ã¥â‚¬Â¼"
+                              ]
+              },
+    "number_format":  {
+                          "decimal_sep":  ".",
+                          "thousand_sep":  ","
+                      },
+    "testing":  "langpacks/zh/tests/"
 }

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdatomic.h>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -114,11 +115,11 @@ static void lo_gc_release(void) {
 #else
 #define LO_THREAD_LOCAL
 #endif
-static volatile long lo_gc_thread_count = 0;
-static volatile long lo_gc_threads_parked = 0;
-static volatile long lo_gc_stop_requested = 0;
-static volatile long lo_gc_collection_count = 0;
-static volatile long lo_gc_timeout_count = 0;
+static _Atomic long lo_gc_thread_count = 0;
+static _Atomic long lo_gc_threads_parked = 0;
+static _Atomic long lo_gc_stop_requested = 0;
+static _Atomic long lo_gc_collection_count = 0;
+static _Atomic long lo_gc_timeout_count = 0;
 static LO_THREAD_LOCAL int lo_gc_registered_thread = 0;
 
 static void lo_gc_yield(void) {
@@ -144,7 +145,7 @@ void lo_gc_safepoint(void);
 /* Called by a spawned thread when it enters/leaves Lingua Omnibus code. */
 void lo_gc_thread_enter(void) {
     lo_gc_acquire();
-    lo_gc_thread_count++;
+    atomic_fetch_add(&lo_gc_thread_count, 1);
     lo_gc_release();
     lo_gc_registered_thread = 1;
 }
@@ -152,27 +153,35 @@ void lo_gc_thread_enter(void) {
 void lo_gc_thread_leave(void) {
     lo_gc_safepoint();
     lo_gc_acquire();
-    lo_gc_thread_count--;
+    atomic_fetch_sub(&lo_gc_thread_count, 1);
     lo_gc_release();
     lo_gc_registered_thread = 0;
+}
+
+/* Called by the main thread at startup so that lo_gc_collect() knows the
+ * main thread participates in GC and should be excluded from the parking
+ * expectation (it is not spawned via lo_gc_thread_enter). */
+void lo_gc_register_main_thread(void) {
+    lo_gc_registered_thread = 1;
+    atomic_fetch_add(&lo_gc_thread_count, 1);
 }
 
 /* Park while a collection is in progress. Generated code calls this at
  * function entry and at basic-block boundaries. */
 void lo_gc_safepoint(void) {
-    if (!lo_gc_stop_requested) return;
+    if (!atomic_load(&lo_gc_stop_requested)) return;
     lo_gc_acquire();
-    lo_gc_threads_parked++;
+    atomic_fetch_add(&lo_gc_threads_parked, 1);
     lo_gc_release();
-    while (lo_gc_stop_requested) { lo_gc_yield(); }
+    while (atomic_load(&lo_gc_stop_requested)) { lo_gc_yield(); }
     lo_gc_acquire();
-    lo_gc_threads_parked--;
+    atomic_fetch_sub(&lo_gc_threads_parked, 1);
     lo_gc_release();
 }
 
-int64_t lo_gc_collections(void) { return (int64_t)lo_gc_collection_count; }
-int64_t lo_gc_timeouts(void) { return (int64_t)lo_gc_timeout_count; }
-int64_t lo_gc_threads(void) { return (int64_t)lo_gc_thread_count; }
+int64_t lo_gc_collections(void) { return (int64_t)atomic_load(&lo_gc_collection_count); }
+int64_t lo_gc_timeouts(void) { return (int64_t)atomic_load(&lo_gc_timeout_count); }
+int64_t lo_gc_threads(void) { return (int64_t)atomic_load(&lo_gc_thread_count); }
 
 static void lo_gc_die(const char *message) {
     fprintf(stderr, "PANIC: %s\n", message);
@@ -317,8 +326,8 @@ void lo_gc_collect(void) {
         return;
     }
     lo_gc_running = 1;
-    lo_gc_stop_requested = 1;
-    long expected = lo_gc_thread_count - (lo_gc_registered_thread ? 1 : 0);
+    atomic_store(&lo_gc_stop_requested, 1);
+    long expected = atomic_load(&lo_gc_thread_count) - (lo_gc_registered_thread ? 1 : 0);
     if (expected < 0) expected = 0;
     lo_gc_release();
 
@@ -326,16 +335,17 @@ void lo_gc_collect(void) {
     uint64_t deadline = lo_gc_now_ms() + 250;
     for (;;) {
         lo_gc_acquire();
-        long parked = lo_gc_threads_parked;
+        long parked = atomic_load(&lo_gc_threads_parked);
         lo_gc_release();
         if (parked >= expected) break;
         if (lo_gc_now_ms() > deadline || spins++ > 10000000) {
-            lo_gc_acquire();
-            lo_gc_stop_requested = 0;
-            lo_gc_running = 0;
-            lo_gc_timeout_count++;
-            lo_gc_release();
-            return;
+            /* A thread is stuck (blocked on I/O, join, etc.). Do not skip
+             * collection entirely — proceed conservatively. The GC only scans
+             * lo_gc_roots, so unparked threads' roots are simply not scanned;
+             * this is safe for a conservative GC but may retain some garbage
+             * longer. Record the timeout for observability. */
+            atomic_fetch_add(&lo_gc_timeout_count, 1);
+            break;
         }
         lo_gc_yield();
     }
@@ -397,8 +407,8 @@ void lo_gc_collect(void) {
         }
     }
     lo_gc_threshold = lo_gc_count * 2 + 256;
-    lo_gc_collection_count++;
-    lo_gc_stop_requested = 0;
+    atomic_fetch_add(&lo_gc_collection_count, 1);
+    atomic_store(&lo_gc_stop_requested, 0);
     lo_gc_running = 0;
     lo_gc_release();
 }

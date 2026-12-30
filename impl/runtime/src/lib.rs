@@ -94,6 +94,8 @@ extern "C" {
     fn c_lo_dealloc_any(ptr: *mut u8);
     #[link_name = "lo_gc_collect"]
     fn c_lo_gc_collect();
+    #[link_name = "lo_gc_register_main_thread"]
+    fn c_lo_gc_register_main_thread();
     #[link_name = "lo_gc_len"]
     fn c_lo_gc_len() -> i64;
     #[link_name = "lo_gc_register_map"]
@@ -141,6 +143,14 @@ pub unsafe fn lo_dealloc(ptr: *mut u8, _size: usize, _align: usize) {
 
 pub fn lo_gc_collect() {
     unsafe { c_lo_gc_collect() }
+}
+
+/// Register the main thread with the GC so that `lo_gc_collect` correctly
+/// accounts for it when computing how many threads must park at a safepoint.
+/// Call this once at program startup (before spawning any threads or
+/// triggering a collection).
+pub fn lo_gc_register_main_thread() {
+    unsafe { c_lo_gc_register_main_thread() }
 }
 
 pub fn lo_gc_len() -> usize {

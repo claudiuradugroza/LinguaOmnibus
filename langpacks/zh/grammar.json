@@ -1,6 +1,6 @@
 {
   "word_order": "svo",
-  "word_segmentation": "space",
+  "word_segmentation": "none",
   "requires_explicit_lingua_directive": false,
   "script": "CJK",
   "bidi": "ltr",

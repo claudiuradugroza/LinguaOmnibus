@@ -1,5 +1,5 @@
 {
-  "word_order": "svo",
+  "word_order": "sov",
   "word_segmentation": "space",
   "requires_explicit_lingua_directive": false,
   "script": "Devanagari",

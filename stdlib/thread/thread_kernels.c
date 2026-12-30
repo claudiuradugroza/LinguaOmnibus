@@ -30,6 +30,7 @@ typedef int (*thread_func_t)(void*);
 /* Register spawned threads with the GC so a collection can park them. */
 extern void lo_gc_thread_enter(void);
 extern void lo_gc_thread_leave(void);
+extern void lo_gc_register_main_thread(void);
 extern void lo_gc_root_begin(void);
 extern void lo_gc_root_add(void *slot, size_t size);
 extern void lo_gc_root_end(void);
