@@ -1,0 +1,3 @@
+#lingua: EN
+// std.io — IO module stub
+extern function print(msg: string) returns Unit

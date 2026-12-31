@@ -1,0 +1,7 @@
+#lingua: EN
+// std.string — String module stub
+extern function len(s: string) returns int32
+extern function concat(a: string, b: string) returns string
+extern function contains(s: string, sub: string) returns bool
+extern function to_upper(s: string) returns string
+extern function to_lower(s: string) returns string

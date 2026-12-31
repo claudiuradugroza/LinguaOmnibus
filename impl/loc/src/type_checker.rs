@@ -648,6 +648,25 @@ impl TypeChecker {
                             });
                             false
                         }
+                        Pattern::Enum { name, variant, .. } => {
+                            // Check that the enum and variant exist.
+                            if let Some(variants) = self.enums.get(name) {
+                                if !variants.iter().any(|v| v == variant) {
+                                    self.errors.push(LocError::TypeMismatch {
+                                        expected: format!("variant of {}", name),
+                                        found: variant.clone(),
+                                        span: arm.span.clone(),
+                                    });
+                                }
+                            } else {
+                                self.errors.push(LocError::TypeMismatch {
+                                    expected: "enum type".into(),
+                                    found: name.clone(),
+                                    span: arm.span.clone(),
+                                });
+                            }
+                            true
+                        }
                         Pattern::Or(left, right)
                             if pattern_has_bindings(left) || pattern_has_bindings(right) =>
                         {
@@ -735,18 +754,32 @@ impl TypeChecker {
                     }
                     // Case 4: return closure variable that captures local borrows
                     // (e.g., `var r = |x| x + y; return r;` where y is local)
-                    if let Expr::Ident(name, _) = v {
-                        if let Some(captured_vars) = self.closure_vars.get(name) {
-                            for var_name in captured_vars {
+                    // Case 5: return closure expression directly that captures
+                    // local borrows (e.g., `return |x| x + y;` where y is local)
+                    match v {
+                        Expr::Ident(name, _) => {
+                            if let Some(captured_vars) = self.closure_vars.get(name) {
+                                for var_name in captured_vars {
+                                    if !self.current_params.iter().any(|p| p == var_name) {
+                                        if self.env.iter().rev().any(|scope| scope.contains_key(var_name.as_str())) {
+                                            self.errors.push(LocError::EscapingClosure { binding: name.clone() });
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Expr::Closure { captured_vars, .. } => {
+                            for (var_name, _) in captured_vars {
                                 if !self.current_params.iter().any(|p| p == var_name) {
-                                    // Check if var_name is still in scope (declared in current function)
                                     if self.env.iter().rev().any(|scope| scope.contains_key(var_name.as_str())) {
-                                        self.errors.push(LocError::EscapingClosure { binding: name.clone() });
+                                        self.errors.push(LocError::EscapingClosure { binding: var_name.clone() });
                                         break;
                                     }
                                 }
                             }
                         }
+                        _ => {}
                     }
                     let vt = self.infer_expr(v);
                     let expected = self.current_return_type.clone().unwrap_or(Type::Unit);
@@ -1152,9 +1185,10 @@ impl TypeChecker {
                         return ty.clone();
                     }
                 }
-                // Check if it's a function name
-                if self.functions.contains_key(name) {
-                    return Type::Path(name.clone());
+                // Check if it's a function name — return its full function type
+                // so higher-order functions work (passing functions as values).
+                if let Some((params, ret, effects)) = self.functions.get(name) {
+                    return Type::Function(params.clone(), Box::new(ret.clone()), effects.clone());
                 }
                 // Option constructor without a payload (STD-007).
                 if name == "None" {
@@ -1286,7 +1320,7 @@ impl TypeChecker {
                 }
                 val_ty
             }
-            Expr::Call { callee, args, .. } => {
+            Expr::Call { callee, args, span, .. } => {
                 // JoinHandle.join(): return the spawned result.
                 if let Expr::FieldAccess { object, field, .. } = callee.as_ref() {
                     if field == "join" && args.is_empty() {
@@ -1364,6 +1398,10 @@ impl TypeChecker {
                                 None => self.errors.push(LocError::CannotInferGeneric),
                             }
                         }
+                    }
+                    // TYPE-030: argument count must match parameter count.
+                    if args.len() != params.len() {
+                        self.errors.push(LocError::ReturnTypeMismatch { span: span.clone() });
                     }
                     // Check args and ownership
                     for (i, arg) in args.iter().enumerate() {
@@ -1604,31 +1642,62 @@ impl TypeChecker {
                 // the thread and yields its result.
                 // Check closure effects: any effect used in the closure must be
                 // declared in the current context.
-                let closure_ty = if let Expr::Closure { body, captured_vars, .. } = closure.as_ref() {
+                let closure_ty = if let Expr::Closure { body, params, captured_vars, capture_mode, .. } = closure.as_ref() {
                     let _ = self.check_effects_in_block(body);
                     // EFF-031: spawn closures must only capture Copy or moved
                     // values. Shared (&T) and mutable (&mut T) borrows are not
-                    // Send across threads unless the referenced type is Copy.
-                    for (var_name, cap_mode) in captured_vars {
-                        let is_borrow = matches!(cap_mode, CaptureMode::Shared | CaptureMode::Mutable);
-                        if is_borrow {
-                            let var_ty = self.env.iter().rev()
-                                .find_map(|scope| scope.get(var_name))
-                                .map(|(ty, _)| ty.clone());
-                            if let Some(ty) = var_ty {
-                                if !is_copy_type(&ty) {
+                    // Send across threads. Move captures of non-Copy types are
+                    // also rejected unless the type is Send (not yet tracked).
+                    // collected_vars combines explicit captures (from parser)
+                    // with implicit captures (variables used in body but not
+                    // declared as params).
+                    let mut captured: Vec<(String, CaptureMode)> = captured_vars.clone();
+                    // Add implicit captures: identifiers used in body that are
+                    // local variables and not already in captured_vars.
+                    let mut implicit: Vec<String> = Vec::new();
+                    collect_var_names(body, &mut implicit);
+                    let captured_names: std::collections::HashSet<String> =
+                        captured.iter().map(|(n, _)| n.clone()).collect();
+                    let param_names: std::collections::HashSet<String> =
+                        params.iter().map(|p| p.name.clone()).collect();
+                    for name in implicit {
+                        if !captured_names.contains(&name) && !param_names.contains(&name) {
+                            // Check if name is a local variable in scope
+                            if self.env.iter().rev().any(|scope| scope.contains_key(name.as_str())) {
+                                // Use the closure's capture mode for implicit captures
+                                captured.push((name.clone(), capture_mode.clone()));
+                            }
+                        }
+                    }
+                    for (var_name, cap_mode) in captured {
+                        match cap_mode {
+                            CaptureMode::Shared | CaptureMode::Mutable => {
+                                // Any borrow capture in spawn is unsafe — the
+                                // borrowed data may be on the stack of the
+                                // spawning function and become invalid.
+                                self.errors.push(LocError::NonStaticSpawn { binding: var_name.clone() });
+                            }
+                            CaptureMode::Move => {
+                                let var_ty = self.env.iter().rev()
+                                    .find_map(|scope| scope.get(&var_name))
+                                    .map(|(ty, _)| ty.clone());
+                                if let Some(ty) = var_ty {
+                                    if !is_copy_type(&ty) {
+                                        self.errors.push(LocError::NonStaticSpawn { binding: var_name.clone() });
+                                    }
+                                } else {
                                     self.errors.push(LocError::NonStaticSpawn { binding: var_name.clone() });
                                 }
-                            } else {
-                                // Type not in environment — conservatively reject.
-                                self.errors.push(LocError::NonStaticSpawn { binding: var_name.clone() });
                             }
                         }
                     }
                     // Closure return type inference is limited: closure-local
                     // variables are not in the type checker's environment, so
                     // we default to Int32. Full closure type inference is Faza 2+.
-                    Type::Int32
+                    // Return a Function type so closures can be used as
+                    // higher-order values.
+                    let closure_params: Vec<Type> = params.iter().map(|p| p.ty.clone()).collect();
+                    Type::Function(closure_params, Box::new(Type::Int32), self.current_effects.clone())
                 } else {
                     Type::Unit
                 };
@@ -1668,7 +1737,7 @@ impl TypeChecker {
                     Type::Int32
                 }
             }
-            Expr::Closure { params: _, captured_vars, .. } => {
+            Expr::Closure { params, captured_vars, .. } => {
                 // Closure type inference:
                 // - Check that captured variables exist and are not moved
                 for (var_name, _) in captured_vars {
@@ -1686,9 +1755,12 @@ impl TypeChecker {
                         self.errors.push(LocError::InferenceFailed);
                     }
                 }
-                // Closure type: for now, return Path("closure"). 
-                // Full function type inference (Fn/FnMut/FnOnce) is Faza 2+.
-                Type::Path("closure".into())
+                // Closure type: return a Function type so closures can be used
+                // as higher-order values. Parameter types come from the closure
+                // declaration; return type defaults to Int32 (Faza 2+ will infer
+                // it fully).
+                let closure_params: Vec<Type> = params.iter().map(|p| p.ty.clone()).collect();
+                Type::Function(closure_params, Box::new(Type::Int32), self.current_effects.clone())
             }
         }
     }
@@ -1873,6 +1945,127 @@ fn collect_mutated_expr(expr: &Expr, out: &mut std::collections::HashSet<String>
         Expr::AwaitExpr { operand, .. } => collect_mutated_expr(operand, out),
         Expr::SpawnExpr { closure, .. } => collect_mutated_expr(closure, out),
         Expr::Ident(_, _) | Expr::Literal(_, _) | Expr::EnumLit { .. } => {}
+    }
+}
+
+/// Collect all variable names referenced in a block (for spawn capture analysis).
+fn collect_var_names(block: &Block, out: &mut Vec<String>) {
+    for stmt in &block.statements {
+        collect_var_names_stmt(stmt, out);
+    }
+}
+
+fn collect_var_names_stmt(stmt: &Statement, out: &mut Vec<String>) {
+    match stmt {
+        Statement::ExprStmt(e, _) => collect_var_names_expr(e, out),
+        Statement::VarDecl(v) => {
+            if let Some(val) = &v.value {
+                collect_var_names_expr(val, out);
+            }
+        }
+        Statement::ConstDecl(c) => {
+            collect_var_names_expr(&c.value, out);
+        }
+        Statement::IfStmt(i) => {
+            collect_var_names_expr(&i.cond, out);
+            collect_var_names_block(&i.then_block, out);
+            if let Some(eb) = &i.else_block {
+                collect_var_names_block(eb, out);
+            }
+        }
+        Statement::WhileStmt(w) => {
+            collect_var_names_expr(&w.cond, out);
+            collect_var_names_block(&w.body, out);
+        }
+        Statement::ForStmt(f) => {
+            collect_var_names_expr(&f.iterable, out);
+            collect_var_names_block(&f.body, out);
+        }
+        Statement::MatchStmt(m) => {
+            collect_var_names_expr(&m.expr, out);
+            for arm in &m.arms {
+                collect_var_names_block(&arm.body, out);
+            }
+        }
+        Statement::ReturnStmt(r) => {
+            if let Some(v) = &r.value {
+                collect_var_names_expr(v, out);
+            }
+        }
+        Statement::BreakStmt(_) | Statement::ContinueStmt(_) | Statement::AsmStmt(_, _) => {}
+        Statement::QuantumBlock(b) => collect_var_names_block(b, out),
+    }
+}
+
+fn collect_var_names_block(block: &Block, out: &mut Vec<String>) {
+    for stmt in &block.statements {
+        collect_var_names_stmt(stmt, out);
+    }
+}
+
+fn collect_var_names_expr(expr: &Expr, out: &mut Vec<String>) {
+    match expr {
+        Expr::Ident(name, _) => {
+            if !out.contains(name) {
+                out.push(name.clone());
+            }
+        }
+        Expr::Literal(_, _) => {}
+        Expr::BinaryOp { left, right, .. } => {
+            collect_var_names_expr(left, out);
+            collect_var_names_expr(right, out);
+        }
+        Expr::UnaryOp { operand, .. } => collect_var_names_expr(operand, out),
+        Expr::Borrow { operand, .. } => collect_var_names_expr(operand, out),
+        Expr::Assign { target, value, .. } => {
+            collect_var_names_expr(target, out);
+            collect_var_names_expr(value, out);
+        }
+        Expr::Call { callee, args, .. } => {
+            collect_var_names_expr(callee, out);
+            for arg in args {
+                collect_var_names_expr(arg, out);
+            }
+        }
+        Expr::MethodCall { object, args, .. } => {
+            collect_var_names_expr(object, out);
+            for arg in args {
+                collect_var_names_expr(arg, out);
+            }
+        }
+        Expr::FieldAccess { object, .. } => collect_var_names_expr(object, out),
+        Expr::Index { object, index, .. } => {
+            collect_var_names_expr(object, out);
+            collect_var_names_expr(index, out);
+        }
+        Expr::StructLit { fields, .. } => {
+            for (_, value) in fields {
+                collect_var_names_expr(value, out);
+            }
+        }
+        Expr::EnumLit { args, .. } => {
+            for arg in args {
+                collect_var_names_expr(arg, out);
+            }
+        }
+        Expr::ArrayLit { elements, .. }
+        | Expr::VecLit { elements, .. }
+        | Expr::TupleLit { elements, .. } => {
+            for element in elements {
+                collect_var_names_expr(element, out);
+            }
+        }
+        Expr::IfExpr { cond, then, else_, .. } => {
+            collect_var_names_expr(cond, out);
+            collect_var_names_expr(then, out);
+            collect_var_names_expr(else_, out);
+        }
+        Expr::Block(b) => collect_var_names_block(b, out),
+        Expr::Cast { expr, .. } => collect_var_names_expr(expr, out),
+        Expr::Closure { body, .. } => collect_var_names_block(body, out),
+        Expr::AwaitExpr { operand, .. } => collect_var_names_expr(operand, out),
+        Expr::SpawnExpr { closure, .. } => collect_var_names_expr(closure, out),
+        Expr::Try { operand, .. } => collect_var_names_expr(operand, out),
     }
 }
 
